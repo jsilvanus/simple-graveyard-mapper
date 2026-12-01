@@ -1,0 +1,18 @@
+[
+  {
+    "id": "dev-admin",
+    "name": "Dev admin (tenant example)",
+    "groups": ["parish/example/sigma-admin"]
+  },
+  {
+    "id": "dev-viewer",
+    "name": "Dev viewer (tenant example)",
+    "groups": ["parish/example/sigma-view"]
+  },
+  {
+    "id": "dev-platform",
+    "name": "Dev platform admin",
+    "groups": [],
+    "platformAdmin": true
+  }
+]
