@@ -1,6 +1,6 @@
 import { DOMParser } from '@xmldom/xmldom';
 import { SvgError } from './errors.js';
-import { NUMERIC_ATTRIBUTES } from './schema.js';
+import { MAX_ELEMENT_DEPTH, NUMERIC_ATTRIBUTES } from './schema.js';
 import { normalizeNumbers } from './numbers.js';
 import { attributeNames, escapeAttr, escapeText, isBlank, walkElements } from './xml.js';
 
@@ -49,11 +49,32 @@ export function parse(svgText) {
   if (!doc || !doc.documentElement) {
     throw new SvgError('SVG input has no root element', { code: 'xml' });
   }
+  assertNestingWithinLimit(doc.documentElement);
   for (const el of walkElements(doc.documentElement)) {
     normalizeElement(el);
   }
   normalizeElement(doc.documentElement);
   return doc;
+}
+
+/**
+ * Refuses documents nested deeper than MAX_ELEMENT_DEPTH. Walks the tree with
+ * an explicit stack, so the check itself cannot overflow the call stack.
+ * @param {any} root
+ */
+export function assertNestingWithinLimit(root) {
+  const stack = [[root, 1]];
+  while (stack.length > 0) {
+    const [el, depth] = stack.pop();
+    if (depth > MAX_ELEMENT_DEPTH) {
+      throw new SvgError(`elements nested deeper than ${MAX_ELEMENT_DEPTH} levels are refused`, {
+        code: 'too_deep',
+      });
+    }
+    for (const child of Array.from(el.childNodes)) {
+      if (child.nodeType === 1) stack.push([child, depth + 1]);
+    }
+  }
 }
 
 /**

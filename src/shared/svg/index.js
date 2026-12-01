@@ -9,6 +9,8 @@ export {
   KIND_LAYER,
   SCHEMA_VERSION,
   ALLOWED_ELEMENTS,
+  MAX_ELEMENT_DEPTH,
+  SVG_NAMESPACE,
 } from './schema.js';
 export { parse, serialize, MAX_SVG_BYTES } from './parse.js';
 export { sanitize } from './sanitize.js';

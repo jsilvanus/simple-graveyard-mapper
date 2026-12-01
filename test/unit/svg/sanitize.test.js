@@ -81,3 +81,53 @@ test('unknown data-* attributes are refused', () => {
     (e) => e.violations.some((v) => v.name === 'data-secret'),
   );
 });
+
+const SVG_NS = 'http://www.w3.org/2000/svg';
+
+test('strict mode accepts the SVG namespace on the root', () => {
+  const doc = parse(`<svg xmlns="${SVG_NS}" viewBox="0 0 1 1"><g/></svg>`);
+  assert.deepEqual(sanitize(doc, { mode: 'strict' }).removed, []);
+});
+
+test('strict mode refuses a root xmlns that is not the SVG namespace', () => {
+  const doc = parse('<svg xmlns="http://example.org/other" viewBox="0 0 1 1"/>');
+  assert.throws(
+    () => sanitize(doc, { mode: 'strict' }),
+    (e) =>
+      e.code === 'disallowed' &&
+      e.violations.some((v) => v.name === 'xmlns' && v.element === 'svg'),
+  );
+});
+
+test('strict mode refuses a root without any xmlns', () => {
+  const doc = parse('<svg viewBox="0 0 1 1"/>');
+  assert.throws(
+    () => sanitize(doc, { mode: 'strict' }),
+    (e) => e.code === 'disallowed',
+  );
+});
+
+test('strict mode refuses xmlns declared on a nested element', () => {
+  const doc = parse(`<svg xmlns="${SVG_NS}" viewBox="0 0 1 1"><g xmlns="${SVG_NS}"/></svg>`);
+  assert.throws(
+    () => sanitize(doc, { mode: 'strict' }),
+    (e) => e.code === 'disallowed' && e.violations.some((v) => v.element === 'g'),
+  );
+});
+
+test('import mode sets the root xmlns and removes nested xmlns', () => {
+  const doc = parse(
+    `<svg xmlns="http://example.org/other" viewBox="0 0 1 1"><g xmlns="${SVG_NS}"/></svg>`,
+  );
+  const { removed } = sanitize(doc, { mode: 'import' });
+  assert.equal(doc.documentElement.getAttribute('xmlns'), SVG_NS);
+  assert.equal(doc.documentElement.getElementsByTagName('g')[0].hasAttribute('xmlns'), false);
+  assert.ok(removed.some((r) => r.name === 'xmlns' && r.element === 'svg'));
+  assert.ok(removed.some((r) => r.name === 'xmlns' && r.element === 'g'));
+});
+
+test('import mode sets a missing root xmlns', () => {
+  const doc = parse('<svg viewBox="0 0 1 1"/>');
+  sanitize(doc, { mode: 'import' });
+  assert.equal(doc.documentElement.getAttribute('xmlns'), SVG_NS);
+});

@@ -3,13 +3,14 @@ export class HttpError extends Error {
   /**
    * @param {number} status
    * @param {string} message
-   * @param {{ expose?: boolean }} [options]
+   * @param {{ expose?: boolean, details?: unknown }} [options] `details` is sent to the client as-is
    */
-  constructor(status, message, { expose = true } = {}) {
+  constructor(status, message, { expose = true, details } = {}) {
     super(message);
     this.name = 'HttpError';
     this.status = status;
     this.expose = expose;
+    this.details = details;
   }
 }
 
@@ -36,6 +37,8 @@ export function createErrorHandler({ config, logger }) {
       (req.log ?? logger).error({ err }, 'unhandled error');
     }
     const exposeMessage = status < 500 ? err.expose !== false : !config.isProduction;
-    res.status(status).json({ error: exposeMessage ? err.message : 'Internal server error' });
+    const body = { error: exposeMessage ? err.message : 'Internal server error' };
+    if (status < 500 && err.details !== undefined) body.details = err.details;
+    res.status(status).json(body);
   };
 }

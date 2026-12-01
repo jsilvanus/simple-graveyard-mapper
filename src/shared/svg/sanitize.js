@@ -1,5 +1,11 @@
 import { SvgError } from './errors.js';
-import { ALLOWED_ATTRIBUTES, ALLOWED_ELEMENTS, DATA_ATTRIBUTES, TEXT_ELEMENTS } from './schema.js';
+import {
+  ALLOWED_ATTRIBUTES,
+  ALLOWED_ELEMENTS,
+  DATA_ATTRIBUTES,
+  SVG_NAMESPACE,
+  TEXT_ELEMENTS,
+} from './schema.js';
 import { attributeNames, isBlank } from './xml.js';
 
 const ELEMENTS = new Set(ALLOWED_ELEMENTS);
@@ -30,8 +36,25 @@ export function sanitize(doc, { mode = 'strict' } = {}) {
   const strip = mode === 'import';
   const found = [];
 
+  // The root must declare the SVG namespace; import mode sets it when missing or wrong.
+  if (!root.hasAttribute('xmlns') || root.getAttribute('xmlns') !== SVG_NAMESPACE) {
+    found.push({
+      kind: 'attribute',
+      name: 'xmlns',
+      element: 'svg',
+      reason: `root xmlns must be ${SVG_NAMESPACE}`,
+    });
+    if (strip) root.setAttribute('xmlns', SVG_NAMESPACE);
+  }
+
   const visit = (el) => {
     for (const name of attributeNames(el)) {
+      // xmlns is allowed on the root only, and there it is checked above.
+      if (name === 'xmlns' && el !== root) {
+        found.push({ kind: 'attribute', name, element: el.nodeName, reason: 'not allowed here' });
+        if (strip) el.removeAttribute(name);
+        continue;
+      }
       if (ATTRIBUTES.has(name)) continue;
       found.push({ kind: 'attribute', name, element: el.nodeName, reason: 'not allowed' });
       if (strip) el.removeAttribute(name);

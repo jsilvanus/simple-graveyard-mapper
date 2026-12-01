@@ -1,4 +1,7 @@
 import { randomUUID } from 'node:crypto';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import { createServer } from 'node:net';
 import { buildApp } from '../../src/server/app.js';
 import { createSession, sealValue, SESSION_COOKIE } from '../../src/server/auth/session.js';
@@ -30,19 +33,23 @@ export function freePort() {
 export async function startApp({ env = {} } = {}) {
   const port = await freePort();
   const base = `http://127.0.0.1:${port}`;
+  // Each app instance gets its own asset directory, removed on close().
+  const storageDir = await mkdtemp(path.join(tmpdir(), 'sigma-it-assets-'));
   const config = loadConfig({
     NODE_ENV: 'test',
     DATABASE_URL: databaseUrl(),
     BASE_URL: base,
     SESSION_SECRET: TEST_SESSION_SECRET,
     AUTH_MODE: 'dev',
+    STORAGE_DRIVER: 'local',
+    STORAGE_LOCAL_DIR: storageDir,
     ...env,
   });
   const pool = appPool();
   const app = buildApp({
     config,
     pool,
-    logger: createLogger('silent'),
+    logger: createLogger(process.env.SIGMA_TEST_LOG ?? 'silent'),
     metrics: createMetrics(),
   });
   const server = await new Promise((resolve) => {
@@ -52,9 +59,11 @@ export async function startApp({ env = {} } = {}) {
     base,
     config,
     pool,
+    storageDir,
     async close() {
       await new Promise((resolve) => server.close(resolve));
       await pool.end();
+      await rm(storageDir, { recursive: true, force: true });
     },
   };
 }

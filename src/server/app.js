@@ -7,6 +7,11 @@ import { sessionMiddleware } from './auth/session.js';
 import { createAdminRouter } from './routes/admin.js';
 import { createHealthRouter } from './routes/health.js';
 import { createMetricsRouter } from './routes/metrics.js';
+import { createPublicRouter } from './routes/public.js';
+import { createStorage } from './storage/index.js';
+
+/** The map save route takes a larger JSON body; it has its own parser. */
+const MAP_SAVE_PATH = /^\/api\/admin\/t\/[^/]+\/g\/[^/]+\/map\/working$/;
 
 /**
  * Builds the Express application. Route modules added in later phases are
@@ -17,10 +22,17 @@ import { createMetricsRouter } from './routes/metrics.js';
  *   pool: { query: (sql: string) => Promise<unknown> },
  *   logger: import('pino').Logger,
  *   metrics: ReturnType<typeof import('./services/metrics.js').createMetrics>,
+ *   storage?: ReturnType<typeof createStorage>, storage driver (defaults to config.storage)
  * }} deps
  * @returns {import('express').Express}
  */
-export function buildApp({ config, pool, logger, metrics }) {
+export function buildApp({
+  config,
+  pool,
+  logger,
+  metrics,
+  storage = createStorage(config.storage),
+}) {
   const app = express();
   app.disable('x-powered-by');
 
@@ -32,14 +44,18 @@ export function buildApp({ config, pool, logger, metrics }) {
   );
   app.use(helmet());
   app.use(metrics.middleware);
-  app.use(express.json({ limit: '100kb' }));
+  const jsonBody = express.json({ limit: '100kb' });
+  app.use((req, res, next) =>
+    req.method === 'PUT' && MAP_SAVE_PATH.test(req.path) ? next() : jsonBody(req, res, next),
+  );
 
   app.use(createHealthRouter({ pool }));
   app.use(createMetricsRouter({ config, metrics }));
 
   app.use(sessionMiddleware({ config, pool }));
   app.use('/auth', createAuthRouter({ config, pool, logger }));
-  app.use('/api/admin', createAdminRouter({ config, pool }));
+  app.use('/api/admin', createAdminRouter({ config, pool, storage }));
+  app.use('/api/public', createPublicRouter({ pool, storage }));
 
   app.use(notFoundHandler);
   app.use(createErrorHandler({ config, logger }));

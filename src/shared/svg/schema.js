@@ -6,6 +6,12 @@
 
 export const SCHEMA_VERSION = '1';
 
+/** The only namespace the root <svg> may declare. */
+export const SVG_NAMESPACE = 'http://www.w3.org/2000/svg';
+
+/** Deepest element nesting accepted (the root counts as level 1). */
+export const MAX_ELEMENT_DEPTH = 32;
+
 /** Fixed layer kinds, one `<g data-layer>` each, as direct children of `<svg>`. */
 export const LAYER_KINDS = [
   'background',
