@@ -1,20 +1,7 @@
 import { expect, test } from '@playwright/test';
-import { closeOwnerPool, ownerPool } from '../helpers/db.js';
+import { closeOwnerPool } from '../helpers/db.js';
+import { addGrave } from '../helpers/graves.js';
 import { seedPublishedMap } from '../helpers/publicSetup.js';
-
-/** Inserts a grave into the seeded example/main graveyard. */
-async function addGrave({ code, name, birth = null, death = null }) {
-  const pool = ownerPool();
-  const [section, line, place, slot] = code.split('.');
-  await pool.query(
-    `INSERT INTO graves (tenant_id, graveyard_id, grave_code, section, line, place, slot, name,
-                         status, birth_date, death_date)
-     SELECT t.id, g.id, $1, $2, $3, $4, $5, $6, 'active', $7, $8
-       FROM tenants t JOIN graveyards g ON g.tenant_id = t.id
-      WHERE t.slug = 'example' AND g.slug = 'main'`,
-    [code, section, Number(line), Number(place), slot ?? null, name, birth, death],
-  );
-}
 
 test.describe('public grave search', () => {
   test.beforeEach(async ({ page }) => {

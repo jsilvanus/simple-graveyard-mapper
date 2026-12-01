@@ -22,6 +22,8 @@ export function gravesApi(ctx) {
         method: 'PATCH',
         body: { status },
       }),
+    locate: (code) => requestJson(`${base}/locate/${encodeURIComponent(code)}`),
+    missingLines: () => requestJson(`${base}/graves/missing-lines`),
     denied: () => requestJson(`${base}/denied-codes`),
     addDenied: (grave_code, reason) =>
       requestJson(`${base}/denied-codes`, { method: 'POST', body: { grave_code, reason } }),
