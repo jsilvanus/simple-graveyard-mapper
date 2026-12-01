@@ -50,14 +50,18 @@ export function createTokenBucket({
 
 /**
  * Express middleware that answers 429 with Retry-After when a client runs out.
+ * The bucket key is the client IP unless `key` says otherwise (for example the
+ * signed-in user, so one person cannot hide behind several addresses).
  *
- * @param {{ capacity?: number, windowMs?: number, now?: () => number, maxKeys?: number }} [options]
+ * @param {{ capacity?: number, windowMs?: number, now?: () => number, maxKeys?: number,
+ *   key?: (req: import('express').Request) => string | undefined }} [options]
  * @returns {import('express').RequestHandler}
  */
-export function rateLimit(options) {
-  const bucket = createTokenBucket(options);
+export function rateLimit(options = {}) {
+  const { key = (req) => req.ip, ...bucketOptions } = options;
+  const bucket = createTokenBucket(bucketOptions);
   return (req, res, next) => {
-    const result = bucket.take(req.ip ?? 'unknown');
+    const result = bucket.take(key(req) ?? 'unknown');
     if (!result.allowed) {
       res.set('Retry-After', String(result.retryAfter));
       res.status(429).json({ error: 'Too many requests' });

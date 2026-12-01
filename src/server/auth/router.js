@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { Router } from 'express';
 import { HttpError } from '../middleware/errors.js';
+import { rateLimit } from '../middleware/rateLimit.js';
 import { requireSameOrigin } from './middleware.js';
 import { createLoginGuard, verifyPassword } from './local.js';
 import { createOidcClient } from './oidc.js';
@@ -20,6 +21,9 @@ import {
 export const LOCAL_ADMIN_SUB = 'local:break-glass';
 const OIDC_COOKIE = 'sigma_oidc';
 const OIDC_TRANSACTION_MS = 10 * 60 * 1000;
+
+/** Sign-in attempts per IP per minute on the routes that take a password or a callback. */
+export const LOGIN_RATE_LIMIT = { capacity: 30, windowMs: 60_000 };
 
 export const DEV_USERS_PATH = fileURLToPath(
   new URL('../../../test/fixtures/auth/dev-users.json', import.meta.url),
@@ -75,6 +79,7 @@ export function createAuthRouter({
   const sameOrigin = requireSameOrigin(config.baseUrl);
   const home = `${config.baseUrl}/`;
   const { groupPrefix, platformAdminGroup } = config.auth.oidc;
+  const loginLimit = rateLimit(LOGIN_RATE_LIMIT);
 
   /** @param {import('express').Response} res @param {string} id */
   function startSession(res, id) {
@@ -85,7 +90,7 @@ export function createAuthRouter({
   }
 
   if (usesOidc) {
-    router.get('/login', async (_req, res, next) => {
+    router.get('/login', loginLimit, async (_req, res, next) => {
       try {
         const { url, transaction } = await client.beginLogin();
         const payload = Buffer.from(
@@ -102,7 +107,7 @@ export function createAuthRouter({
       }
     });
 
-    router.get('/callback', async (req, res, next) => {
+    router.get('/callback', loginLimit, async (req, res, next) => {
       res.clearCookie(OIDC_COOKIE, cookieOptions(config));
       try {
         const sealed = openValue(
@@ -137,7 +142,7 @@ export function createAuthRouter({
   }
 
   if (mode === 'local' || mode === 'both') {
-    router.post('/local', sameOrigin, async (req, res, next) => {
+    router.post('/local', loginLimit, sameOrigin, async (req, res, next) => {
       const key = req.ip ?? 'unknown';
       try {
         const state = guard.check(key);

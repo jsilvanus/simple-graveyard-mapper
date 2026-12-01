@@ -1,6 +1,7 @@
 import { buildApp } from './app.js';
 import { ConfigError, loadConfig } from './config.js';
 import { createPool } from './db/pool.js';
+import { configureServer } from './middleware/server.js';
 import { createLogger } from './logger.js';
 import { createMetrics } from './services/metrics.js';
 
@@ -24,9 +25,11 @@ if (!config.metricsBearerToken && !config.isProduction) {
   logger.warn('METRICS_BEARER_TOKEN is not set; /metrics is open in this environment');
 }
 
-const server = app.listen(config.port, () => {
-  logger.info({ port: config.port }, 'Sigma listening');
-});
+const server = configureServer(
+  app.listen(config.port, () => {
+    logger.info({ port: config.port }, 'Sigma listening');
+  }),
+);
 
 let shuttingDown = false;
 /** @param {string} signal */
