@@ -20,7 +20,8 @@
     "test:e2e": "playwright test",
     "db:migrate": "node --env-file-if-exists=.env src/server/db/migrate.js",
     "tenant:create": "node --env-file-if-exists=.env src/server/cli/tenant-create.js",
-    "graveyard:create": "node --env-file-if-exists=.env src/server/cli/graveyard-create.js"
+    "graveyard:create": "node --env-file-if-exists=.env src/server/cli/graveyard-create.js",
+    "job:retention": "node --env-file-if-exists=.env src/server/jobs/retention.js"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1182.0",

@@ -212,10 +212,19 @@ export function loadConfig(env = process.env) {
   if (Boolean(mailRelayUrl) !== Boolean(mailRelayToken)) {
     problems.push('MAIL_RELAY_URL and MAIL_RELAY_TOKEN must be set together');
   }
+  const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+  const mailFrom = read('MAIL_FROM');
+  if (mailFrom && !emailPattern.test(mailFrom)) problems.push('MAIL_FROM must be an email address');
+  // Comma-separated list of staff addresses for the new-request notice.
   const staffNotifyEmail = read('STAFF_NOTIFY_EMAIL');
-  if (staffNotifyEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(staffNotifyEmail)) {
-    problems.push('STAFF_NOTIFY_EMAIL must be an email address');
+  const staffRecipients = (staffNotifyEmail ?? '')
+    .split(',')
+    .map((address) => address.trim())
+    .filter((address) => address.length > 0);
+  if (staffRecipients.some((address) => !emailPattern.test(address))) {
+    problems.push('STAFF_NOTIFY_EMAIL must be one or more comma-separated email addresses');
   }
+  const retentionDisabled = readBool('RETENTION_DISABLED', false);
 
   if (problems.length > 0) throw new ConfigError(problems);
 
@@ -240,7 +249,9 @@ export function loadConfig(env = process.env) {
     mail: Object.freeze({
       relayUrl: mailRelayUrl,
       relayToken: mailRelayToken,
-      staffNotifyEmail,
+      from: mailFrom,
+      staffNotifyEmail: staffRecipients.length > 0 ? staffRecipients.join(',') : undefined,
     }),
+    retentionDisabled,
   });
 }
