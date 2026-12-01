@@ -30,23 +30,58 @@ export function attachFeaturePopups(svg, { container, apiBase, tenant, graveyard
 }
 
 /**
- * Opens the popup for one feature and fills it when the record arrives.
+ * Opens the popup for one feature. The record is fetched first: a feature that
+ * is hidden, expired, unknown or not on the map gets no popup at all, so a
+ * click on it does nothing visible.
  *
  * @param {Element | ShadowRoot} container
  * @param {string} url the public feature endpoint
- * @param {string} fallbackName the name drawn on the map, shown while loading
+ * @param {string} fallbackName the name drawn on the map (used when the record has none)
  */
 export async function openFeature(container, url, fallbackName) {
+  let feature;
+  try {
+    feature = await requestJson(url);
+  } catch {
+    return;
+  }
   const doc = container.ownerDocument ?? document;
   const dialog = doc.createElement('dialog');
   dialog.className = 'feature-popup';
   const title = doc.createElement('h2');
   title.id = `feature-title-${Math.random().toString(36).slice(2)}`;
-  title.textContent = fallbackName;
+  title.textContent = feature.name || fallbackName;
   dialog.setAttribute('aria-labelledby', title.id);
   const body = doc.createElement('div');
-  body.setAttribute('role', 'status');
-  body.textContent = t('feature.loading');
+  if (feature.description) {
+    const p = doc.createElement('p');
+    p.textContent = feature.description;
+    body.append(p);
+  }
+  if (feature.url) {
+    const link = doc.createElement('a');
+    link.href = feature.url;
+    link.rel = 'noopener noreferrer';
+    link.target = '_blank';
+    link.textContent = t('feature.link');
+    body.append(link);
+  }
+  for (const photo of feature.photos ?? []) {
+    const figure = doc.createElement('figure');
+    const img = doc.createElement('img');
+    img.src = new URL(photo.asset.url, url).href;
+    img.alt = photo.caption || feature.name;
+    img.loading = 'lazy';
+    img.width = photo.asset.width;
+    img.height = photo.asset.height;
+    figure.append(img);
+    if (photo.caption) {
+      const caption = doc.createElement('figcaption');
+      caption.textContent = photo.caption;
+      figure.append(caption);
+    }
+    body.append(figure);
+  }
   const close = doc.createElement('button');
   close.type = 'button';
   close.textContent = t('feature.close');
@@ -56,41 +91,4 @@ export async function openFeature(container, url, fallbackName) {
   const host = container.body ?? container;
   host.append(dialog);
   dialog.showModal();
-
-  try {
-    const feature = await requestJson(url);
-    title.textContent = feature.name;
-    body.textContent = '';
-    if (feature.description) {
-      const p = doc.createElement('p');
-      p.textContent = feature.description;
-      body.append(p);
-    }
-    if (feature.url) {
-      const link = doc.createElement('a');
-      link.href = feature.url;
-      link.rel = 'noopener noreferrer';
-      link.target = '_blank';
-      link.textContent = t('feature.link');
-      body.append(link);
-    }
-    for (const photo of feature.photos ?? []) {
-      const figure = doc.createElement('figure');
-      const img = doc.createElement('img');
-      img.src = new URL(photo.asset.url, url).href;
-      img.alt = photo.caption || feature.name;
-      img.loading = 'lazy';
-      img.width = photo.asset.width;
-      img.height = photo.asset.height;
-      figure.append(img);
-      if (photo.caption) {
-        const caption = doc.createElement('figcaption');
-        caption.textContent = photo.caption;
-        figure.append(caption);
-      }
-      body.append(figure);
-    }
-  } catch {
-    body.textContent = t('feature.unavailable');
-  }
 }

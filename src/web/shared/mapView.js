@@ -3,6 +3,9 @@ import { strings, t } from './i18n/fi.js';
 import { MAP_VIEW_CSS } from './mapViewStyles.js';
 import { attachFeaturePopups } from '../public/features.js';
 
+/** Pixels a pointer may move before it counts as a drag rather than a tap. */
+const DRAG_SLOP_PX = 4;
+
 /**
  * The public map viewer: fetches the meta and the SVG of a published map,
  * draws it, and handles pan, zoom, layer toggles, section highlighting and
@@ -445,7 +448,6 @@ export async function mountMapView(container, options) {
   // Pointer handling: one pointer pans, two pinch-zoom around their midpoint.
   svg.addEventListener('pointerdown', (event) => {
     if (!state.base) return;
-    svg.setPointerCapture(event.pointerId);
     // A single pointer that stays put is a tap; a second pointer cancels it.
     state.tap =
       state.pointers.size === 0
@@ -459,7 +461,12 @@ export async function mountMapView(container, options) {
     if (!previous) return;
     const current = { x: event.clientX, y: event.clientY };
     if (state.tap && state.tap.id === event.pointerId) {
-      if (Math.hypot(current.x - state.tap.x, current.y - state.tap.y) > 6) state.tap.moved = true;
+      const travelled = Math.hypot(current.x - state.tap.x, current.y - state.tap.y);
+      if (travelled > 6) state.tap.moved = true;
+      // Capture only once the pointer really drags; capturing earlier sends a tap's click to the map.
+      if (travelled > DRAG_SLOP_PX && !svg.hasPointerCapture(event.pointerId)) {
+        svg.setPointerCapture(event.pointerId);
+      }
     }
     const others = [...state.pointers.entries()]
       .filter(([id]) => id !== event.pointerId)

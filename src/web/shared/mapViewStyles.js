@@ -56,8 +56,13 @@ export const MAP_VIEW_CSS = `
   fill: rgba(192, 57, 43, 0.22) !important;
   stroke: #c0392b !important;
   stroke-width: 3px !important;
+  /* Halo: a white outline around the highlight keeps it visible over a dark background image. */
+  filter: drop-shadow(0 0 1.5px #ffffff) drop-shadow(0 0 1.5px #ffffff);
 }
 .sm-svg .sm-background { pointer-events: none; }
+/* Features are drawn without a fill, so only their stroke would take a click.
+   Let the whole shape take the pointer, so a feature popup opens anywhere on it. */
+.sm-svg [data-feature] { pointer-events: all; cursor: pointer; }
 .sm-status { min-height: 1.5rem; font-size: 0.95rem; }
 .sm-status[data-tone="error"] { color: #8b1e12; }
 .sm-grave-marker { fill: #b3261e; stroke: #ffffff; stroke-width: 0.2px; }
