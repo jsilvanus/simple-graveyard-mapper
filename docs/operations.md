@@ -1,0 +1,157 @@
+# Operations
+
+This document covers what an operator needs to run Sigma: the environment
+variables, migrations, backups, metrics and health, and running behind a path
+prefix. The environment variables are read in `src/server/config.js`, which
+validates them all at start-up and reports every problem at once. `.env.example`
+lists the same names; keep the two in sync when a variable changes.
+
+## State
+
+Sigma keeps state in exactly two places:
+
+1. **PostgreSQL 16.** Everything: tenants, graveyards, working copies, published
+   versions, grave records, sessions, grants, audit events, import runs.
+2. **The asset bucket** (or `STORAGE_LOCAL_DIR`). Background images and photos.
+   Their metadata (sha256, size, mime) is in the database, so the bucket can be
+   checked against it.
+
+Nothing else is persistent. The in-memory rate-limit buckets and the local-login
+lockout counter reset on restart; that is accepted.
+
+## Environment variables
+
+### Core
+
+| Variable           | Required          | Default                 | Notes                                                                                                                             |
+| ------------------ | ----------------- | ----------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| `NODE_ENV`         | no                | `development`           | `development`, `test` or `production`. Production enables fail-fast checks, secure cookies, HSTS and hides server-error messages. |
+| `PORT`             | no                | `3000`                  | Listen port, 1 to 65535.                                                                                                          |
+| `BASE_URL`         | yes in production | `http://localhost:3000` | Public URL, without a trailing slash. Used for links, asset URLs and the cookie path.                                             |
+| `LOG_LEVEL`        | no                | `info`                  | `fatal`, `error`, `warn`, `info`, `debug`, `trace` or `silent`.                                                                   |
+| `TRUST_PROXY_HOPS` | no                | `0`                     | Reverse proxies in front of the app. Sets which client address the rate limits use. Leave `0` when the app is reached directly.   |
+
+### Database
+
+| Variable       | Required                                 | Default     | Notes                                      |
+| -------------- | ---------------------------------------- | ----------- | ------------------------------------------ |
+| `DATABASE_URL` | one of this or `DB_USER` + `DB_PASSWORD` | none        | `postgres://user:password@host:port/name`. |
+| `DB_HOST`      | no                                       | `localhost` | Used with `DB_USER` and `DB_PASSWORD`.     |
+| `DB_PORT`      | no                                       | `5432`      |                                            |
+| `DB_USER`      | with `DB_PASSWORD`                       | none        |                                            |
+| `DB_PASSWORD`  | with `DB_USER`                           | none        |                                            |
+| `DB_NAME`      | no                                       | `sigma`     |                                            |
+
+The application role must not own the tables or bypass row-level security
+(`BYPASSRLS`). Migrations run as the owner role.
+
+### Sessions and authentication
+
+| Variable                    | Required               | Default                  | Notes                                                                                                                  |
+| --------------------------- | ---------------------- | ------------------------ | ---------------------------------------------------------------------------------------------------------------------- |
+| `SESSION_SECRET`            | yes in production      | development value        | At least 32 characters in production. Signs the session and login-transaction cookies. Rotating it signs everyone out. |
+| `AUTH_MODE`                 | yes in production      | `dev` outside production | `oidc`, `local`, `both` or `dev`. `dev` is refused in production.                                                      |
+| `ADMIN_PASSWORD`            | with `local` or `both` | none                     | Break-glass platform admin password. At least 12 characters in production.                                             |
+| `OIDC_ISSUER`               | with `oidc` or `both`  | none                     | `https` in production.                                                                                                 |
+| `OIDC_CLIENT_ID`            | with `oidc` or `both`  | none                     |                                                                                                                        |
+| `OIDC_CLIENT_SECRET`        | with `oidc` or `both`  | none                     |                                                                                                                        |
+| `OIDC_GROUPS_CLAIM`         | no                     | `groups`                 | Claim that carries the group names.                                                                                    |
+| `OIDC_GROUP_PREFIX`         | no                     | `parish/`                | Groups are `<prefix><tenant-slug>/<right-suffix>`.                                                                     |
+| `OIDC_PLATFORM_ADMIN_GROUP` | no                     | none                     | Members become platform admins.                                                                                        |
+
+Register the callback as `${BASE_URL}/auth/callback`.
+
+### Storage
+
+| Variable               | Required  | Default         | Notes                                                                            |
+| ---------------------- | --------- | --------------- | -------------------------------------------------------------------------------- |
+| `STORAGE_DRIVER`       | no        | `local`         | `local` or `s3`.                                                                 |
+| `STORAGE_LOCAL_DIR`    | no        | `./data/assets` | Directory for `local`. Back it up with the database.                             |
+| `S3_BUCKET`            | with `s3` | none            |                                                                                  |
+| `S3_REGION`            | with `s3` | none            |                                                                                  |
+| `S3_ENDPOINT`          | no        | AWS default     | Set for S3-compatible services.                                                  |
+| `S3_ACCESS_KEY_ID`     | no        | none            | Set together with the secret, or neither (the SDK's default chain then applies). |
+| `S3_SECRET_ACCESS_KEY` | no        | none            |                                                                                  |
+| `S3_FORCE_PATH_STYLE`  | no        | `false`         | `true` for most self-hosted S3 services.                                         |
+
+Buckets stay private. The app serves files itself.
+
+### Public API and mail
+
+| Variable                 | Required                | Default | Notes                                                                                                                    |
+| ------------------------ | ----------------------- | ------- | ------------------------------------------------------------------------------------------------------------------------ |
+| `CORS_ORIGINS`           | no                      | empty   | Comma-separated exact origins allowed to call `/api/public` from a browser (for example the embed host). No wildcards.   |
+| `CONTACT_RETENTION_DAYS` | no                      | `30`    | Days after a hide request or error report is closed before its contact data is cleared. The clearing job lands with P10. |
+| `MAIL_RELAY_URL`         | with `MAIL_RELAY_TOKEN` | off     | HTTP mail relay. Set both or neither.                                                                                    |
+| `MAIL_RELAY_TOKEN`       | with `MAIL_RELAY_URL`   | off     |                                                                                                                          |
+| `STAFF_NOTIFY_EMAIL`     | no                      | off     | Address that gets a notice for new requests.                                                                             |
+
+### Metrics
+
+| Variable               | Required | Default | Notes                                                                                                                                      |
+| ---------------------- | -------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| `METRICS_BEARER_TOKEN` | no       | unset   | At least 16 characters. When set, `GET /metrics` needs `Authorization: Bearer <token>`. In production, unset means `/metrics` answers 404. |
+
+## Migrations
+
+Migrations are SQL files in `migrations/`, numbered and applied in filename order.
+Each is idempotent and recorded once.
+
+```bash
+npm run db:migrate      # applies pending migrations, reports which ran
+```
+
+Run migrations before starting a new version. The app does not run them itself.
+The next file is `006_…`; `004` and `005` are the features and graves tables.
+
+## Backups and restore
+
+- Back up the database with your usual PostgreSQL tooling (`pg_dump` or
+  continuous archiving). It holds the whole state except binary assets.
+- Back up the bucket (or `STORAGE_LOCAL_DIR`) on the same schedule. A restored
+  database whose asset rows point to missing files shows a broken background or
+  photo, and nothing else.
+- Restore the database first, then the bucket, then start the app. Run
+  `npm run db:migrate` to bring an older backup up to the running version.
+- Published maps are versioned, so a restore never needs a separate map export.
+
+## Health and metrics
+
+- `GET /healthz` answers `200` with `{ "status": "ok" }` when the database
+  answers a query, and `503` with `{ "status": "unavailable" }` when it does not.
+  Health requests are not written to the request log.
+- `GET /metrics` exposes Prometheus metrics, including
+  `sigma_http_requests_total` and `sigma_http_request_duration_seconds`, plus
+  the default Node.js metrics. Protect it with `METRICS_BEARER_TOKEN`.
+
+## Running behind a path prefix
+
+Sigma works under a path prefix such as `https://example.org/sigma`, provided the
+proxy strips the prefix before it reaches the app:
+
+- Set `BASE_URL` to the full public URL, including the prefix. Cookies use its
+  path, and every link and asset URL is built from it.
+- The admin page uses relative URLs (`../api/admin/...`), so it works under any
+  prefix without rebuilding.
+- Set `TRUST_PROXY_HOPS` to the number of proxies in front of the app, so rate
+  limits see the client address.
+
+Example nginx location:
+
+```nginx
+location /sigma/ {
+    proxy_pass http://127.0.0.1:3000/;
+    proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    client_max_body_size 8m;
+}
+```
+
+Note the trailing slash on `proxy_pass`, which strips `/sigma/`.
+
+## Logs
+
+Logs are JSON lines from Pino. Request logs carry the method, path, status and
+timing. Audit events are in the database (`audit_events`), not in the logs, and
+they never contain personal data.

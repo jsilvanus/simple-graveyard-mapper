@@ -4,8 +4,16 @@ Sigma lets staff trace a graveyard's raster plan into an SVG map, publish versio
 and lets the public find a deceased person's grave line on an embeddable map.
 
 The build order and contracts live in [docs/implementation-plan.md](docs/implementation-plan.md).
-This README covers the skeleton delivered in P1: layout, configuration, database with
-row-level security, health and metrics endpoints, and CI.
+
+## Documentation
+
+- [Architecture](docs/architecture.md): components, request flow, tenancy and row-level security, SVG as source of truth
+- [SVG map schema](docs/svg-schema.md): the allowed SVG, layers, line rows, validator rules, grave codes
+- [Operations](docs/operations.md): environment variables, migrations, backups, metrics, path prefix
+- [Import adapters](docs/import-adapters.md): the adapter interface, config, how to add one
+- [API reference](docs/api.md): pages, public API, auth, admin API
+  This README covers the skeleton delivered in P1: layout, configuration, database with
+  row-level security, health and metrics endpoints, and CI.
 
 ## Requirements
 
