@@ -9,6 +9,13 @@ import { createLruCache } from './lruCache.js';
 export const publicMapCache = createLruCache({ max: 128 });
 
 /**
+ * Asset ids referenced by one published version's SVG, keyed like
+ * publicMapCache. Parsing the SVG on every asset request is wasted work, since
+ * the set only changes with a new version.
+ */
+export const assetReferenceCache = createLruCache({ max: 128 });
+
+/**
  * @param {string} graveyardId
  * @returns {string} the key prefix shared by every entry of one graveyard
  */
@@ -23,4 +30,5 @@ export function graveyardCachePrefix(graveyardId) {
 export function invalidateGraveyardMaps(graveyardId) {
   const prefix = graveyardCachePrefix(graveyardId);
   publicMapCache.deleteWhere((key) => key.startsWith(prefix));
+  assetReferenceCache.deleteWhere((key) => key.startsWith(prefix));
 }
