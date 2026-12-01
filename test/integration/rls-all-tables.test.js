@@ -46,6 +46,19 @@ const SEEDS = {
     VALUES ($1, $2, 'II.1.4', 'syy', 'owner@example.org')`,
   error_reports: `INSERT INTO error_reports (tenant_id, graveyard_id, message, contact_email)
     VALUES ($1, $2, 'virhe', 'owner@example.org')`,
+  // MCP tables need a grant (and its client) to point at; created in the same statement.
+  mcp_tenant_blocks: `WITH c AS (
+      INSERT INTO mcp_clients (client_id, redirect_uris, kind)
+      VALUES ('seed-' || gen_random_uuid()::text, ARRAY['http://127.0.0.1/cb'], 'dcr')
+      RETURNING client_id),
+    g AS (INSERT INTO mcp_grants (client_id, terms_version) SELECT client_id, '1' FROM c RETURNING id)
+    INSERT INTO mcp_tenant_blocks (tenant_id, grant_id) SELECT $1, id FROM g`,
+  mcp_usage: `WITH c AS (
+      INSERT INTO mcp_clients (client_id, redirect_uris, kind)
+      VALUES ('seed-' || gen_random_uuid()::text, ARRAY['http://127.0.0.1/cb'], 'dcr')
+      RETURNING client_id),
+    g AS (INSERT INTO mcp_grants (client_id, terms_version) SELECT client_id, '1' FROM c RETURNING id)
+    INSERT INTO mcp_usage (tenant_id, grant_id, day, calls) SELECT $1, id, current_date, 1 FROM g`,
 };
 
 /** Passes only the parameters a statement uses (Postgres rejects extra ones). */
@@ -56,6 +69,11 @@ function params(sql, tenantId, graveyardId, tag) {
 /** import_rows needs a run id, so it is seeded after import_runs. */
 const SEED_IMPORT_ROWS = `INSERT INTO import_rows (tenant_id, run_id, row_number, outcome, row)
   SELECT tenant_id, id, 1, 'to_insert', '{}'::jsonb FROM import_runs WHERE tenant_id = $1`;
+
+/** import_missing needs a run and a grave, so it is seeded last (P12d). */
+const SEED_IMPORT_MISSING = `INSERT INTO import_missing (tenant_id, run_id, grave_id, decision)
+  SELECT r.tenant_id, r.id, g.id, NULL FROM import_runs r JOIN graves g ON g.graveyard_id = r.graveyard_id
+   WHERE r.tenant_id = $1`;
 
 describe('every tenant-owned table has row-level security', () => {
   /** @type {import('pg').Pool} */
@@ -97,6 +115,7 @@ describe('every tenant-owned table has row-level security', () => {
         await owner.query(sql, params(sql, tenant.id, graveyard.id, tag));
       }
       await owner.query(SEED_IMPORT_ROWS, [tenant.id]);
+      await owner.query(SEED_IMPORT_MISSING, [tenant.id]);
     }
   });
 

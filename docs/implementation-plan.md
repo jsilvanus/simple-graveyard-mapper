@@ -17,10 +17,10 @@ Sigma lets staff trace a graveyard's raster plan into an SVG map, publish
 versioned maps, and lets the public find a deceased person's grave line on an
 embeddable map.
 
-- 13 phases (P1 to P13), grouped in 4 milestones.
+- Phases P1 to P14 (with P12b to P12e added later), grouped in 4 milestones.
 - **Parallel coding threads are possible at 4 points** (marked `∥` below). At
   most 3 threads run at once.
-- **Critical path:** P1 → P2 → P4 → P6 → P7 → P9 → P11 → P12 → P12c → P13.
+- **Critical path:** P1 → P2 → P4 → P6 → P7 → P9 → P11 → P12 → P12c → P12e → P13.
 - **Highest risk, placed early:** the SVG-as-source-of-truth model (sanitiser,
   attribute schema, validator, derived index), and Row-Level Security for
   tenant isolation. Both are in Milestone A.
@@ -799,9 +799,43 @@ and pages results, and the map link opens the highlighted grave; disabled
 tenants and blocked or revoked tokens are refused; no personal data beyond
 the listed fields is stored.
 
+#### P12d: Missing graves on import (staff decides per grave)
+
+**Mode:** single thread, parallel with P12c. **Depends on:** P8. **Migration:** `010`.
+
+- Graves leave the source register when their lease ends. An import that
+  lacks graves present in the database lists them as missing, and staff
+  choose per grave: keep, hide or remove (with bulk choices). Nothing is
+  changed automatically: the `replacing` import no longer deletes graves.
+- Import types: `additive` (unchanged, info count only), `replacing` (scope:
+  the lines in the file) and `full` (scope: the whole graveyard). Matching
+  `(grave_code, name)` rows keep their id and status; a code that reappears
+  with another name is flagged as a possible change.
+- Commit is refused until every missing grave has a decision; audit holds
+  counts only.
+
+Acceptance: an upload with missing graves cannot be committed until each is
+decided; keep, hide and remove are applied exactly; no grave is deleted
+without a decision.
+
+#### P12e: Finnish, Swedish and English
+
+**Mode:** single thread. **Depends on:** P12c and P12d merged. **Migration:** `011`.
+
+- Catalogues `fi` (default), `sv`, `en` for public pages, embed, admin,
+  notices, the MCP consent page and MCP notices. Detection: `?lang=`, stored
+  choice (cookie), embed `lang` attribute or host page, `Accept-Language`,
+  then `fi`. A language switch on every page except the embed.
+- Tenant notice and request texts per language, falling back to the
+  tenant's Finnish text, then the default in that language.
+- Names and grave data are not translated.
+
+Acceptance: key and placeholder parity tests; each page renders in all three
+languages with the right `lang` attribute; axe passes in all three.
+
 #### P13: Docker image and release 0.1.0
 
-**Mode:** single thread. **Depends on:** S4.
+**Mode:** single thread. **Depends on:** P12, P12b, P12c, P12d and P12e.
 
 - `Dockerfile` (multi-stage, `node:24-alpine`, non-root user, `HEALTHCHECK`
   on `/healthz`), `.dockerignore`, and an optional dev `docker-compose.yml`
@@ -824,6 +858,18 @@ a separate deployment repository, which consumes the published image and the
 environment contract in section 2. A first non-production deployment can
 happen once P13 has published the first image, and is repeated after later
 releases.
+
+#### P14: Demo seed and screenshots
+
+**Mode:** single thread. **Depends on:** P13.
+
+- `npm run demo:seed`: a generic demo tenant ("Example Parish") with a
+  small map, mock graves (invented names only), a deny list and a request,
+  in a fresh database. Never run against a real tenant.
+- A Playwright script captures screenshots of the public map, search,
+  embed, editor, import (including the missing-graves step), deny list and
+  MCP consent page, in Finnish, into an output folder (not committed).
+- These feed the final report (made outside the repo).
 
 ---
 
@@ -872,7 +918,7 @@ platform-only tenant creation is enforced in the app (comment added in
 
 ## 6. Critical path
 
-P1 → P2 → P4 → P6 → P7 → P9 → P11 → P12 → P12c → P13.
+P1 → P2 → P4 → P6 → P7 → P9 → P11 → P12 → P12c → P12e → P13.
 
 P3 runs beside P2; P5 and P8 run beside P6/P7; P10 runs beside P11. A delay in
 P2 (the SVG contract) delays everything after it, so P2 gets the first review.
@@ -935,7 +981,9 @@ Open (do not block the start):
 | P10   | done (#25)                                                                                                                                                                    | #25           |
 | P11   | partly done: P11a (#20), P11b (#22), P11c (#21) merged. Open: keyboard-only search test, feature popup E2E, photo reorder UI, asset reference cache, highlight contrast check | #20, #21, #22 |
 | P12   | done: migration 008, TDMRep, ODRL policy, notice in JSON and UI, tenant settings (PR #34)                                                                                     |               |
-| P12b  | not started (deny-list wildcards)                                                                                                                                             |               |
-| P12c  | not started (public MCP server)                                                                                                                                               |               |
+| P12c  | done: public MCP server (migration 009, OAuth with CIMD and DCR, search_graves, tenant block API; local checks only)                                                          |
+| P12d  | done (missing graves on import; migration 010, `full` type, per-grave keep/hide/remove)                                                                                       |
+| P12e  | not started (fi, sv, en)                                                                                                                                                      |               |
 | P13   | not started (Docker image, release)                                                                                                                                           |               |
+| P14   | not started (demo seed and screenshots)                                                                                                                                       |               |
 | P12b  | done: deny-list wildcards (`II.*`, `II.12.*`, `II.12.7.*`), local tests                                                                                                       | this PR       |

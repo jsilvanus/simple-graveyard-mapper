@@ -8,11 +8,14 @@ import { withTenant } from '../db/withTenant.js';
 import { HttpError } from '../middleware/errors.js';
 import { findAdapter } from '../import/adapters/index.js';
 import {
+  DECISIONS,
   commitRun,
   createDryRun,
   discardRun,
   getRun,
+  listMissing,
   loadAdapterConfig,
+  setDecisions,
 } from '../import/importer.js';
 import {
   addDeniedCode,
@@ -35,8 +38,45 @@ const deniedSchema = z.object({
 });
 const importFieldsSchema = z.object({
   adapter: z.string().regex(/^[a-z0-9-]{1,40}$/),
-  type: z.enum(['additive', 'replacing']),
+  type: z.enum(['additive', 'replacing', 'full']),
 });
+const decisionsSchema = z.union([
+  z.object({
+    decisions: z
+      .array(z.object({ grave_id: z.uuid(), decision: z.enum(DECISIONS) }))
+      .min(1)
+      .max(1000),
+  }),
+  z.object({
+    all: z.literal(true),
+    decision: z.enum(DECISIONS),
+    filter: z.enum(['undecided', 'all']).default('all'),
+  }),
+]);
+
+/**
+ * Keyset cursor for the missing list: base64url of [grave_code, grave_id].
+ *
+ * @param {string | undefined} value
+ * @returns {[string, string] | null}
+ */
+function missingCursor(value) {
+  if (value === undefined || value === '') return null;
+  try {
+    const parsed = JSON.parse(Buffer.from(value, 'base64url').toString('utf8'));
+    if (
+      Array.isArray(parsed) &&
+      parsed.length === 2 &&
+      typeof parsed[0] === 'string' &&
+      /^[0-9a-f-]{36}$/.test(parsed[1])
+    ) {
+      return [parsed[0], parsed[1]];
+    }
+  } catch {
+    /* fall through */
+  }
+  throw new HttpError(400, 'cursor is not valid');
+}
 
 /**
  * Normalised deny-list entry (a grave code or a wildcard), or 400.
@@ -241,6 +281,48 @@ export function createGraveRouter({ pool }) {
         getRun(client, req.graveyard.id, uuidParam(req.params.id)),
       );
       res.json(report);
+    }),
+  );
+
+  router.get(
+    `${base}/imports/:id/missing`,
+    importRight,
+    handle(async (req, res) => {
+      const filter = req.query.filter === 'all' ? 'all' : 'undecided';
+      const page = await withTenant(pool, req.tenant.id, (client) =>
+        listMissing(client, {
+          graveyardId: req.graveyard.id,
+          runId: uuidParam(req.params.id),
+          filter,
+          cursor: missingCursor(
+            typeof req.query.cursor === 'string' ? req.query.cursor : undefined,
+          ),
+        }),
+      );
+      res.json({
+        items: page.items,
+        next_cursor: page.next_cursor
+          ? Buffer.from(JSON.stringify(page.next_cursor)).toString('base64url')
+          : null,
+      });
+    }),
+  );
+
+  router.post(
+    `${base}/imports/:id/missing/decisions`,
+    importRight,
+    handle(async (req, res) => {
+      const body = parseBody(decisionsSchema, req.body);
+      const result = await withTenant(pool, req.tenant.id, (client) =>
+        setDecisions(client, {
+          graveyardId: req.graveyard.id,
+          runId: uuidParam(req.params.id),
+          userSub: req.user.sub,
+          decisions: body.decisions,
+          all: body.all ? { decision: body.decision, filter: body.filter } : undefined,
+        }),
+      );
+      res.json(result);
     }),
   );
 

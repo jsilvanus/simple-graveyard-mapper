@@ -89,45 +89,62 @@ export function createPublicPageRouter({ pool, baseUrl, distDir }) {
   const router = Router();
 
   /** Sends the public shell for a graveyard; `search` adds the search page. */
-  const sendShell = (search) => async (req, res, next) => {
-    try {
-      const { tenant, graveyard } = req.params;
-      if (!SLUG_PATTERN.test(tenant) || !SLUG_PATTERN.test(graveyard)) {
-        res.status(404).type('text/plain').send('Not found');
-        return;
-      }
-      const resolved = await resolveGraveyard(pool, tenant, graveyard);
-      if (!resolved) {
-        res.status(404).type('text/plain').send('Not found');
-        return;
-      }
-      const entry = entryAssets(readViteManifest(distDir), 'public/main.js');
-      if (!entry) {
-        res.status(503).type('text/plain').send('The public bundle is not built (npm run build).');
-        return;
-      }
-      const rights = await loadTenantRights(pool, tenant);
-      const html = renderPublicPage({
-        baseUrl: baseUrl ?? '',
-        tenant,
-        graveyard,
-        name: resolved.graveyardName,
-        entry,
-        search,
-        tdmPolicy: policyUrl({
+  const sendShell =
+    (search, tenantFor = (req) => req.params.tenant) =>
+    async (req, res, next) => {
+      try {
+        const tenant = await tenantFor(req);
+        const { graveyard } = req.params;
+        if (!tenant || !SLUG_PATTERN.test(tenant) || !SLUG_PATTERN.test(graveyard)) {
+          res.status(404).type('text/plain').send('Not found');
+          return;
+        }
+        const resolved = await resolveGraveyard(pool, tenant, graveyard);
+        if (!resolved) {
+          res.status(404).type('text/plain').send('Not found');
+          return;
+        }
+        const entry = entryAssets(readViteManifest(distDir), 'public/main.js');
+        if (!entry) {
+          res
+            .status(503)
+            .type('text/plain')
+            .send('The public bundle is not built (npm run build).');
+          return;
+        }
+        const rights = await loadTenantRights(pool, tenant);
+        const html = renderPublicPage({
           baseUrl: baseUrl ?? '',
           tenant,
-          customUrl: rights?.tdm_policy_url,
-        }),
-      });
-      res.set('Content-Security-Policy', PUBLIC_PAGE_CSP);
-      res.set('Cache-Control', 'public, max-age=60');
-      res.type('text/html; charset=utf-8').send(html);
-    } catch (err) {
-      next(err);
-    }
-  };
+          graveyard,
+          name: resolved.graveyardName,
+          entry,
+          search,
+          tdmPolicy: policyUrl({
+            baseUrl: baseUrl ?? '',
+            tenant,
+            customUrl: rights?.tdm_policy_url,
+          }),
+        });
+        res.set('Content-Security-Policy', PUBLIC_PAGE_CSP);
+        res.set('Cache-Control', 'public, max-age=60');
+        res.type('text/html; charset=utf-8').send(html);
+      } catch (err) {
+        next(err);
+      }
+    };
 
+  // A tenant with its own public host (public_base_url) serves its map at
+  // /m/<graveyard> on that host; the tenant comes from the request host.
+  router.get(
+    '/m/:graveyard',
+    sendShell(false, async (req) => {
+      const { rows } = await pool.query('SELECT * FROM tenant_by_public_host($1)', [
+        String(req.hostname ?? '').toLowerCase(),
+      ]);
+      return rows[0]?.tenant_slug ?? null;
+    }),
+  );
   router.get('/m/:tenant/:graveyard', sendShell(false));
   // Standalone search page: the same shell, with the search above the map.
   router.get('/s/:tenant/:graveyard', sendShell(true));

@@ -3,14 +3,18 @@
  * (denied codes, existing graves, the published index) is passed in, so every
  * outcome can be unit tested without a database.
  *
- * Outcomes, in the order they are checked:
+ * Row outcomes, in the order they are checked:
  *   removed_server  the row has a legacy-grave or removal value (never stored)
  *   invalid         the row does not normalise; reported, never corrected
  *   denied          the code is on the deny list
  *   duplicate       the same code and name occurred earlier in the file
- *   existing        additive: the code and name exist; replacing: the grave is
- *                   hidden (hidden graves survive a replacing import)
+ *   existing        the code and name already exist (matched; never inserted)
  *   to_insert       the row will be inserted
+ *
+ * Missing graves (P12d): for `replacing` the scope is the (section, line)
+ * pairs present in the file, for `full` the whole graveyard. Every grave in
+ * scope, active or hidden, that has no valid row in the file is missing. The
+ * importer never changes a missing grave on its own; staff decide.
  */
 import { isDenied } from '../graves/denied.js';
 
@@ -21,8 +25,15 @@ export const graveKey = (code, name) => `${code}\u0000${name}`;
 /** @param {string} section @param {number} line */
 export const lineKey = (section, line) => `${section}\u0001${line}`;
 
+const DATE_FIELDS = ['birth_date', 'death_date', 'birth_year', 'death_year'];
+
 /**
- * @typedef {{ grave_code: string, name: string, status: 'active' | 'hidden', section: string, line: number }} ExistingGrave
+ * @typedef {{
+ *   id?: string, grave_code: string, name: string, status: 'active' | 'hidden',
+ *   section: string, line: number,
+ *   birth_date?: string | null, death_date?: string | null,
+ *   birth_year?: number | null, death_year?: number | null,
+ * }} ExistingGrave
  */
 
 /**
@@ -33,7 +44,7 @@ export const lineKey = (section, line) => `${section}\u0001${line}`;
  *     normalise: (raw: any, config: any) => any,
  *   },
  *   config: unknown,
- *   type: 'additive' | 'replacing',
+ *   type: 'additive' | 'replacing' | 'full',
  *   denied: Set<string>,
  *   graves: ExistingGrave[],
  *   mappedLines: Set<string> | null,
@@ -47,12 +58,19 @@ export function classify({ rawRows, adapter, config, type, denied, graves, mappe
     denied: 0,
     duplicates: 0,
     existing: 0,
+    to_update: 0,
     to_insert: 0,
-    to_replace: 0,
+    missing: 0,
+    possible_change: 0,
+    not_in_file: 0,
     line_not_on_map: 0,
   };
   const existing = new Map(graves.map((grave) => [graveKey(grave.grave_code, grave.name), grave]));
   const seen = new Set();
+  /** @type {Set<string>} every valid row's key, denied and duplicate rows included */
+  const fileKeys = new Set();
+  /** @type {Map<string, string>} grave code to the first name the file gives it */
+  const fileNameByCode = new Map();
   /** @type {Map<string, [string, number]>} lines present in the file (valid rows only) */
   const fileLines = new Map();
   /** @type {{ rowNumber: number, outcome: string, row: object }[]} */
@@ -80,6 +98,8 @@ export function classify({ rawRows, adapter, config, type, denied, graves, mappe
     }
     const data = normalised.row;
     fileLines.set(lineKey(data.section, data.line), [data.section, data.line]);
+    fileKeys.add(graveKey(data.grave_code, data.name));
+    if (!fileNameByCode.has(data.grave_code)) fileNameByCode.set(data.grave_code, data.name);
 
     const base = { rowNumber: raw.rowNumber, ...data };
     if (isDenied(denied, data.grave_code)) {
@@ -96,8 +116,12 @@ export function classify({ rawRows, adapter, config, type, denied, graves, mappe
     seen.add(key);
 
     const hit = existing.get(key);
-    if (hit && (type === 'additive' || hit.status === 'hidden')) {
+    if (hit) {
       counts.existing += 1;
+      if (type !== 'additive' && datesDiffer(hit, data)) {
+        counts.to_update += 1;
+        base.dates_changed = true;
+      }
       rows.push({ rowNumber: raw.rowNumber, outcome: 'existing', row: base });
       continue;
     }
@@ -110,12 +134,47 @@ export function classify({ rawRows, adapter, config, type, denied, graves, mappe
     rows.push({ rowNumber: raw.rowNumber, outcome: 'to_insert', row: base });
   }
 
-  const lines = [...fileLines.values()];
-  if (type === 'replacing') {
-    const replaceKeys = new Set(lines.map(([section, line]) => lineKey(section, line)));
-    counts.to_replace = graves.filter(
-      (grave) => grave.status === 'active' && replaceKeys.has(lineKey(grave.section, grave.line)),
+  /** @type {object[]} */
+  const missing = [];
+  if (type === 'additive') {
+    counts.not_in_file = graves.filter(
+      (grave) => !fileKeys.has(graveKey(grave.grave_code, grave.name)),
     ).length;
+  } else {
+    const replaceKeys = new Set([...fileLines.keys()]);
+    const scope = (grave) => type === 'full' || replaceKeys.has(lineKey(grave.section, grave.line));
+    // Scope size is stored with the run so a commit can detect changes.
+    const scoped = graves.filter(scope);
+    for (const grave of scoped) {
+      if (fileKeys.has(graveKey(grave.grave_code, grave.name))) continue;
+      const possible = fileNameByCode.get(grave.grave_code);
+      missing.push({
+        grave_id: grave.id,
+        grave_code: grave.grave_code,
+        name: grave.name,
+        status: grave.status,
+        birth: grave.birth_date ?? grave.birth_year ?? null,
+        death: grave.death_date ?? grave.death_year ?? null,
+        possible_change_name: possible ?? null,
+      });
+      if (possible) counts.possible_change += 1;
+    }
+    counts.missing = missing.length;
+    counts.scope_count = scoped.length;
   }
-  return { counts, rows, lines: type === 'replacing' ? lines : [] };
+  const lines = [...fileLines.values()];
+  return { counts, rows, lines: type === 'replacing' ? lines : [], missing };
+}
+
+/**
+ * True when the file gives a date value that differs from the stored one. A
+ * file without any date for the grave never changes stored dates.
+ *
+ * @param {ExistingGrave} stored
+ * @param {Record<string, unknown>} data
+ */
+export function datesDiffer(stored, data) {
+  const given = DATE_FIELDS.filter((field) => data[field] !== undefined && data[field] !== null);
+  if (given.length === 0) return false;
+  return given.some((field) => String(data[field]) !== String(stored[field] ?? ''));
 }

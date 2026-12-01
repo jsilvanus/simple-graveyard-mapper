@@ -76,7 +76,9 @@ async function loadMappedLines(client, graveyardId) {
  */
 export async function loadGraves(client, graveyardId) {
   const { rows } = await client.query(
-    'SELECT grave_code, name, status, section, line FROM graves WHERE graveyard_id = $1',
+    `SELECT id, grave_code, name, status, section, line,
+            birth_date::text, death_date::text, birth_year, death_year
+       FROM graves WHERE graveyard_id = $1`,
     [graveyardId],
   );
   return rows;
@@ -104,6 +106,12 @@ export async function createDryRun(client, input) {
   // Expired dry runs are discarded before a new one starts, so their rows go.
   await client.query(
     `DELETE FROM import_rows WHERE run_id IN (
+       SELECT id FROM import_runs
+        WHERE graveyard_id = $1 AND status = 'dry_run' AND expires_at < now())`,
+    [input.graveyardId],
+  );
+  await client.query(
+    `DELETE FROM import_missing WHERE run_id IN (
        SELECT id FROM import_runs
         WHERE graveyard_id = $1 AND status = 'dry_run' AND expires_at < now())`,
     [input.graveyardId],
@@ -137,7 +145,12 @@ export async function createDryRun(client, input) {
     mappedLines,
   });
   const counts = { removed_client: input.removedClient, ...result.counts };
-  const plan = { lines: result.lines, map_checked: mappedLines !== null };
+  const plan = {
+    lines: result.lines,
+    map_checked: mappedLines !== null,
+    scope_count: result.counts.scope_count ?? 0,
+    missing_count: result.missing.length,
+  };
 
   const { rows: created } = await client.query(
     `INSERT INTO import_runs (tenant_id, graveyard_id, adapter, type, counts, plan, created_by, expires_at)
@@ -155,6 +168,7 @@ export async function createDryRun(client, input) {
   );
   const runId = created[0].id;
   await insertRunRows(client, input.tenantId, runId, result.rows);
+  await insertMissing(client, input.tenantId, runId, result.missing);
   return getRun(client, input.graveyardId, runId);
 }
 
@@ -177,6 +191,31 @@ async function insertRunRows(client, tenantId, runId, rows) {
         slice.map((item) => item.rowNumber),
         slice.map((item) => item.outcome),
         slice.map((item) => JSON.stringify(item.row)),
+      ],
+    );
+  }
+}
+
+/**
+ * Stores the missing graves of a dry run. Their decisions start undecided.
+ *
+ * @param {import('pg').PoolClient} client
+ * @param {string} tenantId
+ * @param {string} runId
+ * @param {{ grave_id: string, possible_change_name: string | null }[]} missing
+ */
+async function insertMissing(client, tenantId, runId, missing) {
+  for (let start = 0; start < missing.length; start += CHUNK) {
+    const slice = missing.slice(start, start + CHUNK);
+    await client.query(
+      `INSERT INTO import_missing (tenant_id, run_id, grave_id, possible_change_name)
+       SELECT $1::uuid, $2::uuid, t.grave_id::uuid, t.possible_change_name
+         FROM unnest($3::text[], $4::text[]) AS t(grave_id, possible_change_name)`,
+      [
+        tenantId,
+        runId,
+        slice.map((item) => item.grave_id),
+        slice.map((item) => item.possible_change_name),
       ],
     );
   }
@@ -258,6 +297,7 @@ async function lockUndecidedRun(client, graveyardId, runId) {
       [runId],
     );
     await client.query('DELETE FROM import_rows WHERE run_id = $1', [runId]);
+    await client.query('DELETE FROM import_missing WHERE run_id = $1', [runId]);
     throw new HttpError(410, 'This import has expired; upload the file again');
   }
   return run;
@@ -308,9 +348,33 @@ export async function insertGraves(client, { tenantId, graveyardId, runId, grave
 }
 
 /**
- * Commits a dry run in one transaction. The deny list is read again, so a code
- * denied after the dry run is still excluded. Replacing removes the active
- * graves of the lines in the file first; hidden graves stay.
+ * Scope graves of a dry run as they are now: the count, and the stored ids of
+ * the missing graves that still exist.
+ *
+ * @param {import('pg').PoolClient} client
+ * @param {{ graveyardId: string, runId: string, type: string, lines: [string, number][] }} input
+ */
+async function scopeSnapshot(client, { graveyardId, runId, type, lines }) {
+  const { rows } = await client.query(
+    `SELECT g.id, g.section, g.line FROM graves g
+      WHERE g.graveyard_id = $1
+        AND ($2 = 'full' OR EXISTS (
+              SELECT 1 FROM unnest($3::text[], $4::int[]) AS l(section, line)
+               WHERE l.section = g.section AND l.line = g.line))`,
+    [graveyardId, type, lines.map((pair) => pair[0]), lines.map((pair) => pair[1])],
+  );
+  const { rows: missingRows } = await client.query(
+    'SELECT count(*)::int AS n FROM import_missing WHERE run_id = $1',
+    [runId],
+  );
+  return { scopeCount: rows.length, missingCount: missingRows[0].n };
+}
+
+/**
+ * Commits a dry run in one transaction. Nothing is deleted without a decision:
+ * every missing grave must have one (keep, hide or remove), and the scope must
+ * not have changed since the dry run. The deny list is read again, so a code
+ * denied after the dry run is still excluded.
  *
  * @param {import('pg').PoolClient} client
  * @param {{ tenantId: string, graveyardId: string, runId: string, userSub: string }} input
@@ -319,60 +383,226 @@ export async function commitRun(client, input) {
   const run = await lockUndecidedRun(client, input.graveyardId, input.runId);
   const denied = await loadDenied(client, input.graveyardId);
 
+  const { rows: undecided } = await client.query(
+    `SELECT count(*)::int AS n FROM import_missing WHERE run_id = $1 AND decision IS NULL`,
+    [input.runId],
+  );
+  if (undecided[0].n > 0) {
+    throw new HttpError(409, 'Decide every missing grave before committing', {
+      details: { code: 'missing_undecided', undecided: undecided[0].n },
+    });
+  }
+
+  if (run.type !== 'additive') {
+    const snap = await scopeSnapshot(client, {
+      graveyardId: input.graveyardId,
+      runId: input.runId,
+      type: run.type,
+      lines: run.plan.lines ?? [],
+    });
+    if (snap.scopeCount !== run.plan.scope_count || snap.missingCount !== run.plan.missing_count) {
+      throw new HttpError(409, 'The graves changed since the dry run; upload the file again', {
+        details: { code: 'graves_changed' },
+      });
+    }
+  }
+
   const { rows } = await client.query(
-    `SELECT row FROM import_rows WHERE run_id = $1 AND outcome = 'to_insert' ORDER BY row_number`,
+    `SELECT row, outcome FROM import_rows WHERE run_id = $1 ORDER BY row_number`,
     [input.runId],
   );
   const toInsert = [];
+  const toUpdate = [];
   let deniedAtCommit = 0;
-  for (const { row } of rows) {
+  for (const { row, outcome } of rows) {
+    if (outcome === 'existing' && row.dates_changed) toUpdate.push(row);
+    if (outcome !== 'to_insert') continue;
     if (isDenied(denied, row.grave_code)) deniedAtCommit += 1;
     else toInsert.push(row);
   }
 
-  let replaced = 0;
-  const lines = run.plan.lines ?? [];
-  if (run.type === 'replacing' && lines.length > 0) {
-    const { rowCount } = await client.query(
-      `DELETE FROM graves g
-        WHERE g.graveyard_id = $1 AND g.status = 'active'
-          AND EXISTS (
-            SELECT 1 FROM unnest($2::text[], $3::int[]) AS l(section, line)
-             WHERE l.section = g.section AND l.line = g.line)`,
-      [input.graveyardId, lines.map((pair) => pair[0]), lines.map((pair) => pair[1])],
-    );
-    replaced = rowCount;
-  }
-
+  const updated = await updateDates(client, input.graveyardId, toUpdate);
   const inserted = await insertGraves(client, {
     tenantId: input.tenantId,
     graveyardId: input.graveyardId,
     runId: input.runId,
     graves: toInsert,
   });
-  const summary = {
-    ...run.counts,
-    committed: {
-      inserted,
-      replaced,
-      denied_at_commit: deniedAtCommit,
-      skipped_conflict: toInsert.length - inserted,
-    },
+
+  const decided = await client.query(
+    `SELECT m.decision, count(*)::int AS n FROM import_missing m
+      WHERE m.run_id = $1 GROUP BY m.decision`,
+    [input.runId],
+  );
+  const byDecision = Object.fromEntries(decided.rows.map((r) => [r.decision, r.n]));
+  const hidden = await client.query(
+    `UPDATE graves g SET status = 'hidden'
+       FROM import_missing m
+      WHERE m.run_id = $1 AND m.decision = 'hide' AND g.id = m.grave_id`,
+    [input.runId],
+  );
+  const removed = await client.query(
+    `DELETE FROM graves g USING import_missing m
+      WHERE m.run_id = $1 AND m.decision = 'remove' AND g.id = m.grave_id`,
+    [input.runId],
+  );
+
+  const committed = {
+    inserted,
+    updated,
+    kept: byDecision.keep ?? 0,
+    hidden: hidden.rowCount,
+    removed: removed.rowCount,
+    denied_at_commit: deniedAtCommit,
+    skipped_conflict: toInsert.length - inserted,
   };
+  const summary = { ...run.counts, committed };
   await client.query(
     `UPDATE import_runs SET status = 'committed', counts = $2, decided_at = now() WHERE id = $1`,
     [input.runId, JSON.stringify(summary)],
   );
   await client.query('DELETE FROM import_rows WHERE run_id = $1', [input.runId]);
+  await client.query('DELETE FROM import_missing WHERE run_id = $1', [input.runId]);
   await record(client, {
     tenantId: input.tenantId,
     graveyardId: input.graveyardId,
     actorSub: input.userSub,
     action: 'import.commit',
     target: run.adapter,
-    after: { type: run.type, ...summary.committed, counts: countsOnly(run.counts) },
+    after: {
+      type: run.type,
+      inserted: committed.inserted,
+      updated: committed.updated,
+      kept: committed.kept,
+      hidden: committed.hidden,
+      removed: committed.removed,
+      counts: countsOnly(run.counts),
+    },
   });
-  return { run_id: input.runId, committed: summary.committed };
+  return { run_id: input.runId, committed };
+}
+
+/**
+ * Applies the file's dates to matched graves whose dates changed. The file's
+ * four date fields replace the stored ones, so the birth/year CHECK holds.
+ *
+ * @param {import('pg').PoolClient} client
+ * @param {string} graveyardId
+ * @param {object[]} rows
+ * @returns {Promise<number>}
+ */
+async function updateDates(client, graveyardId, rows) {
+  let updated = 0;
+  for (let start = 0; start < rows.length; start += CHUNK) {
+    const slice = rows.slice(start, start + CHUNK);
+    const { rowCount } = await client.query(
+      `UPDATE graves g SET
+              birth_date = CASE WHEN t.birth_date IS NOT NULL THEN t.birth_date
+                                WHEN t.birth_year IS NOT NULL THEN NULL ELSE g.birth_date END,
+              birth_year = CASE WHEN t.birth_year IS NOT NULL THEN t.birth_year
+                                WHEN t.birth_date IS NOT NULL THEN NULL ELSE g.birth_year END,
+              death_date = CASE WHEN t.death_date IS NOT NULL THEN t.death_date
+                                WHEN t.death_year IS NOT NULL THEN NULL ELSE g.death_date END,
+              death_year = CASE WHEN t.death_year IS NOT NULL THEN t.death_year
+                                WHEN t.death_date IS NOT NULL THEN NULL ELSE g.death_year END
+         FROM unnest($2::text[], $3::text[], $4::date[], $5::date[], $6::int[], $7::int[])
+              AS t(grave_code, name, birth_date, death_date, birth_year, death_year)
+        WHERE g.graveyard_id = $1 AND g.grave_code = t.grave_code AND g.name = t.name`,
+      [
+        graveyardId,
+        slice.map((r) => r.grave_code),
+        slice.map((r) => r.name),
+        slice.map((r) => r.birth_date ?? null),
+        slice.map((r) => r.death_date ?? null),
+        slice.map((r) => r.birth_year ?? null),
+        slice.map((r) => r.death_year ?? null),
+      ],
+    );
+    updated += rowCount;
+  }
+  return updated;
+}
+
+/**
+ * Locks an undecided run for a change to its missing decisions, so a decision
+ * and a commit cannot interleave.
+ *
+ * @param {import('pg').PoolClient} client
+ * @param {string} graveyardId
+ * @param {string} runId
+ */
+export async function lockForDecisions(client, graveyardId, runId) {
+  return lockUndecidedRun(client, graveyardId, runId);
+}
+
+/** Decision values accepted for a missing grave. */
+export const DECISIONS = Object.freeze(['keep', 'hide', 'remove']);
+
+/**
+ * Sets decisions. Either explicit ids, or one decision for every missing grave
+ * of the run (optionally only the undecided ones). Ids not in the run are
+ * ignored.
+ *
+ * @param {import('pg').PoolClient} client
+ * @param {{ graveyardId: string, runId: string, userSub: string, decisions?: {grave_id: string, decision: string}[], all?: { decision: string, filter?: 'undecided' | 'all' } }} input
+ */
+export async function setDecisions(client, input) {
+  await lockUndecidedRun(client, input.graveyardId, input.runId);
+  let updated = 0;
+  if (input.all) {
+    const onlyUndecided = input.all.filter === 'undecided';
+    const res = await client.query(
+      `UPDATE import_missing SET decision = $2
+        WHERE run_id = $1 AND ($3::boolean = false OR decision IS NULL)`,
+      [input.runId, input.all.decision, onlyUndecided],
+    );
+    updated = res.rowCount;
+  } else {
+    const ids = input.decisions ?? [];
+    for (const item of ids) {
+      const res = await client.query(
+        `UPDATE import_missing SET decision = $3 WHERE run_id = $1 AND grave_id = $2`,
+        [input.runId, item.grave_id, item.decision],
+      );
+      updated += res.rowCount;
+    }
+  }
+  return { run_id: input.runId, updated };
+}
+
+/**
+ * One page of missing graves (50 per page), keyset-paged by code and id.
+ *
+ * @param {import('pg').PoolClient} client
+ * @param {{ graveyardId: string, runId: string, filter: 'undecided' | 'all', cursor?: [string, string] | null }} input
+ */
+export async function listMissing(client, { graveyardId, runId, filter, cursor }) {
+  const { rows: run } = await client.query(
+    'SELECT status FROM import_runs WHERE id = $1 AND graveyard_id = $2',
+    [runId, graveyardId],
+  );
+  if (!run[0]) throw new HttpError(404, 'Import not found');
+  if (run[0].status !== 'dry_run') throw new HttpError(409, 'This import is no longer open');
+  const { rows } = await client.query(
+    `SELECT g.id AS grave_id, g.grave_code, g.name, g.status,
+            coalesce(g.birth_date::text, g.birth_year::text) AS birth,
+            coalesce(g.death_date::text, g.death_year::text) AS death,
+            m.possible_change_name, m.decision
+       FROM import_missing m JOIN graves g ON g.id = m.grave_id
+      WHERE m.run_id = $1
+        AND ($2::boolean = false OR m.decision IS NULL)
+        AND ($3::text IS NULL OR (g.grave_code, g.id) > ($3::text, $4::uuid))
+      ORDER BY g.grave_code, g.id
+      LIMIT 51`,
+    [runId, filter === 'undecided', cursor?.[0] ?? null, cursor?.[1] ?? null],
+  );
+  const page = rows.slice(0, 50);
+  const last = page[page.length - 1];
+  const hasMore = rows.length > 50;
+  return {
+    items: page,
+    next_cursor: hasMore && last ? [last.grave_code, last.grave_id] : null,
+  };
 }
 
 /**
@@ -384,6 +614,7 @@ export async function commitRun(client, input) {
 export async function discardRun(client, input) {
   const run = await lockUndecidedRun(client, input.graveyardId, input.runId);
   await client.query('DELETE FROM import_rows WHERE run_id = $1', [input.runId]);
+  await client.query('DELETE FROM import_missing WHERE run_id = $1', [input.runId]);
   await client.query(
     `UPDATE import_runs SET status = 'discarded', decided_at = now() WHERE id = $1`,
     [input.runId],

@@ -247,22 +247,65 @@ describe('grave import, grave records and deny list (P8)', () => {
       assert.equal(unhide.status, 409);
     });
 
-    it('replacing a line replaces its active graves and keeps hidden ones out', async () => {
+    it('replacing never deletes on its own: missing graves block the commit until decided', async () => {
       const laine = (await allGraves()).find((g) => g.name === 'Laine Olli');
       await call('PATCH', `${base()}/graves/${laine.id}`, cookies.admin, {
         json: { status: 'hidden' },
       });
-      // Line 12 holds Kuusisto, Virtanen and Korhonen (all active).
+      // Line 12 holds Kuusisto, Virtanen and Korhonen (all active); the file has Kuusisto only.
       const text = csv(['Kuusisto Liisa;II.12.7a;;']);
       const dry = await (await upload(cookies.admin, { text, type: 'replacing' })).json();
-      assert.equal(dry.run.counts.to_replace, 3);
-      assert.equal(dry.run.counts.to_insert, 1);
+      assert.equal(dry.run.counts.missing, 2);
+      assert.equal(dry.run.counts.to_insert, 0);
+      const blocked = await call('POST', `${base()}/imports/${dry.run.id}/commit`, cookies.admin);
+      assert.equal(blocked.status, 409);
+      assert.equal((await blocked.json()).details.code, 'missing_undecided');
+      assert.equal((await allGraves()).filter((g) => g.line === 12).length, 3, 'nothing deleted');
+
+      const list = await (
+        await call('GET', `${base()}/imports/${dry.run.id}/missing`, cookies.admin)
+      ).json();
+      assert.equal(list.items.length, 2);
+      const virtanen = list.items.find((i) => i.name.startsWith('Virtanen'));
+      const korhonen = list.items.find((i) => i.name.startsWith('Korhonen'));
+      const one = await call(
+        'POST',
+        `${base()}/imports/${dry.run.id}/missing/decisions`,
+        cookies.admin,
+        {
+          json: { decisions: [{ grave_id: virtanen.grave_id, decision: 'remove' }] },
+        },
+      );
+      assert.equal((await one.json()).updated, 1);
+      await call('POST', `${base()}/imports/${dry.run.id}/missing/decisions`, cookies.admin, {
+        json: { decisions: [{ grave_id: korhonen.grave_id, decision: 'hide' }] },
+      });
       const res = await call('POST', `${base()}/imports/${dry.run.id}/commit`, cookies.admin);
+      assert.equal(res.status, 200);
       const body = await res.json();
-      assert.equal(body.committed.replaced, 3);
-      assert.equal(body.committed.inserted, 1);
-      const line12 = (await allGraves()).filter((g) => g.line === 12).map((g) => g.name);
-      assert.deepEqual(line12, ['Kuusisto Liisa']);
+      assert.equal(body.committed.removed, 1);
+      assert.equal(body.committed.hidden, 1);
+      const line12 = (await allGraves()).filter((g) => g.line === 12);
+      assert.equal(line12.length, 2, 'Virtanen removed; Korhonen hidden and kept');
+      assert.equal(line12.find((g) => g.name.startsWith('Korhonen')).status, 'hidden');
+    });
+
+    it('a graves change after the dry run is refused with 409 and needs a new dry run', async () => {
+      const dry = await (
+        await upload(cookies.admin, { text: csv(['Muutos Mikko;VI.2.2;;']), type: 'full' })
+      ).json();
+      await call('POST', `${base()}/imports/${dry.run.id}/missing/decisions`, cookies.admin, {
+        json: { all: true, decision: 'keep' },
+      });
+      // A new grave appears in the graveyard after the dry run.
+      const other = await (
+        await upload(cookies.admin, { text: csv(['Uusi Ville;VI.2.3;;']) })
+      ).json();
+      await call('POST', `${base()}/imports/${other.run.id}/commit`, cookies.admin);
+      const res = await call('POST', `${base()}/imports/${dry.run.id}/commit`, cookies.admin);
+      assert.equal(res.status, 409);
+      assert.equal((await res.json()).details.code, 'graves_changed');
+      await call('POST', `${base()}/imports/${dry.run.id}/discard`, cookies.admin);
     });
 
     it('a hidden grave survives a replacing import of its line', async () => {
@@ -270,6 +313,9 @@ describe('grave import, grave records and deny list (P8)', () => {
       const dry = await (await upload(cookies.admin, { text, type: 'replacing' })).json();
       assert.equal(dry.run.counts.existing, 1);
       assert.equal(dry.run.counts.to_insert, 0);
+      await call('POST', `${base()}/imports/${dry.run.id}/missing/decisions`, cookies.admin, {
+        json: { all: true, decision: 'keep' },
+      });
       await call('POST', `${base()}/imports/${dry.run.id}/commit`, cookies.admin);
       const laine = (await allGraves()).find((g) => g.name === 'Laine Olli');
       assert.equal(laine.status, 'hidden');
@@ -284,6 +330,93 @@ describe('grave import, grave records and deny list (P8)', () => {
       const commit = await call('POST', `${base()}/imports/${dry.run.id}/commit`, cookies.admin);
       assert.equal(commit.status, 409);
       assert.ok(!(await allGraves()).some((g) => g.name === 'Discard Me'));
+    });
+  });
+
+  describe('missing graves (P12d)', () => {
+    it('full import lists missing graves in pages, decides per row and in bulk, and commits exactly', async () => {
+      // Seed a line with four graves via an additive import.
+      const seed = csv([
+        'Pitkä Pekka;X.5.1;;',
+        'Pitkä Paula;X.5.2;;',
+        'Pitkä Pirjo;X.5.3;;',
+        'Pitkä Pauli;X.5.4;;',
+      ]);
+      await call(
+        'POST',
+        `${base()}/imports/${(await (await upload(cookies.admin, { text: seed })).json()).run.id}/commit`,
+        cookies.admin,
+      );
+      const dry = await (
+        await upload(cookies.admin, { text: csv(['Pitkä Pekka;X.5.1;;']), type: 'full' })
+      ).json();
+      assert.ok(dry.run.counts.missing >= 3);
+      const missing = dry.run.counts.missing;
+      const list = await (
+        await call('GET', `${base()}/imports/${dry.run.id}/missing?filter=undecided`, cookies.admin)
+      ).json();
+      assert.ok(list.items.length <= 50);
+      assert.ok(list.items.every((i) => i.decision === null));
+      const ids = list.items.map((i) => i.grave_id);
+      const decided = await call(
+        'POST',
+        `${base()}/imports/${dry.run.id}/missing/decisions`,
+        cookies.admin,
+        {
+          json: { decisions: ids.slice(0, 1).map((grave_id) => ({ grave_id, decision: 'keep' })) },
+        },
+      );
+      assert.equal((await decided.json()).updated, 1);
+      const blocked = await call('POST', `${base()}/imports/${dry.run.id}/commit`, cookies.admin);
+      assert.equal((await blocked.json()).details.undecided, missing - 1);
+      await call('POST', `${base()}/imports/${dry.run.id}/missing/decisions`, cookies.admin, {
+        json: { all: true, decision: 'hide', filter: 'undecided' },
+      });
+      const res = await call('POST', `${base()}/imports/${dry.run.id}/commit`, cookies.admin);
+      assert.equal(res.status, 200);
+      const body = await res.json();
+      assert.equal(body.committed.kept, 1);
+      assert.equal(body.committed.hidden, missing - 1);
+      assert.equal(body.committed.removed, 0);
+      const graves = await allGraves();
+      assert.equal(graves.find((g) => g.grave_code === 'X.5.1').status, 'active');
+    });
+
+    it('a decision for a grave outside the run is ignored; another tenant cannot reach the run', async () => {
+      const dry = await (
+        await upload(cookies.admin, { text: csv(['Vain Vilho;X.6.1;;']), type: 'full' })
+      ).json();
+      const stray = await call(
+        'POST',
+        `${base()}/imports/${dry.run.id}/missing/decisions`,
+        cookies.admin,
+        {
+          json: {
+            decisions: [{ grave_id: '00000000-0000-4000-8000-000000000000', decision: 'remove' }],
+          },
+        },
+      );
+      assert.equal((await stray.json()).updated, 0);
+      const foreign = await call(
+        'GET',
+        `/api/admin/t/${otherSlug}/g/north/imports/${dry.run.id}/missing`,
+        cookies.other,
+      );
+      assert.equal(foreign.status, 404);
+      await call('POST', `${base()}/imports/${dry.run.id}/discard`, cookies.admin);
+    });
+
+    it('a bad cursor is refused', async () => {
+      const dry = await (
+        await upload(cookies.admin, { text: csv(['Vain Vilho;X.6.2;;']), type: 'full' })
+      ).json();
+      const res = await call(
+        'GET',
+        `${base()}/imports/${dry.run.id}/missing?cursor=%%%`,
+        cookies.admin,
+      );
+      assert.equal(res.status, 400);
+      await call('POST', `${base()}/imports/${dry.run.id}/discard`, cookies.admin);
     });
   });
 

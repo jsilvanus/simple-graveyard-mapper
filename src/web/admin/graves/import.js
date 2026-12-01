@@ -6,6 +6,7 @@ import { ApiError } from '../../shared/api.js';
 import { gravesApi, uploadImport } from './api.js';
 import { clear, h } from './dom.js';
 import { prefilter } from './prefilter.js';
+import { loadAllMissing, renderMissing } from './missing.js';
 
 /** Adapters offered in the wizard. Each adapter's config comes from the server. */
 const ADAPTERS = ['hauta-prime'];
@@ -37,6 +38,7 @@ export function mount(container, ctx) {
     [
       h('option', { value: 'additive' }, [t('graves.typeAdditive')]),
       h('option', { value: 'replacing' }, [t('graves.typeReplacing')]),
+      h('option', { value: 'full' }, [t('graves.typeFull')]),
     ],
   );
   const fileInput = h('input', {
@@ -134,7 +136,9 @@ export function mount(container, ctx) {
           duplicates: c.duplicates,
           existing: c.existing,
           to_insert: c.to_insert,
-          to_replace: c.to_replace,
+          to_update: c.to_update,
+          missing: c.missing,
+          possible_change: c.possible_change,
           line_not_on_map: c.line_not_on_map,
         }),
       ]),
@@ -165,9 +169,30 @@ export function mount(container, ctx) {
       );
     }
     if (body.run.status === 'dry_run') {
+      const commitButton = h(
+        'button',
+        { type: 'button', disabled: c.missing > 0, onclick: () => commit(body.run.id) },
+        [t('graves.commit')],
+      );
+      if (c.missing > 0) {
+        const undecided = h('p', { role: 'status' }, []);
+        const onUndecided = (count) => {
+          undecided.textContent = count > 0 ? t('graves.missing.undecided', { count }) : '';
+          commitButton.disabled = count > 0;
+        };
+        report.append(h('p', {}, [t('graves.missing.undecided', { count: c.missing })]));
+        loadAllMissing(api, body.run.id)
+          .then((items) =>
+            report.append(
+              renderMissing({ api, runId: body.run.id, items, onUndecided }),
+              undecided,
+            ),
+          )
+          .catch((err) => (report.textContent = messageFor(err)));
+      }
       report.append(
         h('p', {}, [
-          h('button', { type: 'button', onclick: () => commit(body.run.id) }, [t('graves.commit')]),
+          commitButton,
           ' ',
           h('button', { type: 'button', onclick: () => discard(body.run.id) }, [
             t('graves.discard'),
@@ -184,7 +209,10 @@ export function mount(container, ctx) {
         h('p', {}, [
           t('graves.committed', {
             inserted: result.committed.inserted,
-            replaced: result.committed.replaced,
+            updated: result.committed.updated,
+            kept: result.committed.kept,
+            hidden: result.committed.hidden,
+            removed: result.committed.removed,
           }),
         ]),
       );

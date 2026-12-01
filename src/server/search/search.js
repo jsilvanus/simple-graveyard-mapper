@@ -16,9 +16,16 @@ import { SEARCH_PAGE_SIZE, encodeSearchCursor } from './query.js';
  * @param {import('pg').PoolClient} client a transaction with the tenant set
  * @param {string} graveyardId
  * @param {ReturnType<import('./query.js').parseSearchQuery>} query
+ * @param {{ section?: string | null, pageSize?: number }} [options] section: exact match
+ *   on the section code (MCP filter); pageSize defaults to SEARCH_PAGE_SIZE
  * @returns {Promise<{ results: Array<{ name: string, birth: string | null, death: string | null, grave_code: string }>, next_cursor: string | null }>}
  */
-export async function searchGraves(client, graveyardId, query) {
+export async function searchGraves(
+  client,
+  graveyardId,
+  query,
+  { section = null, pageSize = SEARCH_PAGE_SIZE } = {},
+) {
   const { rows } = await client.query(
     `SELECT g.id, g.name, lower(g.name) AS sort_name, g.grave_code,
             to_char(g.birth_date, 'YYYY-MM-DD') AS birth_date, g.birth_year,
@@ -40,6 +47,7 @@ export async function searchGraves(client, graveyardId, query) {
         AND ($5::int IS NULL OR g.death_year = $5 OR EXTRACT(YEAR FROM g.death_date)::int = $5)
         AND ($6::date IS NULL OR g.death_date = $6)
         AND ($7::text IS NULL OR (lower(g.name), g.grave_code, g.id) > ($7::text, $8::text, $9::uuid))
+        AND ($11::text IS NULL OR g.section = $11)
       ORDER BY lower(g.name), g.grave_code, g.id
       LIMIT $10`,
     [
@@ -52,12 +60,13 @@ export async function searchGraves(client, graveyardId, query) {
       query.cursor?.n ?? null,
       query.cursor?.c ?? null,
       query.cursor?.i ?? null,
-      SEARCH_PAGE_SIZE + 1,
+      pageSize + 1,
+      section,
     ],
   );
 
-  const hasMore = rows.length > SEARCH_PAGE_SIZE;
-  const page = hasMore ? rows.slice(0, SEARCH_PAGE_SIZE) : rows;
+  const hasMore = rows.length > pageSize;
+  const page = hasMore ? rows.slice(0, pageSize) : rows;
   const last = page[page.length - 1];
   return {
     results: page.map((row) => ({
