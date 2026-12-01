@@ -390,6 +390,18 @@ export const strings = {
   'requests.retentionNote': 'Yhteystiedot poistetaan 30 päivän kuluttua käsittelystä.',
   'requests.created': 'Saapui {date}',
   'requests.handled': 'Käsitelty {date}',
+
+  'mcp.consent.title': 'Tietojen haku MCP-palvelimella',
+  'mcp.consent.heading': 'Hyväksy MCP-yhteys',
+  'mcp.consent.intro': '{client} haluaa hakea hautausmaiden nimihakuja tältä palvelulta.',
+  'mcp.consent.terms':
+    'Ehdot: hakutuloksia saa käyttää vain henkilökohtaiseen tarkoitukseen. Tekstin- ja datan louhinta sekä kaupallinen käyttö on kielletty. Palvelun käyttö edellyttää, että asiakas tallentaa käyttöoikeustunnisteen (tallennetaan salattuna tiivisteenä, ja tiedoksi jää luontihetki ja viimeisin käyttöhetki). Käyttöä rajoitetaan, ja tunnisteen voi sulkea, jos sitä käytetään väärin.',
+  'mcp.consent.accept': 'Hyväksyn ehdot',
+  'mcp.consent.approve': 'Hyväksy',
+  'mcp.consent.deny': 'Peruuta',
+  'mcp.consent.invalid': 'Virheellinen valtuutuspyyntö.',
+  'mcp.consent.mustAccept': 'Hyväksy ehdot jatkaaksesi.',
+  'mcp.consent.unknownClient': 'Tuntematon sovellus',
 };
 
 /**

@@ -11,6 +11,8 @@ export const SETTING_FIELDS = [
   'tdm_policy_url',
   'grave_data_notice',
   'grave_data_request',
+  'mcp_enabled',
+  'public_base_url',
 ];
 
 /** @param {unknown} value blank strings become null */
@@ -38,6 +40,20 @@ const urlField = z.preprocess(
     .regex(/^https:\/\/\S+$/, 'must be an https:// address')
     .nullable(),
 );
+// The tenant's own public host: https, lower-case host, no port, optional path.
+const publicBaseUrlField = z.preprocess(
+  blankToNull,
+  z
+    .string()
+    .trim()
+    .max(2000, 'must be at most 2000 characters')
+    .regex(
+      /^https:\/\/[a-z0-9.-]+(\/[^?#\s]*)?$/,
+      'must be an https:// address with a lower-case host and no port',
+    )
+    .transform((value) => value.replace(/\/+$/, ''))
+    .nullable(),
+);
 const textField = z.preprocess(
   blankToNull,
   z.string().max(1000, 'must be at most 1000 characters').nullable(),
@@ -51,6 +67,8 @@ export const tdmSettingsPatchSchema = z
     tdm_policy_url: urlField,
     grave_data_notice: textField,
     grave_data_request: textField,
+    mcp_enabled: z.boolean(),
+    public_base_url: publicBaseUrlField,
   })
   .partial()
   .refine((body) => SETTING_FIELDS.some((field) => body[field] !== undefined), {

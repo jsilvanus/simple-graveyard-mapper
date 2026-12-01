@@ -204,3 +204,10 @@ are stored, so `II.12.7.*` is stored as `II.12.7` and duplicates are refused.
 | -------------- | ---------------------- | ----------------------------------------------------------- |
 | `GET /healthz` | none                   | `{ "status": "ok" }`, or `503 { "status": "unavailable" }`. |
 | `GET /metrics` | `METRICS_BEARER_TOKEN` | Prometheus text. 404 in production when the token is unset. |
+
+## Public MCP server (P12c)
+
+`POST /mcp` (Streamable HTTP), the OAuth endpoints `/oauth/authorize`,
+`/oauth/token`, `/oauth/revoke`, `/oauth/register`, and the discovery documents
+are described in `docs/mcp.md`. Tenant settings `mcp_enabled` and
+`public_base_url` are part of `PATCH /api/admin/t/:tenant/settings`.
