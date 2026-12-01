@@ -20,7 +20,7 @@ embeddable map.
 - 13 phases (P1 to P13), grouped in 4 milestones.
 - **Parallel coding threads are possible at 4 points** (marked `∥` below). At
   most 3 threads run at once.
-- **Critical path:** P1 → P2 → P4 → P6 → P7 → P9 → P11 → P12 → P13.
+- **Critical path:** P1 → P2 → P4 → P6 → P7 → P9 → P11 → P12 → P12c → P13.
 - **Highest risk, placed early:** the SVG-as-source-of-truth model (sanitiser,
   attribute schema, validator, derived index), and Row-Level Security for
   tenant isolation. Both are in Milestone A.
@@ -32,7 +32,7 @@ P1 ─┬─ P2 (SVG core) ──┐
                                         └─ P6 (editor I) ── P7 (editor II)
                                                          P8 (grave records, import) ─┐   (P8 may start after P4)
                                                                     P9 (search, locate) ─┬─ P10 (requests)
-                                                                                         └─ P11 (hardening, E2E) ── P12 (TDM) ── P13 (release)
+                                                                                         └─ P11 (hardening, E2E) ── P12 (TDM) ── P12c (MCP) ── P13 (release)
 ```
 
 ### Parallel lanes and sync points (summary)
@@ -767,6 +767,37 @@ Acceptance: every public route sends the headers; `tdmrep.json` validates
 against the TDMRep shape; the notice is visible next to every grave-data
 view; tests cover a tenant with and without its own texts.
 
+#### P12c: Public MCP server (grave search for AI agents)
+
+**Mode:** single thread. **Depends on:** P12 and P12b merged.
+
+- MCP over Streamable HTTP at `/mcp` (official MCP TypeScript SDK, ESM).
+  Tools `search_graves` (name, optional birth/death date, optional section,
+  required graveyard id `<tenant>/<graveyard>`; 10 results per page with a
+  cursor; each result the four public fields plus a map link that opens the
+  map focused on the grave) and `list_graveyards`; resource
+  `sigma://graveyards`. Same data and deny/hidden rules as public search.
+- MCP is enabled per tenant (`tenants.mcp_enabled`, default off). One endpoint
+  serves every enabled tenant.
+- TDM: the reservation is in the tool descriptions and in a `notice` on every
+  response (tenant texts from P12).
+- Auth: Sigma is the OAuth 2.1 authorization server for its own MCP resource
+  (metadata, dynamic client registration, PKCE). No user accounts: the
+  consent page states the terms (no TDM, no commercial use, the token is
+  stored, rate limits apply) and issues a token on acceptance. Stored: hashed
+  tokens, timestamps, accepted terms version, client name and redirect URIs.
+  No IP addresses or other personal data. Per-token rate limits; platform
+  admin revokes a token, tenant admin blocks a token for its tenant or turns
+  MCP off.
+- Map links use the tenant's own public URL when set (`tenants.public_base_url`,
+  host-based routing `/m/<graveyard>`), else `BASE_URL/m/<tenant>/<graveyard>`,
+  with `?code=<grave code>`.
+
+Acceptance: an MCP client completes the OAuth flow, lists graveyards, searches
+and pages results, and the map link opens the highlighted grave; disabled
+tenants and blocked or revoked tokens are refused; no personal data beyond
+the listed fields is stored.
+
 #### P13: Docker image and release 0.1.0
 
 **Mode:** single thread. **Depends on:** S4.
@@ -840,7 +871,7 @@ platform-only tenant creation is enforced in the app (comment added in
 
 ## 6. Critical path
 
-P1 → P2 → P4 → P6 → P7 → P9 → P11 → P12 → P13.
+P1 → P2 → P4 → P6 → P7 → P9 → P11 → P12 → P12c → P13.
 
 P3 runs beside P2; P5 and P8 run beside P6/P7; P10 runs beside P11. A delay in
 P2 (the SVG contract) delays everything after it, so P2 gets the first review.
@@ -903,4 +934,6 @@ Open (do not block the start):
 | P10   | done (#25)                                                                                                                                                                    | #25           |
 | P11   | partly done: P11a (#20), P11b (#22), P11c (#21) merged. Open: keyboard-only search test, feature popup E2E, photo reorder UI, asset reference cache, highlight contrast check | #20, #21, #22 |
 | P12   | not started (TDM notices)                                                                                                                                                     |               |
+| P12b  | not started (deny-list wildcards)                                                                                                                                             |               |
+| P12c  | not started (public MCP server)                                                                                                                                               |               |
 | P13   | not started (Docker image, release)                                                                                                                                           |               |
