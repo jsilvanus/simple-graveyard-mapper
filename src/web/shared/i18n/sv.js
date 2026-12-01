@@ -255,6 +255,8 @@ export const strings = {
   tools: 'Verktyg',
   toolSelect: 'Välj (V)',
   toolSection: 'Rita ett område (S)',
+  zoomToSection: 'Zooma till området',
+  sectionPick: 'Välj område',
   toolPan: 'Flytta vyn (mellanslag eller mittenknapp)',
   zoomIn: 'Zooma in (+)',
   zoomOut: 'Zooma ut (−)',

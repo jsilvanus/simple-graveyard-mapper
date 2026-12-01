@@ -8,6 +8,7 @@
 //   data-sigma-layers  optional, comma-separated layer kinds (default: visible ones)
 //   data-sigma-height  optional, pixels (default 480)
 //   data-sigma-search  optional, present: name search above the map
+// To add or change maps later, dispatch document.dispatchEvent(new Event('sigma:mount')).
 import { mountMapView } from '../shared/mapView.js';
 import { mountSearch } from '../shared/search.js';
 import { apiBaseFromScriptUrl, SLUG_PATTERN } from '../shared/apiBase.js';
@@ -87,3 +88,8 @@ if (document.readyState === 'loading') {
 } else {
   start();
 }
+
+// A host page that adds or changes [data-sigma-map] elements later (for example
+// to apply a layer filter) dispatches "sigma:mount" on the document. Hosts that
+// are already drawn are skipped, so a changed host must be a new element.
+document.addEventListener('sigma:mount', start);

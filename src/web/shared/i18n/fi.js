@@ -255,6 +255,8 @@ export const strings = {
   tools: 'Työkalut',
   toolSelect: 'Valitse (V)',
   toolSection: 'Piirrä osa-alue (S)',
+  zoomToSection: 'Zoomaa osa-alueeseen',
+  sectionPick: 'Valitse osa-alue',
   toolPan: 'Siirrä näkymää (väli tai keskinappi)',
   zoomIn: 'Lähennä (+)',
   zoomOut: 'Loitonna (−)',

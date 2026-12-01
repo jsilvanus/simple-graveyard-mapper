@@ -689,6 +689,51 @@ export function mountEditor(container, ctx) {
       .forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.tool === tool)));
   }
 
+  /** Section list and "zoom to section": fits the view to one section so its lines can be traced. */
+  function sectionZoomControl() {
+    const labels = doc
+      ? Array.from(doc.getElementsByTagName('*'))
+          .filter((n) => n.getAttribute('data-kind') === 'section')
+          .map((n) => n.getAttribute('data-section') ?? '')
+          .filter(Boolean)
+      : [];
+    const select = el(
+      'select',
+      { 'aria-label': t('sectionPick'), 'data-section-select': '' },
+      labels.map((label) =>
+        el('option', {
+          value: label,
+          text: label,
+          selected: state.activeSection === label ? '' : undefined,
+        }),
+      ),
+    );
+    return el('span', { class: 'section-zoom' }, [
+      select,
+      el('button', {
+        type: 'button',
+        'data-zoom-section': '',
+        text: t('zoomToSection'),
+        disabled: labels.length ? undefined : '',
+        onclick: () => zoomToSection(select.value),
+      }),
+    ]);
+  }
+
+  /** @param {string} label */
+  function zoomToSection(label) {
+    if (!label || !canvas.layers.querySelector) return;
+    const node = Array.from(canvas.layers.querySelectorAll('[data-kind="section"]')).find(
+      (n) => n.getAttribute('data-section') === label,
+    );
+    if (!node || typeof node.getBBox !== 'function') return;
+    const b = node.getBBox();
+    if (b.width === 0 || b.height === 0) return;
+    state.activeSection = label;
+    canvas.fit({ minX: b.x, minY: b.y, maxX: b.x + b.width, maxY: b.y + b.height });
+    updateStatus();
+  }
+
   // Panels.
 
   function renderPanels() {
@@ -747,6 +792,7 @@ export function mountEditor(container, ctx) {
           }),
         ),
       ),
+      sectionZoomControl(),
       el('button', {
         type: 'button',
         text: '−',
