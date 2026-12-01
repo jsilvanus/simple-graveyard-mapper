@@ -17,6 +17,7 @@
     "format:write": "prettier --write .",
     "test": "node --test \"test/unit/**/*.test.js\"",
     "test:integration": "node --env-file-if-exists=.env --test --test-concurrency=1 \"test/integration/**/*.test.js\"",
+    "test:local": "npm test && npm run test:integration && npm run test:e2e",
     "test:e2e": "playwright test",
     "db:migrate": "node --env-file-if-exists=.env src/server/db/migrate.js",
     "tenant:create": "node --env-file-if-exists=.env src/server/cli/tenant-create.js",

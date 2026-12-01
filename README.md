@@ -52,6 +52,7 @@ npm run dev                   # http://localhost:3000/healthz
 | `npm run format`           | Prettier check (`format:write` to fix)                                        |
 | `npm test`                 | Unit tests (`node:test`, no database needed)                                  |
 | `npm run test:integration` | Integration tests against `DATABASE_URL` (migrates first)                     |
+| `npm run test:local`       | Unit, then integration, then E2E, one after another (never in parallel)       |
 | `npm run db:migrate`       | Applies pending SQL migrations                                                |
 | `npm run tenant:create`    | Creates a tenant (`--slug`, `--name`)                                         |
 | `npm run graveyard:create` | Creates a graveyard under a tenant (`--tenant`, `--slug`, `--name`, `--sort`) |
@@ -158,6 +159,11 @@ Then run:
 ```bash
 DATABASE_URL=postgres://sigma:sigma_dev_password@localhost:5433/sigma_dev npm run test:integration
 ```
+
+Use one database per suite: a separate one for integration (for example `sigma_test`) and one for
+E2E (`sigma_e2e`, the default in `e2e/helpers/env.js`). Do not run integration and E2E at the same
+time against the same database: the tests share its rows and fail intermittently. Run
+`npm run test:local` to run all suites in sequence.
 
 ## License
 
