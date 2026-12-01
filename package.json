@@ -23,9 +23,11 @@
     "graveyard:create": "node --env-file-if-exists=.env src/server/cli/graveyard-create.js"
   },
   "dependencies": {
+    "@aws-sdk/client-s3": "^3.1182.0",
     "@xmldom/xmldom": "^0.9.12",
     "express": "^5.1.0",
     "helmet": "^8.1.0",
+    "multer": "^2.5.0",
     "openid-client": "^6.9.1",
     "pg": "^8.16.0",
     "pino": "^9.9.0",

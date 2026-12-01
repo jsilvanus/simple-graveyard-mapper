@@ -10,8 +10,10 @@ import {
 } from '../auth/middleware.js';
 import { effectiveRights, RIGHTS } from '../auth/rights.js';
 import { withTenant } from '../db/withTenant.js';
+import { createStorage } from '../storage/index.js';
 import { HttpError } from '../middleware/errors.js';
 import { SLUG_PATTERN } from '../services/tenancy.js';
+import { createMapRouter } from './maps.js';
 
 const slugSchema = z
   .string()
@@ -150,10 +152,11 @@ async function findGraveyard(client, slug) {
  * @param {{
  *   config: ReturnType<typeof import('../config.js').loadConfig>,
  *   pool: import('pg').Pool,
+ *   storage?: ReturnType<typeof createStorage>,
  * }} deps
  * @returns {import('express').Router}
  */
-export function createAdminRouter({ config, pool }) {
+export function createAdminRouter({ config, pool, storage = createStorage(config.storage) }) {
   const router = Router();
   router.use(requireSameOrigin(config.baseUrl));
   router.use(requireAuth);
@@ -422,6 +425,8 @@ export function createAdminRouter({ config, pool }) {
       next(err);
     }
   });
+
+  router.use(createMapRouter({ pool, storage }));
 
   return router;
 }

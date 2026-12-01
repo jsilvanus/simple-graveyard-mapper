@@ -1,0 +1,387 @@
+import express, { Router } from 'express';
+import multer from 'multer';
+import { z } from 'zod';
+import { legacyImport } from '../../shared/svg/index.js';
+import { record } from '../audit/audit.js';
+import { requireRight } from '../auth/middleware.js';
+import { withTenant } from '../db/withTenant.js';
+import { HttpError } from '../middleware/errors.js';
+import { emptyMapSvg, inspectStored, rethrowSvgError } from '../maps/documents.js';
+import { MAX_ASSET_BYTES, storeAsset } from '../maps/assets.js';
+import {
+  diffRefs,
+  findVersion,
+  findWorking,
+  listVersions,
+  publishWorking,
+  rollbackToVersion,
+  saveWorkingText,
+} from '../maps/service.js';
+
+/** Largest SVG body the save route accepts (the SVG core refuses anything above 5 MB). */
+const SAVE_BODY_LIMIT = '6mb';
+const LEGACY_FILE_LIMIT = 6 * 1024 * 1024;
+
+const saveSchema = z.object({
+  svg: z
+    .string()
+    .min(1, 'is required')
+    .max(6 * 1024 * 1024, 'must be at most 6 MB'),
+  lock_version: z.number().int().min(0),
+});
+const publishSchema = z.object({
+  note: z.string().trim().max(500, 'must be at most 500 characters').default(''),
+});
+const rollbackSchema = z.object({
+  version_no: z.number().int().min(1),
+});
+
+/**
+ * @template T
+ * @param {z.ZodType<T>} schema
+ * @param {unknown} body
+ * @returns {T}
+ */
+function parseBody(schema, body) {
+  const result = schema.safeParse(body ?? {});
+  if (!result.success) {
+    const message = result.error.issues
+      .map((issue) => `${issue.path.join('.') || 'body'} ${issue.message}`)
+      .join('; ');
+    throw new HttpError(400, message);
+  }
+  return result.data;
+}
+
+/** @param {string | undefined} value @returns {number} a positive whole number, or 404 */
+function versionParam(value) {
+  if (typeof value !== 'string' || !/^[1-9]\d{0,8}$/.test(value)) {
+    throw new HttpError(404, 'Version not found');
+  }
+  return Number(value);
+}
+
+/** @param {unknown} value @returns {'working' | number} */
+function diffRef(value) {
+  if (value === 'working') return 'working';
+  if (typeof value === 'string' && /^[1-9]\d{0,8}$/.test(value)) return Number(value);
+  throw new HttpError(400, 'from and to must be "working" or a version number');
+}
+
+/**
+ * Accepts one multipart file field with a byte limit. Oversized files and
+ * malformed uploads become 413 and 400 instead of multer's default errors.
+ *
+ * @param {string} field
+ * @param {number} maxBytes
+ * @returns {import('express').RequestHandler}
+ */
+function singleFile(field, maxBytes) {
+  const upload = multer({
+    storage: multer.memoryStorage(),
+    limits: { fileSize: maxBytes, files: 1, fields: 10 },
+  }).single(field);
+  return (req, res, next) =>
+    upload(req, res, (err) => {
+      if (!err) return next();
+      if (err.code === 'LIMIT_FILE_SIZE') return next(new HttpError(413, 'File is too large'));
+      if (err instanceof multer.MulterError) return next(new HttpError(400, 'Invalid upload'));
+      return next(err);
+    });
+}
+
+/**
+ * Map routes, mounted inside the admin router (which already requires a
+ * signed-in user and a same-origin Origin for writes). Every route checks its
+ * right for the graveyard in the URL first.
+ *
+ * @param {{ pool: import('pg').Pool, storage: { put: Function, get: Function, head: Function, delete: Function } }} deps
+ * @returns {import('express').Router}
+ */
+export function createMapRouter({ pool, storage }) {
+  const router = Router();
+  const base = '/t/:tenant/g/:graveyard';
+  const view = requireRight(pool, 'view', { graveyardParam: 'graveyard' });
+  const mapRight = requireRight(pool, 'map', { graveyardParam: 'graveyard' });
+
+  /** Runs a handler with a tenant transaction and forwards errors. */
+  const handle = (fn) => async (req, res, next) => {
+    try {
+      await fn(req, res);
+    } catch (err) {
+      next(err);
+    }
+  };
+
+  // Working copy.
+
+  router.get(
+    `${base}/map/working`,
+    view,
+    handle(async (req, res) => {
+      const body = await withTenant(pool, req.tenant.id, async (client) => {
+        const working = await findWorking(client, req.graveyard.id);
+        const svg = working ? working.svg : emptyMapSvg();
+        return {
+          svg,
+          lock_version: working ? working.lock_version : 0,
+          base_version_no: working ? working.base_version_no : null,
+          validation: inspectStored(svg).validation,
+        };
+      });
+      res.json(body);
+    }),
+  );
+
+  router.put(
+    `${base}/map/working`,
+    mapRight,
+    express.json({ limit: SAVE_BODY_LIMIT }),
+    handle(async (req, res) => {
+      const body = parseBody(saveSchema, req.body);
+      const saved = await withTenant(pool, req.tenant.id, async (client) => {
+        const result = await saveWorkingText(client, {
+          tenantId: req.tenant.id,
+          graveyardId: req.graveyard.id,
+          userSub: req.user.sub,
+          svgText: body.svg,
+          expectedLock: body.lock_version,
+        });
+        await record(client, {
+          tenantId: req.tenant.id,
+          graveyardId: req.graveyard.id,
+          actorSub: req.user.sub,
+          action: 'map.save',
+          target: req.params.graveyard,
+          before: result.before,
+          after: {
+            lock_version: result.lock_version,
+            base_version_no: result.base_version_no,
+            sha256: result.sha256,
+          },
+        });
+        return result;
+      });
+      res.json({
+        lock_version: saved.lock_version,
+        base_version_no: saved.base_version_no,
+        validation: saved.validation,
+      });
+    }),
+  );
+
+  // Publishing and versions.
+
+  router.post(
+    `${base}/map/publish`,
+    mapRight,
+    express.json(),
+    handle(async (req, res) => {
+      const body = parseBody(publishSchema, req.body);
+      const published = await withTenant(pool, req.tenant.id, async (client) => {
+        const result = await publishWorking(client, {
+          tenantId: req.tenant.id,
+          graveyardId: req.graveyard.id,
+          userSub: req.user.sub,
+          note: body.note,
+        });
+        await record(client, {
+          tenantId: req.tenant.id,
+          graveyardId: req.graveyard.id,
+          actorSub: req.user.sub,
+          action: 'map.publish',
+          target: req.params.graveyard,
+          after: { version_no: result.version.version_no, sha256: result.sha256 },
+        });
+        return result;
+      });
+      res.status(201).json({ version: published.version, warnings: published.warnings });
+    }),
+  );
+
+  router.get(
+    `${base}/map/versions`,
+    view,
+    handle(async (req, res) => {
+      const versions = await withTenant(pool, req.tenant.id, (client) =>
+        listVersions(client, req.graveyard.id),
+      );
+      res.json({ versions });
+    }),
+  );
+
+  router.get(
+    `${base}/map/versions/:no`,
+    view,
+    handle(async (req, res) => {
+      const versionNo = versionParam(req.params.no);
+      const version = await withTenant(pool, req.tenant.id, (client) =>
+        findVersion(client, req.graveyard.id, versionNo),
+      );
+      if (!version) throw new HttpError(404, 'Version not found');
+      res.json({ version });
+    }),
+  );
+
+  router.get(
+    `${base}/map/diff`,
+    view,
+    handle(async (req, res) => {
+      if (req.query.from === undefined || req.query.to === undefined) {
+        throw new HttpError(400, 'from and to are required');
+      }
+      const from = diffRef(req.query.from);
+      const to = diffRef(req.query.to);
+      const result = await withTenant(pool, req.tenant.id, (client) =>
+        diffRefs(client, req.graveyard.id, from, to),
+      );
+      res.json({ from, to, diff: result });
+    }),
+  );
+
+  router.post(
+    `${base}/map/rollback`,
+    mapRight,
+    express.json(),
+    handle(async (req, res) => {
+      const body = parseBody(rollbackSchema, req.body);
+      const result = await withTenant(pool, req.tenant.id, async (client) => {
+        const copied = await rollbackToVersion(client, {
+          tenantId: req.tenant.id,
+          graveyardId: req.graveyard.id,
+          userSub: req.user.sub,
+          versionNo: body.version_no,
+        });
+        await record(client, {
+          tenantId: req.tenant.id,
+          graveyardId: req.graveyard.id,
+          actorSub: req.user.sub,
+          action: 'map.rollback',
+          target: req.params.graveyard,
+          before: copied.before,
+          after: {
+            version_no: body.version_no,
+            lock_version: copied.lock_version,
+            base_version_no: copied.base_version_no,
+          },
+        });
+        return copied;
+      });
+      res.json({ lock_version: result.lock_version, base_version_no: result.base_version_no });
+    }),
+  );
+
+  router.post(
+    `${base}/map/import-legacy`,
+    mapRight,
+    singleFile('file', LEGACY_FILE_LIMIT),
+    handle(async (req, res) => {
+      if (!req.file) throw new HttpError(400, 'A file field named "file" is required');
+      let legacy;
+      try {
+        legacy = legacyImport(req.file.buffer.toString('utf8'));
+      } catch (err) {
+        rethrowSvgError(err);
+      }
+      const expectedLock =
+        req.body?.lock_version !== undefined && req.body.lock_version !== ''
+          ? parseBody(z.object({ lock_version: z.coerce.number().int().min(0) }), req.body)
+              .lock_version
+          : undefined;
+
+      const saved = await withTenant(pool, req.tenant.id, async (client) => {
+        const result = await saveWorkingText(client, {
+          tenantId: req.tenant.id,
+          graveyardId: req.graveyard.id,
+          userSub: req.user.sub,
+          svgText: legacy.svgText,
+          expectedLock,
+        });
+        await record(client, {
+          tenantId: req.tenant.id,
+          graveyardId: req.graveyard.id,
+          actorSub: req.user.sub,
+          action: 'map.import_legacy',
+          target: req.params.graveyard,
+          before: result.before,
+          after: {
+            lock_version: result.lock_version,
+            base_version_no: result.base_version_no,
+            sha256: result.sha256,
+          },
+        });
+        return result;
+      });
+      res.json({
+        lock_version: saved.lock_version,
+        base_version_no: saved.base_version_no,
+        report: legacy.report,
+      });
+    }),
+  );
+
+  // Assets.
+
+  router.post(
+    `${base}/assets`,
+    mapRight,
+    singleFile('file', MAX_ASSET_BYTES),
+    handle(async (req, res) => {
+      if (!req.file) throw new HttpError(400, 'A file field named "file" is required');
+      const kind = typeof req.body?.kind === 'string' ? req.body.kind : 'background';
+      const asset = await withTenant(pool, req.tenant.id, async (client) => {
+        const stored = await storeAsset(client, {
+          tenantId: req.tenant.id,
+          graveyardId: req.graveyard.id,
+          userSub: req.user.sub,
+          kind,
+          buffer: req.file.buffer,
+          storage,
+        });
+        await record(client, {
+          tenantId: req.tenant.id,
+          graveyardId: req.graveyard.id,
+          actorSub: req.user.sub,
+          action: 'asset.upload',
+          target: req.params.graveyard,
+          after: {
+            asset_id: stored.row.id,
+            kind,
+            mime: stored.row.mime,
+            bytes: stored.row.bytes,
+            sha256: stored.sha256,
+          },
+        });
+        return stored.row;
+      });
+      res.status(201).json({ asset });
+    }),
+  );
+
+  router.get(
+    `${base}/assets/:id`,
+    view,
+    handle(async (req, res) => {
+      const id = req.params.id;
+      if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) {
+        throw new HttpError(404, 'Asset not found');
+      }
+      const row = await withTenant(pool, req.tenant.id, async (client) => {
+        const { rows } = await client.query(
+          'SELECT storage_key, mime, sha256 FROM assets WHERE id = $1 AND graveyard_id = $2',
+          [id, req.graveyard.id],
+        );
+        return rows[0] ?? null;
+      });
+      if (!row) throw new HttpError(404, 'Asset not found');
+      const object = await storage.get(row.storage_key);
+      if (!object) throw new HttpError(404, 'Asset not found');
+      res.set('Content-Type', row.mime);
+      res.set('ETag', `"${row.sha256}"`);
+      res.set('Cache-Control', 'private, no-cache');
+      res.send(object.body);
+    }),
+  );
+
+  return router;
+}

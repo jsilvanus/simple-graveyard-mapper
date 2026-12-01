@@ -64,3 +64,28 @@ test('parse refuses malformed XML and non-string input', () => {
     (e) => e.code === 'input',
   );
 });
+
+/** An SVG whose nesting is `levels` deep, the root counting as level 1. */
+function nested(levels) {
+  const open = '<g>'.repeat(levels - 1);
+  const close = '</g>'.repeat(levels - 1);
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1 1">${open}${close}</svg>`;
+}
+
+test('parse accepts nesting up to 32 levels', () => {
+  assert.doesNotThrow(() => parse(nested(32)));
+});
+
+test('parse refuses nesting deeper than 32 levels with code too_deep', () => {
+  assert.throws(
+    () => parse(nested(33)),
+    (e) => e instanceof SvgError && e.code === 'too_deep',
+  );
+});
+
+test('parse refuses a very deep document without overflowing the stack', () => {
+  assert.throws(
+    () => parse(nested(5000)),
+    (e) => e instanceof SvgError && e.code === 'too_deep',
+  );
+});
