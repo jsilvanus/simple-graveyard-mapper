@@ -13,6 +13,7 @@ if (!out) throw new Error('usage: node scripts/demo-screenshots.mjs <output-dir>
 mkdirSync(out, { recursive: true });
 const BASE = process.env.DEMO_BASE_URL ?? 'http://127.0.0.1:3100';
 const ADMIN = `${BASE}/admin/#/t/example/g/main`;
+const EXAMPLE = process.env.EXAMPLE_BASE_URL ?? 'http://127.0.0.1:8080';
 
 const browser = await chromium.launch();
 const context = await browser.newContext({
@@ -31,7 +32,8 @@ await shot('01-public-map');
 
 await page.goto(`${BASE}/s/example/main`);
 await settle();
-const search = page.locator('input[type="search"], input[type="text"]').first();
+const search = page.locator('#sm-search-name');
+await search.waitFor({ timeout: 20000 });
 await search.fill('Mallinen');
 await page.waitForTimeout(900);
 await shot('02-public-search');
@@ -43,6 +45,11 @@ await shot('03-public-map-en');
 await page.goto(`${BASE}/m/example/main?lang=sv`);
 await settle();
 await shot('04-public-map-sv');
+
+// The example parish page with the embedded map (see examples/embed-site).
+await page.goto(`${EXAMPLE}/index.html`);
+await page.waitForTimeout(2500);
+await shot('00-example-parish-page');
 
 // Staff screens get a fresh context: the public ?lang= visits store the language per browser context.
 await context.close();
@@ -59,6 +66,14 @@ if (login.status() !== 302) throw new Error(`dev login failed: ${login.status()}
 await page.goto(`${ADMIN}/map`);
 await settle();
 await shot('05-admin-editor');
+
+// Zoom to section: pick the first section in the editor and fit the view to it.
+const zoomButton = page.locator('[data-zoom-section]').first();
+if (await zoomButton.count()) {
+  await zoomButton.click();
+  await settle();
+  await shot('05b-editor-zoom-to-section');
+}
 
 await page.goto(`${ADMIN}/import`);
 await page.reload();
