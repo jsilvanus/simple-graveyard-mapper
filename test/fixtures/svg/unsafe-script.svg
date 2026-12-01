@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 10 10" data-sigma-schema="1">
+  <script>alert(1)</script>
+  <g layer="x" onload="alert(2)">
+    <a xlink:href="https://example.invalid/"><polygon points="0,0 1,0 1,1"/></a>
+    <foreignObject><div>hi</div></foreignObject>
+    <polygon href="#x" style="fill:red" points="0,0 1,0 1,1"/>
+  </g>
+</svg>

@@ -1,0 +1,101 @@
+/**
+ * Schema constants for the Sigma SVG map model (section 3 of the implementation
+ * plan). Everything else in the core reads its allowlists and layer kinds from
+ * here so the rules live in one place.
+ */
+
+export const SCHEMA_VERSION = '1';
+
+/** Fixed layer kinds, one `<g data-layer>` each, as direct children of `<svg>`. */
+export const LAYER_KINDS = [
+  'background',
+  'sections',
+  'lines',
+  'graves',
+  'buildings',
+  'trees',
+  'statues',
+  'paths',
+  'areas',
+];
+
+/** Feature `data-kind` values; they carry names and geometry, text lives in the DB. */
+export const FEATURE_KINDS = ['building', 'tree', 'statue', 'path', 'area'];
+
+/** Which layer a drawn element with a given `data-kind` must sit in. */
+export const KIND_LAYER = {
+  section: 'sections',
+  line: 'lines',
+  grave: 'graves',
+  building: 'buildings',
+  tree: 'trees',
+  statue: 'statues',
+  path: 'paths',
+  area: 'areas',
+};
+
+/** Elements that draw something (and therefore need a `data-kind`). */
+export const DRAWN_ELEMENTS = ['polygon', 'polyline', 'path', 'circle'];
+
+/** Every element the SVG may contain. */
+export const ALLOWED_ELEMENTS = [
+  'svg',
+  'g',
+  'polygon',
+  'polyline',
+  'path',
+  'circle',
+  'title',
+  'desc',
+];
+
+/** Elements whose text content is allowed. */
+export const TEXT_ELEMENTS = ['title', 'desc'];
+
+/** Plain attributes allowed on any allowed element. */
+export const ALLOWED_ATTRIBUTES = [
+  'id',
+  'points',
+  'd',
+  'cx',
+  'cy',
+  'r',
+  'class',
+  'viewBox',
+  'width',
+  'height',
+  'xmlns',
+];
+
+/** The `data-*` attributes the schema defines. Any other `data-*` is refused. */
+export const DATA_ATTRIBUTES = [
+  'data-sigma-schema',
+  'data-layer',
+  'data-name',
+  'data-visible-default',
+  'data-sort',
+  'data-asset',
+  'data-dx',
+  'data-dy',
+  'data-scale',
+  'data-opacity',
+  'data-kind',
+  'data-section',
+  'data-line',
+  'data-side',
+  'data-start',
+  'data-end',
+  'data-grave-count',
+  'data-midline',
+  'data-place-from',
+  'data-place-to',
+  'data-grave',
+  'data-slot',
+  'data-feature',
+];
+
+/** Attributes whose numbers are rounded to 2 decimals on parse and serialize. */
+export const NUMERIC_ATTRIBUTES = ['points', 'd', 'cx', 'cy', 'r'];
+
+export const LINE_SIDES = ['single', 'a', 'b'];
+export const SLOTS = ['a', 'b'];
