@@ -1,0 +1,185 @@
+/**
+ * The editor canvas: an SVG viewport with pan and zoom. The map is drawn
+ * inside one transformed group, so every element keeps its vector geometry and
+ * strokes stay a constant width on screen (`vector-effect: non-scaling-stroke`).
+ *
+ * This module knows nothing about tools or commands. It renders a serialised
+ * document, forwards pointer events in vector units, and exposes the viewport.
+ */
+
+import { createViewport, panBy, toVector, zoomAt, fitBox } from '../core/viewport.js';
+
+const SVG_NS = 'http://www.w3.org/2000/svg';
+
+/**
+ * @typedef {{ x: number, y: number }} Point
+ * @typedef {{
+ *   onPointerDown?: (e: PointerEvent, v: Point, target: Element | null) => void,
+ *   onPointerMove?: (e: PointerEvent, v: Point) => void,
+ *   onPointerUp?: (e: PointerEvent, v: Point) => void,
+ *   onViewChange?: (vp: ReturnType<typeof createViewport>) => void,
+ * }} CanvasHandlers
+ */
+
+/**
+ * @param {HTMLElement} host
+ * @param {CanvasHandlers} handlers
+ */
+export function createCanvas(host, handlers = {}) {
+  const svg = document.createElementNS(SVG_NS, 'svg');
+  svg.setAttribute('class', 'canvas');
+  svg.setAttribute('touch-action', 'none');
+  svg.setAttribute('role', 'application');
+  svg.setAttribute('aria-label', 'Karttanäkymä');
+
+  const world = document.createElementNS(SVG_NS, 'g');
+  world.setAttribute('class', 'world');
+  const background = document.createElementNS(SVG_NS, 'g');
+  background.setAttribute('class', 'background-layer');
+  const layers = document.createElementNS(SVG_NS, 'g');
+  layers.setAttribute('class', 'layers');
+  const overlay = document.createElementNS(SVG_NS, 'g');
+  overlay.setAttribute('class', 'overlay');
+  world.append(background, layers, overlay);
+  svg.append(world);
+  host.append(svg);
+
+  let vp = createViewport({ width: 800, height: 600 });
+  let spacePan = false;
+  /** @type {null | { x: number, y: number, panX: number, panY: number, pointerId: number }} */
+  let panning = null;
+
+  const rect = () => svg.getBoundingClientRect();
+  const local = (e) => {
+    const r = rect();
+    return { sx: e.clientX - r.left, sy: e.clientY - r.top };
+  };
+
+  function applyTransform() {
+    world.setAttribute('transform', `matrix(${vp.zoom} 0 0 ${vp.zoom} ${vp.panX} ${vp.panY})`);
+    handlers.onViewChange?.(vp);
+  }
+
+  function resize() {
+    const r = rect();
+    if (r.width === 0 || r.height === 0) return;
+    vp = { ...vp, width: r.width, height: r.height };
+  }
+
+  const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(() => resize()) : null;
+  observer?.observe(host);
+  resize();
+
+  svg.addEventListener('pointerdown', (e) => {
+    const { sx, sy } = local(e);
+    const v = toVector(vp, sx, sy);
+    if (e.button === 1 || spacePan) {
+      panning = { x: sx, y: sy, panX: vp.panX, panY: vp.panY, pointerId: e.pointerId };
+      svg.setPointerCapture(e.pointerId);
+      e.preventDefault();
+      return;
+    }
+    if (e.button !== 0) return;
+    handlers.onPointerDown?.(e, v, /** @type {Element | null} */ (e.target));
+  });
+
+  svg.addEventListener('pointermove', (e) => {
+    const { sx, sy } = local(e);
+    if (panning && panning.pointerId === e.pointerId) {
+      vp = panBy(
+        { ...vp, panX: panning.panX, panY: panning.panY },
+        sx - panning.x,
+        sy - panning.y,
+      );
+      applyTransform();
+      return;
+    }
+    handlers.onPointerMove?.(e, toVector(vp, sx, sy));
+  });
+
+  const endPointer = (e) => {
+    if (panning && panning.pointerId === e.pointerId) {
+      panning = null;
+      return;
+    }
+    handlers.onPointerUp?.(e, toVector(vp, local(e).sx, local(e).sy));
+  };
+  svg.addEventListener('pointerup', endPointer);
+  svg.addEventListener('pointercancel', () => {
+    panning = null;
+  });
+
+  svg.addEventListener(
+    'wheel',
+    (e) => {
+      e.preventDefault();
+      const { sx, sy } = local(e);
+      vp = zoomAt(vp, sx, sy, Math.exp(-e.deltaY * 0.0015));
+      applyTransform();
+    },
+    { passive: false },
+  );
+
+  return {
+    svg,
+    world,
+    layers,
+    background,
+    overlay,
+
+    get viewport() {
+      return vp;
+    },
+
+    /** @param {(boolean)} value true while space is held: drag pans. */
+    setSpacePan(value) {
+      spacePan = value;
+    },
+
+    /** Converts a client point (for example from a pointer event) to vector units. */
+    toVector(clientX, clientY) {
+      const r = rect();
+      return toVector(vp, clientX - r.left, clientY - r.top);
+    },
+
+    /** @param {number} zoom */
+    setZoom(zoom, anchor) {
+      const cx = anchor?.sx ?? vp.width / 2;
+      const cy = anchor?.sy ?? vp.height / 2;
+      vp = zoomAt(vp, cx, cy, zoom / vp.zoom);
+      applyTransform();
+    },
+
+    /** @param {{ minX: number, minY: number, maxX: number, maxY: number }} box */
+    fit(box) {
+      vp = fitBox(vp, box);
+      applyTransform();
+    },
+
+    /** Re-applies the transform after the viewport was changed elsewhere. */
+    refreshTransform: applyTransform,
+
+    /** Replaces the viewport outright (used when a document loads). */
+    setViewport(next) {
+      vp = { ...vp, ...next };
+      applyTransform();
+    },
+
+    destroy() {
+      observer?.disconnect();
+      svg.remove();
+    },
+  };
+}
+
+/**
+ * Parses a serialised SVG into browser nodes, using the browser's own parser.
+ * @param {string} text
+ * @returns {Element}
+ */
+export function parseForCanvas(text) {
+  const doc = new DOMParser().parseFromString(text, 'image/svg+xml');
+  return doc.documentElement;
+}
+
+export { SVG_NS };
