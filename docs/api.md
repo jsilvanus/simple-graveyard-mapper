@@ -170,6 +170,32 @@ Platform admin routes (`/tenants`) need the platform admin role.
 | `POST /t/:tenant/g/:graveyard/denied-codes`                   | `graves`    | Add a code.                                                             |
 | `DELETE /t/:tenant/g/:graveyard/denied-codes/:code`           | `graves`    |                                                                         |
 
+### Deny list
+
+A deny entry is a grave code or a wildcard. Entries are normalised before they
+are stored, so `II.12.7.*` is stored as `II.12.7` and duplicates are refused.
+
+| Entry       | Covers                                     |
+| ----------- | ------------------------------------------ |
+| `II.12.7.a` | that slot only                             |
+| `II.12.7`   | the place and both of its slots (`a`, `b`) |
+| `II.12.7.*` | the same as `II.12.7`                      |
+| `II.12.*`   | every grave on line 12 of section II       |
+| `II.*`      | every grave in section II                  |
+
+`*` is allowed only as the last segment, after at least the section. `*`, `*.12.*`,
+`II.1*`, `II.*.7` and `II.12.7.a.*` are refused with `400`.
+
+- `POST` adds an entry and hides the active graves it covers in the same
+  transaction. The response is `201` with `hidden` (the number of graves hidden).
+  A duplicate is `409`.
+- `GET ?with_counts=1` adds `covered_count` to each entry: how many graves its
+  pattern covers, of any status.
+- `DELETE` removes an entry. It does not unhide graves: hidden status stays a
+  staff decision.
+- Public search and locate exclude graves covered by any entry. Import counts
+  covered rows as `denied`.
+
 ## Operations
 
 | Path           | Auth                   | Returns                                                     |

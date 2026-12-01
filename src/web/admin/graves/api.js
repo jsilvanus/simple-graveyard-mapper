@@ -25,7 +25,8 @@ export function gravesApi(ctx) {
       }),
     locate: (code) => requestJson(`${base}/locate/${encodeURIComponent(code)}`),
     missingLines: () => requestJson(`${base}/graves/missing-lines`),
-    denied: () => requestJson(`${base}/denied-codes`),
+    denied: ({ withCounts = false } = {}) =>
+      requestJson(`${base}/denied-codes${withCounts ? '?with_counts=1' : ''}`),
     addDenied: (grave_code, reason) =>
       requestJson(`${base}/denied-codes`, { method: 'POST', body: { grave_code, reason } }),
     removeDenied: (code) =>

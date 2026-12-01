@@ -1,5 +1,5 @@
 import { estimatePlace, pairRows } from '../../shared/svg/index.js';
-import { isDenied } from '../graves/denied.js';
+import { denyKeysFor, isDenied } from '../graves/denied.js';
 
 /**
  * Locate a grave code on the published map. Reads the derived index
@@ -43,10 +43,10 @@ export async function locateGrave(client, graveyardId, code, { staff = false } =
       ORDER BY grave_code, id`,
     [graveyardId, section, line, place],
   );
-  const codes = graveResult.rows.map((row) => row.grave_code);
+  const keys = [...new Set(graveResult.rows.flatMap((row) => denyKeysFor(row.grave_code)))];
   const deniedResult = await client.query(
     `SELECT grave_code FROM denied_codes WHERE graveyard_id = $1 AND grave_code = ANY($2::text[])`,
-    [graveyardId, codes],
+    [graveyardId, keys],
   );
   const denied = new Set(deniedResult.rows.map((row) => row.grave_code));
 

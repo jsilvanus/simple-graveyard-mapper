@@ -938,3 +938,4 @@ Open (do not block the start):
 | P12b  | not started (deny-list wildcards)                                                                                                                                             |               |
 | P12c  | not started (public MCP server)                                                                                                                                               |               |
 | P13   | not started (Docker image, release)                                                                                                                                           |               |
+| P12b  | done: deny-list wildcards (`II.*`, `II.12.*`, `II.12.7.*`), local tests | this PR       |

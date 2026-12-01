@@ -4,7 +4,7 @@
  */
 import { HttpError } from '../middleware/errors.js';
 import { formatGraveCode, parseGraveCode } from '../../shared/svg/graveCode.js';
-import { codesCoveredBy, denyKeysFor } from './denied.js';
+import { denyKeysFor, denyKeysSql } from './denied.js';
 
 export const PAGE_SIZE = 50;
 
@@ -111,13 +111,23 @@ export async function setGraveStatus(client, graveyardId, graveId, status) {
 }
 
 /**
+ * Deny entries of a graveyard. With `withCounts`, each entry carries
+ * `covered_count`: how many graves (of any status) its pattern covers.
+ *
  * @param {import('pg').PoolClient} client
  * @param {string} graveyardId
+ * @param {{ withCounts?: boolean }} [options]
  */
-export async function listDeniedCodes(client, graveyardId) {
+export async function listDeniedCodes(client, graveyardId, { withCounts = false } = {}) {
+  const countColumn = withCounts
+    ? `, (SELECT count(*)::int FROM graves g
+           WHERE g.graveyard_id = d.graveyard_id AND d.grave_code = ANY(${denyKeysSql('g')})
+         ) AS covered_count`
+    : '';
   const { rows } = await client.query(
-    `SELECT id, grave_code, reason, created_at FROM denied_codes
-      WHERE graveyard_id = $1 ORDER BY grave_code`,
+    `SELECT d.id, d.grave_code, d.reason, d.created_at${countColumn}
+       FROM denied_codes d
+      WHERE d.graveyard_id = $1 ORDER BY d.grave_code`,
     [graveyardId],
   );
   return rows;
@@ -136,8 +146,8 @@ export function canonicalCode(input) {
 }
 
 /**
- * Adds a code to the deny list and hides its active graves in the same
- * transaction. A code without a slot also hides the graves of its a and b slots.
+ * Adds an entry to the deny list and hides the active graves it covers in the
+ * same transaction. The entry is already normalised (see parseDenyEntry).
  *
  * @param {import('pg').PoolClient} client
  * @param {{ tenantId: string, graveyardId: string, code: string, reason: string, userSub: string }} input
@@ -153,8 +163,8 @@ export async function addDeniedCode(client, input) {
   if (inserted.rowCount === 0) throw new HttpError(409, 'This code is already on the deny list');
   const hidden = await client.query(
     `UPDATE graves SET status = 'hidden'
-      WHERE graveyard_id = $1 AND grave_code = ANY($2::text[]) AND status = 'active'`,
-    [input.graveyardId, codesCoveredBy(input.code)],
+      WHERE graveyard_id = $1 AND status = 'active' AND $2::text = ANY(${denyKeysSql('graves')})`,
+    [input.graveyardId, input.code],
   );
   return { denied: inserted.rows[0], hidden: hidden.rowCount };
 }

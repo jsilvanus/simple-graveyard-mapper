@@ -1,10 +1,11 @@
+import { denyKeysSql } from '../graves/denied.js';
 import { SEARCH_PAGE_SIZE, encodeSearchCursor } from './query.js';
 
 /**
  * Public name search over the graves of one graveyard. Only active graves
  * whose code is not on the deny list are returned. The deny rule is applied in
- * SQL with the same meaning as `isDenied` in graves/denied.js: a slotless
- * denied code also covers slots a and b, a slotted one covers only itself.
+ * SQL through `denyKeysSql`, the SQL form of `denyKeysFor` in graves/denied.js,
+ * so a grave is excluded when one of its keys is an entry (wildcards included).
  *
  * Word matching: every query word must be a prefix of some word of the stored
  * name. Words are runs of letters or digits, lowercased, the same split as
@@ -28,9 +29,7 @@ export async function searchGraves(client, graveyardId, query) {
         AND NOT EXISTS (
           SELECT 1 FROM denied_codes d
            WHERE d.graveyard_id = g.graveyard_id
-             AND d.grave_code IN (
-               g.grave_code,
-               CASE WHEN g.slot IS NULL THEN g.grave_code ELSE left(g.grave_code, -2) END))
+             AND d.grave_code = ANY(${denyKeysSql('g')}))
         AND NOT EXISTS (
           SELECT 1 FROM unnest($2::text[]) AS q(word)
            WHERE NOT EXISTS (
