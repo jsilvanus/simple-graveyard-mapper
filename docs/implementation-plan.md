@@ -75,7 +75,7 @@ These are settled. Coding threads follow them and do not reopen them.
 | Lint | ESLint flat config + Prettier check. |
 | Base path | The app must work under a path prefix (a proxy strips it). All links and asset URLs are built from `BASE_URL`; Vite `base` is relative (`./`). |
 | Health/metrics | `GET /healthz` (DB ping), `GET /metrics` Prometheus format, bearer-gated by `METRICS_BEARER_TOKEN`; refused (404) if the token is unset in production. |
-| Image | Multi-stage `Dockerfile` on `node:24-alpine`, non-root user, `HEALTHCHECK` on `/healthz`. Published to GHCR by a workflow on `main` and `v*` tags. |
+| Image | **Only in P12** (no Docker work before the final version). Multi-stage `Dockerfile` on `node:24-alpine`, non-root user, `HEALTHCHECK` on `/healthz`, published to GHCR by a workflow on `main` and `v*` tags. Until then CI runs Node only. |
 
 ### Environment contract (app side)
 
@@ -286,15 +286,12 @@ Build:
    returning `{ error }` JSON.
 7. CLI `npm run tenant:create -- --slug x --name "X"` and
    `graveyard:create` for bootstrap.
-8. `Dockerfile`, `.dockerignore`, `.env.example`, `docker-compose.yml` with a
-   **dev-only** Postgres service.
+8. `.env.example`. Local Postgres for development is documented in the
+   README (any local Postgres 16); no Docker files in this phase.
 9. GitHub Actions:
    - `ci.yml` on `pull_request` and push to `main`: lint + format → unit
      tests → integration tests against a `postgres:16` service container →
-     Vite build → `docker build` (no push).
-   - `publish-image.yml` on push to `main`, `v*` tags and manual dispatch:
-     build and push `ghcr.io/<owner>/<repo>` with tags `latest` (main),
-     semver, `sha-<short>`.
+     Vite build. No Docker steps (added in P12).
 10. README: what it is, dev setup, scripts.
 
 Tests: config validation; migration runner applies twice without error;
@@ -302,7 +299,7 @@ Tests: config validation; migration runner applies twice without error;
 B's graveyards, and a query without context sees none; `/healthz` 200;
 `/metrics` 401 without token, 200 with.
 
-Acceptance: `npm ci && npm run lint && npm test && npm run test:integration && npm run build` pass locally and in CI; image builds; RLS test green.
+Acceptance: `npm ci && npm run lint && npm test && npm run test:integration && npm run build` pass locally and in CI; RLS test green.
 
 ---
 
@@ -703,10 +700,16 @@ Acceptance: full E2E green in CI; sanitiser fuzz tests green; docs present.
 
 ### Milestone D: release
 
-#### P12: Release 0.1.0
+#### P12: Docker image and release 0.1.0
 
 **Mode:** single thread. **Depends on:** S4.
 
+- `Dockerfile` (multi-stage, `node:24-alpine`, non-root user, `HEALTHCHECK`
+  on `/healthz`), `.dockerignore`, and an optional dev `docker-compose.yml`
+  with a Postgres service.
+- `publish-image.yml` on push to `main`, `v*` tags and manual dispatch:
+  build and push `ghcr.io/<owner>/<repo>` with tags `latest` (main), semver,
+  `sha-<short>`. Add `docker build` to `ci.yml`.
 - Version `0.1.0` in `package.json`, `CHANGELOG.md`, tag `v0.1.0` → the
   publish workflow builds the image with semver tags.
 - Verify the published image starts with only the documented env vars
@@ -720,8 +723,8 @@ Acceptance: image `:0.1.0` exists and passes the smoke job.
 Deployment is not part of this repository. Running deployments are handled in
 a separate deployment repository, which consumes the published image and the
 environment contract in section 2. A first non-production deployment can
-happen as soon as P5 is merged (the image is published on every `main` push),
-and is repeated after later phases merge.
+happen once P12 has published the first image, and is repeated after later
+releases.
 
 ---
 
