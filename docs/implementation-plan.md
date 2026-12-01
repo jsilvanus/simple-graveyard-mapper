@@ -36,14 +36,15 @@ P1 ─┬─ P2 (SVG core) ──┐
 
 ### Parallel lanes and sync points (summary)
 
-| When | Parallel threads | Sync point before the next phase |
-|---|---|---|
-| After P1 | **P2 ∥ P3** (2 threads) | S1: both merged; `npm test` and `npm run test:integration` green on `main`. |
-| After P4 | **P5 ∥ P6 ∥ P8** (3 threads) | S2: P5 and P6 merged (needed by P7 and P9). P8 may land later but before P9. |
-| After P6 | **P7** runs while P5/P8 finish | S3: P7, P5 and P8 merged before P9 starts. |
-| After P9 | **P10 ∥ P11** (2 threads) | S4: both merged, full E2E green, then P12. |
+| When     | Parallel threads               | Sync point before the next phase                                             |
+| -------- | ------------------------------ | ---------------------------------------------------------------------------- |
+| After P1 | **P2 ∥ P3** (2 threads)        | S1: both merged; `npm test` and `npm run test:integration` green on `main`.  |
+| After P4 | **P5 ∥ P6 ∥ P8** (3 threads)   | S2: P5 and P6 merged (needed by P7 and P9). P8 may land later but before P9. |
+| After P6 | **P7** runs while P5/P8 finish | S3: P7, P5 and P8 merged before P9 starts.                                   |
+| After P9 | **P10 ∥ P11** (2 threads)      | S4: both merged, full E2E green, then P12.                                   |
 
 Rules for parallel threads:
+
 - Each lane owns its own directories (listed per phase). A lane must not edit
   another lane's directories. Shared files (`package.json`, `migrations/`,
   `src/server/app.js` route mounting, CI workflow) are touched with **additive,
@@ -60,22 +61,22 @@ Rules for parallel threads:
 
 These are settled. Coding threads follow them and do not reopen them.
 
-| Area | Decision |
-|---|---|
-| Runtime | Node.js 24, ESM only (`"type": "module"`), single `package.json` (no workspaces). |
-| Server | Express 5, `pg`, `pino` + `pino-http`, `helmet`, `cors`, `prom-client`, `openid-client` v6, `zod` for input validation. |
-| DB | PostgreSQL 16, **no extensions required** (no PostGIS, no pg_trgm), so it runs on a shared managed instance. Sequential SQL migrations `migrations/NNN_name.sql`, idempotent, run by `npm run db:migrate`. |
-| Tenancy | Every tenant-owned table has `tenant_id`; graveyard-owned tables also `graveyard_id`. Postgres RLS (`ENABLE` + `FORCE ROW LEVEL SECURITY`) on all of them, policy `tenant_id = current_setting('app.tenant_id')::uuid`. The app sets it with `SET LOCAL` inside a transaction per request (`withTenant(tenantId, fn)`). Only `tenants` and `graveyards` (public slugs and names) are readable without tenant context, through a `SECURITY DEFINER` function `resolve_graveyard(tenant_slug, graveyard_slug)`. |
-| IDs | UUIDs (`gen_random_uuid()`, built into PG 13+). |
-| Frontend | Plain ES modules + SVG, built with Vite into three entry points: `admin` (editor), `public` (viewer and search page), `embed` (IIFE bundle). No UI framework. |
-| SVG parsing | `@xmldom/xmldom` on server and in the browser, wrapped by the isomorphic core in `src/shared/svg/`. |
-| Storage | `STORAGE_DRIVER=local|s3`. One interface (`put`, `get`, `delete`, `head`); routes never call `fs` directly. S3 driver uses `@aws-sdk/client-s3` with `forcePathStyle` configurable. Buckets are private; the app serves assets through its own routes with cache headers. |
-| Auth | `AUTH_MODE=oidc|local|both|dev`. `oidc`: OpenID Connect login, rights from groups. `local`: a single break-glass platform admin with `ADMIN_PASSWORD`. `dev`: fixed test users, refused when `NODE_ENV=production`. Server-side sessions in a `sessions` table; the cookie holds a random id (stored hashed), signed with `SESSION_SECRET`. |
-| Tests | `node:test` for unit and integration tests, Playwright for browser tests. One runner per kind, no Jest/Vitest. |
-| Lint | ESLint flat config + Prettier check. |
-| Base path | The app must work under a path prefix (a proxy strips it). All links and asset URLs are built from `BASE_URL`; Vite `base` is relative (`./`). |
-| Health/metrics | `GET /healthz` (DB ping), `GET /metrics` Prometheus format, bearer-gated by `METRICS_BEARER_TOKEN`; refused (404) if the token is unset in production. |
-| Image | Multi-stage `Dockerfile` on `node:24-alpine`, non-root user, `HEALTHCHECK` on `/healthz`. Published to GHCR by a workflow on `main` and `v*` tags. |
+| Area           | Decision                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Runtime        | Node.js 24, ESM only (`"type": "module"`), single `package.json` (no workspaces).                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| Server         | Express 5, `pg`, `pino` + `pino-http`, `helmet`, `cors`, `prom-client`, `openid-client` v6, `zod` for input validation.                                                                                                                                                                                                                                                                                                                                                                                       |
+| DB             | PostgreSQL 16, **no extensions required** (no PostGIS, no pg_trgm), so it runs on a shared managed instance. Sequential SQL migrations `migrations/NNN_name.sql`, idempotent, run by `npm run db:migrate`.                                                                                                                                                                                                                                                                                                    |
+| Tenancy        | Every tenant-owned table has `tenant_id`; graveyard-owned tables also `graveyard_id`. Postgres RLS (`ENABLE` + `FORCE ROW LEVEL SECURITY`) on all of them, policy `tenant_id = current_setting('app.tenant_id')::uuid`. The app sets it with `SET LOCAL` inside a transaction per request (`withTenant(tenantId, fn)`). Only `tenants` and `graveyards` (public slugs and names) are readable without tenant context, through a `SECURITY DEFINER` function `resolve_graveyard(tenant_slug, graveyard_slug)`. |
+| IDs            | UUIDs (`gen_random_uuid()`, built into PG 13+).                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| Frontend       | Plain ES modules + SVG, built with Vite into three entry points: `admin` (editor), `public` (viewer and search page), `embed` (IIFE bundle). No UI framework.                                                                                                                                                                                                                                                                                                                                                 |
+| SVG parsing    | `@xmldom/xmldom` on server and in the browser, wrapped by the isomorphic core in `src/shared/svg/`.                                                                                                                                                                                                                                                                                                                                                                                                           |
+| Storage        | `STORAGE_DRIVER=local                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         | s3`. One interface (`put`, `get`, `delete`, `head`); routes never call `fs`directly. S3 driver uses`@aws-sdk/client-s3`with`forcePathStyle` configurable. Buckets are private; the app serves assets through its own routes with cache headers. |
+| Auth           | `AUTH_MODE=oidc                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               | local                                                                                                                                                                                                                                           | both | dev`. `oidc`: OpenID Connect login, rights from groups. `local`: a single break-glass platform admin with `ADMIN_PASSWORD`. `dev`: fixed test users, refused when `NODE_ENV=production`. Server-side sessions in a `sessions`table; the cookie holds a random id (stored hashed), signed with`SESSION_SECRET`. |
+| Tests          | `node:test` for unit and integration tests, Playwright for browser tests. One runner per kind, no Jest/Vitest.                                                                                                                                                                                                                                                                                                                                                                                                |
+| Lint           | ESLint flat config + Prettier check.                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| Base path      | The app must work under a path prefix (a proxy strips it). All links and asset URLs are built from `BASE_URL`; Vite `base` is relative (`./`).                                                                                                                                                                                                                                                                                                                                                                |
+| Health/metrics | `GET /healthz` (DB ping), `GET /metrics` Prometheus format, bearer-gated by `METRICS_BEARER_TOKEN`; refused (404) if the token is unset in production.                                                                                                                                                                                                                                                                                                                                                        |
+| Image          | Multi-stage `Dockerfile` on `node:24-alpine`, non-root user, `HEALTHCHECK` on `/healthz`. Published to GHCR by a workflow on `main` and `v*` tags.                                                                                                                                                                                                                                                                                                                                                            |
 
 ### Environment contract (app side)
 
@@ -96,14 +97,14 @@ in production when a required one is missing. Documented in `.env.example`.
 
 Six rights per user, per tenant, optionally per graveyard:
 
-| Right | Group suffix | Allows |
-|---|---|---|
-| `view` | `sigma-view` | See working copies, versions, staff lists. |
-| `map` | `sigma-map` | Edit the working copy, publish, roll back, upload background. |
-| `import` | `sigma-import` | Run grave imports. |
-| `graves` | `sigma-graves` | Edit grave records, hide/unhide, deny list. |
+| Right      | Group suffix     | Allows                                                                        |
+| ---------- | ---------------- | ----------------------------------------------------------------------------- |
+| `view`     | `sigma-view`     | See working copies, versions, staff lists.                                    |
+| `map`      | `sigma-map`      | Edit the working copy, publish, roll back, upload background.                 |
+| `import`   | `sigma-import`   | Run grave imports.                                                            |
+| `graves`   | `sigma-graves`   | Edit grave records, hide/unhide, deny list.                                   |
 | `requests` | `sigma-requests` | See and handle hide requests and error reports, including owner contact data. |
-| `admin` | `sigma-admin` | Manage graveyards and per-graveyard grants in the tenant. |
+| `admin`    | `sigma-admin`    | Manage graveyards and per-graveyard grants in the tenant.                     |
 
 Group format: `<OIDC_GROUP_PREFIX><tenant-slug>/<suffix>`, for example
 `parish/example/sigma-map`. Groups grant the right on **all** graveyards of the
@@ -225,24 +226,24 @@ generates them.
 Owned by the phase that creates them. All have `created_at`; tenant tables have
 RLS.
 
-| Table | Phase | Columns (main) |
-|---|---|---|
-| `tenants` | P1 | id, slug (unique), name |
-| `graveyards` | P1 | id, tenant_id, slug (unique per tenant), name, sort |
-| `sessions` | P3 | id_hash, user_sub, tenant claims JSON, rights JSON, expires_at |
-| `graveyard_grants` | P3 | tenant_id, graveyard_id, user_sub, rights text[] |
-| `audit_events` | P3 | id, tenant_id, graveyard_id NULL, actor_sub, action, target, before JSON, after JSON, correlation_id, at |
-| `assets` | P4 | id, tenant_id, graveyard_id, kind (`background`\|`photo`), storage_key, mime, bytes, sha256, width, height |
-| `map_working_copies` | P4 | graveyard_id (PK), tenant_id, svg TEXT, lock_version, base_version_no, updated_by, updated_at |
-| `map_versions` | P4 | id, tenant_id, graveyard_id, version_no (unique per graveyard), svg TEXT, sha256, note, created_by, created_at |
-| `idx_sections`, `idx_lines`, `idx_grave_points`, `idx_features` | P4 | derived from the latest published version, rebuilt in the publish transaction |
-| `features`, `feature_photos` | P7 | feature: id, tenant_id, graveyard_id, kind, name, description, url, temporary, valid_from, valid_to; photo: feature_id, asset_id, caption, sort |
-| `graves` | P8 | id, tenant_id, graveyard_id, grave_code, section, line, place, slot NULL (`a`\|`b`), name, birth_date NULL, death_date NULL, status (`active`\|`hidden`), import_run_id; unique (graveyard_id, grave_code, name) |
-| `denied_codes` | P8 | tenant_id, graveyard_id, grave_code, reason, created_by |
-| `import_adapter_config` | P8 | tenant_id, graveyard_id, adapter, config JSON (column numbers, slot mapping) |
-| `import_runs`, `import_rows` | P8 | run: id, adapter, type (`additive`\|`replacing`), status (`dry_run`\|`committed`\|`discarded`), counts JSON; rows: run_id, row JSON, outcome |
-| `hide_requests` | P10 | id, tenant_id, graveyard_id, grave_code, reason, contact_email NULL, contact_phone NULL, status (`open`\|`accepted`\|`declined`), verification (`verified_in_person`\|`verified_by_phone`\|`not_verified`) NULL, handled_by, handled_at, contact_cleared_at |
-| `error_reports` | P10 | id, tenant_id, graveyard_id, grave_code NULL, location JSON NULL, message, contact_email NULL, status (`open`\|`closed`), handled_by, handled_at, contact_cleared_at |
+| Table                                                           | Phase | Columns (main)                                                                                                                                                                                                                                              |
+| --------------------------------------------------------------- | ----- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `tenants`                                                       | P1    | id, slug (unique), name                                                                                                                                                                                                                                     |
+| `graveyards`                                                    | P1    | id, tenant_id, slug (unique per tenant), name, sort                                                                                                                                                                                                         |
+| `sessions`                                                      | P3    | id_hash, user_sub, tenant claims JSON, rights JSON, expires_at                                                                                                                                                                                              |
+| `graveyard_grants`                                              | P3    | tenant_id, graveyard_id, user_sub, rights text[]                                                                                                                                                                                                            |
+| `audit_events`                                                  | P3    | id, tenant_id, graveyard_id NULL, actor_sub, action, target, before JSON, after JSON, correlation_id, at                                                                                                                                                    |
+| `assets`                                                        | P4    | id, tenant_id, graveyard_id, kind (`background`\|`photo`), storage_key, mime, bytes, sha256, width, height                                                                                                                                                  |
+| `map_working_copies`                                            | P4    | graveyard_id (PK), tenant_id, svg TEXT, lock_version, base_version_no, updated_by, updated_at                                                                                                                                                               |
+| `map_versions`                                                  | P4    | id, tenant_id, graveyard_id, version_no (unique per graveyard), svg TEXT, sha256, note, created_by, created_at                                                                                                                                              |
+| `idx_sections`, `idx_lines`, `idx_grave_points`, `idx_features` | P4    | derived from the latest published version, rebuilt in the publish transaction                                                                                                                                                                               |
+| `features`, `feature_photos`                                    | P7    | feature: id, tenant_id, graveyard_id, kind, name, description, url, temporary, valid_from, valid_to; photo: feature_id, asset_id, caption, sort                                                                                                             |
+| `graves`                                                        | P8    | id, tenant_id, graveyard_id, grave_code, section, line, place, slot NULL (`a`\|`b`), name, birth_date NULL, death_date NULL, status (`active`\|`hidden`), import_run_id; unique (graveyard_id, grave_code, name)                                            |
+| `denied_codes`                                                  | P8    | tenant_id, graveyard_id, grave_code, reason, created_by                                                                                                                                                                                                     |
+| `import_adapter_config`                                         | P8    | tenant_id, graveyard_id, adapter, config JSON (column numbers, slot mapping)                                                                                                                                                                                |
+| `import_runs`, `import_rows`                                    | P8    | run: id, adapter, type (`additive`\|`replacing`), status (`dry_run`\|`committed`\|`discarded`), counts JSON; rows: run_id, row JSON, outcome                                                                                                                |
+| `hide_requests`                                                 | P10   | id, tenant_id, graveyard_id, grave_code, reason, contact_email NULL, contact_phone NULL, status (`open`\|`accepted`\|`declined`), verification (`verified_in_person`\|`verified_by_phone`\|`not_verified`) NULL, handled_by, handled_at, contact_cleared_at |
+| `error_reports`                                                 | P10   | id, tenant_id, graveyard_id, grave_code NULL, location JSON NULL, message, contact_email NULL, status (`open`\|`closed`), handled_by, handled_at, contact_cleared_at                                                                                        |
 
 Personal data rules (enforced by tests): grave rows hold only name, birth date,
 death date, code and status. Owner contact data exists only on
@@ -266,6 +267,7 @@ acceptance criteria. "CI green" always means the full CI workflow on the PR.
 **Mode:** single thread. **Depends on:** nothing. **Migrations:** `001`.
 
 Build:
+
 1. Repo layout:
    ```
    src/server/        index.js, app.js (buildApp), config.js, db/, routes/, middleware/, services/
@@ -316,6 +318,7 @@ Pure, isomorphic ES modules, no DB, no Express. This is the contract in
 section 3.
 
 Build:
+
 - `parse(svgText) → doc`, `serialize(doc) → svgText` (stable attribute order,
   2-decimal rounding).
 - `sanitize(doc, { mode: 'strict' | 'import' }) → { doc, removed[] }`.
@@ -353,6 +356,7 @@ without Node built-ins).
 **Mode:** parallel lane B. **Depends on:** P1. **Migrations:** `002`.
 
 Build:
+
 - `002_auth_audit.sql`: `sessions`, `graveyard_grants`, `audit_events`, RLS.
 - Session middleware (server-side sessions, hashed id, `SESSION_SECRET`,
   `Secure`, `HttpOnly`, `SameSite=Lax`, idle and absolute expiry).
@@ -396,6 +400,7 @@ any admin route (integration test); every admin mutation writes one audit row.
 **Mode:** single thread. **Depends on:** S1. **Migrations:** `003`.
 
 Build:
+
 - `003_maps.sql`: `assets`, `map_working_copies`, `map_versions`, `idx_*`.
 - Storage driver (`local`, `s3`) behind one interface; tests use `local`,
   plus an S3 driver unit test against a mocked client.
@@ -440,6 +445,7 @@ Acceptance: the full map life cycle works via API in integration tests;
 **Mode:** parallel lane A. **Depends on:** P4. **Migrations:** none.
 
 Build:
+
 - Public API:
   - `GET /api/public/:tenant/:graveyard/map?layers=` → P2 `publicView` of the
     latest published SVG, with `ETag` and `Cache-Control`.
@@ -473,6 +479,7 @@ allowed origin; disallowed origins get no CORS headers.
 **Mode:** parallel lane B. **Depends on:** P4. **Migrations:** none.
 
 Build:
+
 - Admin app at `/admin` (login via P3, graveyard picker from `/api/admin/me`).
 - Canvas: SVG viewport with pan/zoom from 10% to at least 4000% of vector
   units; coordinates shown under the cursor; crisp strokes at any zoom
@@ -514,6 +521,7 @@ Acceptance: a section drawn with numeric entry round-trips exactly
 **Migrations:** reserved `005`. (P7 uses `004`.)
 
 Build:
+
 - `005_graves.sql`: `graves`, `denied_codes`, `import_adapter_config`,
   `import_runs`, `import_rows`, RLS.
 - Adapter interface `src/server/import/adapters/<name>.js`:
@@ -564,6 +572,7 @@ counts; nothing personal appears in `audit_events`.
 **Depends on:** P6. **Migrations:** reserved `004`.
 
 Build:
+
 - `004_features.sql`: `features`, `feature_photos`, RLS.
 - Line tools in the editor:
   - Single row: draw polygon → `data-side="single"`, prompts section (pre-
@@ -605,6 +614,7 @@ and seen (except graves) on the public map.
 `006` if needed: `lower(name) text_pattern_ops`).
 
 Build:
+
 - `GET /api/public/:tenant/:graveyard/graves/search?name=&birth=&death=&cursor=`
   - `name` required (≥ 3 chars, case-insensitive prefix match on any word).
   - `birth` / `death` optional filters; each a year (`1931`) or a full date
@@ -615,7 +625,7 @@ Build:
 - `GET /api/public/:tenant/:graveyard/locate/:code` → parse code, find the
   row(s) in `idx_lines`, the manual point or the estimate (P2
   `estimatePlace`), return `{ section, line, side, place, slot, point,
-  pointKind: manual|estimated|none, rowIds[] }`. A hidden or denied code
+pointKind: manual|estimated|none, rowIds[] }`. A hidden or denied code
   returns 404, the same as an unknown code. A code whose line has no polygon
   returns 404 with `reason: "line_not_on_map"` only to staff (public sees a
   plain 404).
@@ -646,6 +656,7 @@ row and estimated point on the public map and in an embed.
 **Mode:** parallel lane A. **Depends on:** P9. **Migrations:** reserved `007`.
 
 Build:
+
 - `007_requests.sql`: `hide_requests`, `error_reports`, RLS.
 - Public endpoints (rate limited, CORS as P5, honeypot field):
   - `POST /api/public/:tenant/:graveyard/hide-requests` `{ grave_code, reason, contact_email, contact_phone? }`
@@ -678,6 +689,7 @@ inbox, and its contact data is gone after the retention period.
 **Mode:** parallel lane B. **Depends on:** P9.
 
 Build:
+
 - Security pass: CSP on all pages (no inline scripts), `helmet` settings,
   rate limits on login and all public endpoints, upload limits, request
   size limits, SVG sanitiser fuzz tests (malformed XML, huge files, deep
@@ -734,18 +746,19 @@ P2 (the SVG contract) delays everything after it, so P2 gets the first review.
 
 ## 7. Risk register
 
-| Risk | Mitigation |
-|---|---|
-| SVG contract changes after the editor is built (costly rework). | P2 is reviewed by the planner before merge; later phases may not change it without a planner review. Schema has a version attribute (`data-sigma-schema`). |
-| Row rules (split pairs, start/end, place ranges) do not match the real graveyard. | Optional attributes (`data-place-from/-to`, count) keep the model open. The survey (open question 2) should happen before P7 merges. |
-| RLS bypass through the owner role. | `FORCE ROW LEVEL SECURITY` + an integration test per tenant table, run in CI from P1. |
-| SVG upload used for XSS. | Strict allowlist sanitiser in P2, publish rejects, public output re-serialised from the parsed doc, CSP, fuzz tests in P11. |
-| Precision loss at high zoom. | Coordinates in vector units with 2 decimals; round-trip tests in P2 and P6. |
-| Parallel lanes conflict. | Lane-owned directories, reserved migration numbers, additive-only edits to shared files, sync points S1–S4. |
+| Risk                                                                              | Mitigation                                                                                                                                                 |
+| --------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| SVG contract changes after the editor is built (costly rework).                   | P2 is reviewed by the planner before merge; later phases may not change it without a planner review. Schema has a version attribute (`data-sigma-schema`). |
+| Row rules (split pairs, start/end, place ranges) do not match the real graveyard. | Optional attributes (`data-place-from/-to`, count) keep the model open. The survey (open question 2) should happen before P7 merges.                       |
+| RLS bypass through the owner role.                                                | `FORCE ROW LEVEL SECURITY` + an integration test per tenant table, run in CI from P1.                                                                      |
+| SVG upload used for XSS.                                                          | Strict allowlist sanitiser in P2, publish rejects, public output re-serialised from the parsed doc, CSP, fuzz tests in P11.                                |
+| Precision loss at high zoom.                                                      | Coordinates in vector units with 2 decimals; round-trip tests in P2 and P6.                                                                                |
+| Parallel lanes conflict.                                                          | Lane-owned directories, reserved migration numbers, additive-only edits to shared files, sync points S1–S4.                                                |
 
 ## 8. Decisions and open questions
 
 Decided (2026-12-01):
+
 - Dates are in the Hauta-Prime CSV; the column number is confirmed later, so
   it is adapter config. A date is **optional** in public search.
 - Slots are `a` (upper) and `b` (lower). The source notation is mapped by
@@ -754,6 +767,7 @@ Decided (2026-12-01):
   (`CONTACT_RETENTION_DAYS=30`).
 
 Open (do not block the start):
+
 1. Hauta-Prime date column numbers and slot notation in the grave code. Set
    in adapter config when known; no code change needed.
 2. **Real-graveyard survey** of place and grave codes: is a pair always split
@@ -770,17 +784,17 @@ Open (do not block the start):
   improvising a contract change.
 - After each merge, update the status table below.
 
-| Phase | Status | PR |
-|---|---|---|
-| P1 | done | #2 |
-| P2 | not started | |
-| P3 | not started | |
-| P4 | not started | |
-| P5 | not started | |
-| P6 | not started | |
-| P7 | not started | |
-| P8 | not started | |
-| P9 | not started | |
-| P10 | not started | |
-| P11 | not started | |
-| P12 | not started | |
+| Phase | Status      | PR  |
+| ----- | ----------- | --- |
+| P1    | done        | #2  |
+| P2    | not started |     |
+| P3    | not started |     |
+| P4    | not started |     |
+| P5    | not started |     |
+| P6    | not started |     |
+| P7    | not started |     |
+| P8    | not started |     |
+| P9    | not started |     |
+| P10   | not started |     |
+| P11   | not started |     |
+| P12   | not started |     |
