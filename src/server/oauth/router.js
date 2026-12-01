@@ -5,7 +5,9 @@
 // check, tokens), POST /oauth/revoke, POST /oauth/register (RFC 7591).
 import express, { Router } from 'express';
 import { rateLimit } from '../middleware/rateLimit.js';
-import { t } from '../../web/shared/i18n/fi.js';
+import { DEFAULT_LANG, t } from '../../web/shared/i18n/index.js';
+import { applyLangChoice, requestLang } from '../i18n/request.js';
+import { langSwitchHtml } from '../i18n/switch.js';
 import { checkCsrf, issueCsrf, newDcrClientId, randomToken, verifyS256 } from './crypto.js';
 import { fetchCimdMetadata, isAllowedRedirectUri, isCimdClientId } from './cimd.js';
 import { consentCsp, escapeHtml, redirectSource } from './csp.js';
@@ -86,10 +88,10 @@ export async function validateAuthorizeRequest({
 }
 
 /** @param {string} title @param {string} body */
-function page(title, body) {
+function page(title, body, lang = DEFAULT_LANG) {
   return [
     '<!doctype html>',
-    '<html lang="fi">',
+    `<html lang="${lang}">`,
     '<head>',
     '<meta charset="utf-8">',
     '<meta name="viewport" content="width=device-width, initial-scale=1">',
@@ -106,21 +108,23 @@ function page(title, body) {
  * token is bound to that field, so the form cannot be replayed with other
  * parameters.
  */
-function consentPage({ oauth, csrf, clientName, error }) {
+function consentPage({ oauth, csrf, clientName, error, lang = DEFAULT_LANG, switchHtml = '' }) {
   return page(
-    t('mcp.consent.title'),
-    `<h1>${escapeHtml(t('mcp.consent.heading'))}</h1>` +
-      `<p>${escapeHtml(t('mcp.consent.intro', { client: clientName }))}</p>` +
-      `<p>${escapeHtml(t('mcp.consent.terms'))}</p>` +
+    t('mcp.consent.title', undefined, lang),
+    switchHtml +
+      `<h1>${escapeHtml(t('mcp.consent.heading', undefined, lang))}</h1>` +
+      `<p>${escapeHtml(t('mcp.consent.intro', { client: clientName }, lang))}</p>` +
+      `<p>${escapeHtml(t('mcp.consent.terms', undefined, lang))}</p>` +
       (error ? `<p class="error">${escapeHtml(error)}</p>` : '') +
       '<form method="post" action="/oauth/authorize">' +
       `<input type="hidden" name="oauth" value="${escapeHtml(oauth)}">` +
       `<input type="hidden" name="csrf" value="${escapeHtml(csrf)}">` +
-      `<label><input type="checkbox" name="accept" value="on"> ${escapeHtml(t('mcp.consent.accept'))}</label>` +
+      `<label><input type="checkbox" name="accept" value="on"> ${escapeHtml(t('mcp.consent.accept', undefined, lang))}</label>` +
       '<div style="margin-top:1rem">' +
-      `<button class="primary" type="submit" name="action" value="approve">${escapeHtml(t('mcp.consent.approve'))}</button>` +
-      `<button class="secondary" type="submit" name="action" value="deny">${escapeHtml(t('mcp.consent.deny'))}</button>` +
+      `<button class="primary" type="submit" name="action" value="approve">${escapeHtml(t('mcp.consent.approve', undefined, lang))}</button>` +
+      `<button class="secondary" type="submit" name="action" value="deny">${escapeHtml(t('mcp.consent.deny', undefined, lang))}</button>` +
       '</div></form>',
+    lang,
   );
 }
 
@@ -167,10 +171,18 @@ export function createOAuthRouter({
     return value === undefined || value === new URL(baseUrl).origin;
   };
 
-  const invalid = (res) =>
-    sendHtml(res, page('Virhe', `<h1>${escapeHtml(t('mcp.consent.invalid'))}</h1>`), {
-      status: 400,
-    });
+  const invalid = (res) => {
+    const lang = requestLang(res.req);
+    return sendHtml(
+      res,
+      page(
+        t('error', undefined, lang),
+        `<h1>${escapeHtml(t('mcp.consent.invalid', undefined, lang))}</h1>`,
+        lang,
+      ),
+      { status: 400 },
+    );
+  };
 
   router.get('/oauth/authorize', async (req, res, next) => {
     try {
@@ -181,12 +193,17 @@ export function createOAuthRouter({
         fetchClient,
       });
       const oauth = encodeOAuth(req.query);
+      const lang = requestLang(req);
+      applyLangChoice(req, res);
       sendHtml(
         res,
         consentPage({
           oauth,
           csrf: issueCsrf(secret, oauth),
-          clientName: validated.client.client_name || t('mcp.consent.unknownClient'),
+          lang,
+          switchHtml: langSwitchHtml({ lang, path: req.originalUrl }),
+          clientName:
+            validated.client.client_name || t('mcp.consent.unknownClient', undefined, lang),
         }),
         { formAction: [redirectSource(validated.redirectUri)] },
       );
@@ -214,13 +231,16 @@ export function createOAuthRouter({
       }
       if (body.accept !== 'on') {
         const oauth = body.oauth;
+        const lang = requestLang(req);
         return sendHtml(
           res,
           consentPage({
             oauth,
             csrf: issueCsrf(secret, oauth),
-            clientName: validated.client.client_name || t('mcp.consent.unknownClient'),
-            error: t('mcp.consent.mustAccept'),
+            lang,
+            clientName:
+              validated.client.client_name || t('mcp.consent.unknownClient', undefined, lang),
+            error: t('mcp.consent.mustAccept', undefined, lang),
           }),
           { status: 400, formAction: [redirectSource(validated.redirectUri)] },
         );

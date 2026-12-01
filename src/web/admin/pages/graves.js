@@ -2,7 +2,7 @@ import { mount as mountImport } from '../graves/import.js';
 import { mount as mountGraves } from '../graves/graves.js';
 import { mount as mountDenied } from '../graves/denied.js';
 import { mount as mountConfig } from '../graves/config.js';
-import { t } from '../../shared/i18n/fi.js';
+import { t } from '../../shared/i18n/index.js';
 
 /**
  * Grave pages (P8). Each is a page definition for the registry in pages.js.

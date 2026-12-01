@@ -20,6 +20,7 @@ contact each tenant sets in its settings. See `docs/operations.md`, "TDM reserva
 - [Operations](docs/operations.md): environment variables, migrations, backups, metrics, path prefix
 - [Import adapters](docs/import-adapters.md): the adapter interface, config, how to add one
 - [API reference](docs/api.md): pages, public API, auth, admin API
+- [Languages](docs/i18n.md): Finnish (default), Swedish and English; how to add a key and how the language is chosen
   This README covers the skeleton delivered in P1: layout, configuration, database with
   row-level security, health and metrics endpoints, and CI.
 

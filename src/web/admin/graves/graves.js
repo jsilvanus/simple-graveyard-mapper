@@ -1,5 +1,5 @@
 /** Grave list for staff: filters, cursor paging, hide and unhide. */
-import { t } from '../../shared/i18n/fi.js';
+import { t } from '../../shared/i18n/index.js';
 import { ApiError } from '../../shared/api.js';
 import { mountMapView } from '../../shared/mapView.js';
 import { renderTdmNotice } from '../../shared/tdmNotice.js';

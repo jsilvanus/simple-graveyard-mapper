@@ -7,7 +7,7 @@
  */
 
 import { requestJson } from '../shared/api.js';
-import { t } from '../shared/i18n/fi.js';
+import { t } from '../shared/i18n/index.js';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 

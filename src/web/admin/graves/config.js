@@ -1,5 +1,5 @@
 /** Adapter configuration form: column numbers, slot notation and header row. */
-import { t } from '../../shared/i18n/fi.js';
+import { t } from '../../shared/i18n/index.js';
 import { ApiError } from '../../shared/api.js';
 import { gravesApi } from './api.js';
 import { h } from './dom.js';

@@ -1,5 +1,5 @@
 /** Deny list: codes that must never be imported; adding one hides the graves it covers. */
-import { t } from '../../shared/i18n/fi.js';
+import { t } from '../../shared/i18n/index.js';
 import { ApiError } from '../../shared/api.js';
 import { parseDenyEntry } from '../../../server/graves/denied.js';
 import { gravesApi } from './api.js';

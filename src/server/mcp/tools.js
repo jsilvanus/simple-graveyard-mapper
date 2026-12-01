@@ -8,6 +8,7 @@ import { withPlatformAdmin } from '../auth/db.js';
 import { resolveGraveyard } from '../auth/db.js';
 import { withTenant, withTenantSlug } from '../db/withTenant.js';
 import { resolveNotice } from '../tdm/notice.js';
+import { DEFAULT_LANG, SUPPORTED } from '../../web/shared/i18n/index.js';
 import { loadTenantRights } from '../tdm/service.js';
 import { searchGraves } from '../search/search.js';
 import { parseSearchQuery } from '../search/query.js';
@@ -104,6 +105,7 @@ async function searchTool(ctx, args) {
     cursor: args.cursor,
   });
   const section = args.section ?? null;
+  const lang = args.lang ?? DEFAULT_LANG;
   if (section !== null && !SECTION_PATTERN.test(section)) {
     throw new HttpError(400, 'section must contain only letters and digits');
   }
@@ -141,10 +143,11 @@ async function searchTool(ctx, args) {
         graveyard: args.graveyard,
         code: row.grave_code,
         publicBaseUrl: tenant.public_base_url,
+        lang,
       }),
     })),
     next_cursor: page.next_cursor,
-    notice: resolveNotice({ baseUrl: ctx.baseUrl, tenant: tenant.slug, rights }),
+    notice: resolveNotice({ baseUrl: ctx.baseUrl, tenant: tenant.slug, rights, lang }),
   };
 }
 
@@ -203,6 +206,7 @@ const searchOutput = z.object({
     text: z.string(),
     request: z.string().nullable(),
     email: z.string().nullable(),
+    lang: z.enum(SUPPORTED),
   }),
 });
 
@@ -303,6 +307,10 @@ export function createMcpServer(ctx) {
         death: z.string().max(10).optional(),
         section: z.string().max(20).optional(),
         cursor: z.string().max(2000).optional(),
+        lang: z
+          .enum(SUPPORTED)
+          .optional()
+          .describe('Language of the notice and the map links: fi (default), sv or en.'),
       },
       outputSchema: searchOutput,
       annotations,

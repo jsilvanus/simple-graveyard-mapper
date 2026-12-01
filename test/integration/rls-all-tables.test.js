@@ -63,8 +63,9 @@ const SEEDS = {
 
 /** Passes only the parameters a statement uses (Postgres rejects extra ones). */
 function params(sql, tenantId, graveyardId, tag) {
-  const highest = Math.max(0, ...[...sql.matchAll(/\$(\d+)/g)].map((match) => Number(match[1])));
-  return [tenantId, graveyardId, tag].slice(0, highest);
+  // Pass only as many values as the statement has placeholders ($1 alone for the MCP seeds).
+  const used = Math.max(0, ...[...sql.matchAll(/\$(\d)/g)].map((m) => Number(m[1])));
+  return [tenantId, graveyardId, tag].slice(0, used);
 }
 
 /** import_rows needs a run id, so it is seeded after import_runs. */

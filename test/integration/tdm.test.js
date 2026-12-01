@@ -156,6 +156,7 @@ describe('TDM reservation', () => {
         text: DEFAULT_NOTICE,
         request: null,
         email: null,
+        lang: 'fi',
       });
     });
 

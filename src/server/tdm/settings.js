@@ -11,6 +11,10 @@ export const SETTING_FIELDS = [
   'tdm_policy_url',
   'grave_data_notice',
   'grave_data_request',
+  'grave_data_notice_sv',
+  'grave_data_notice_en',
+  'grave_data_request_sv',
+  'grave_data_request_en',
   'mcp_enabled',
   'public_base_url',
 ];
@@ -67,6 +71,10 @@ export const tdmSettingsPatchSchema = z
     tdm_policy_url: urlField,
     grave_data_notice: textField,
     grave_data_request: textField,
+    grave_data_notice_sv: textField,
+    grave_data_notice_en: textField,
+    grave_data_request_sv: textField,
+    grave_data_request_en: textField,
     mcp_enabled: z.boolean(),
     public_base_url: publicBaseUrlField,
   })

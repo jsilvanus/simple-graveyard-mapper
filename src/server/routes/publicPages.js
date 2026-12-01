@@ -4,7 +4,8 @@ import { SLUG_PATTERN } from '../services/tenancy.js';
 import { entryAssets, readViteManifest } from '../web/manifest.js';
 import { policyUrl, TDM_RESERVATION } from '../tdm/notice.js';
 import { loadTenantRights } from '../tdm/service.js';
-import { strings } from '../../web/shared/i18n/fi.js';
+import { DEFAULT_LANG, t } from '../../web/shared/i18n/index.js';
+import { applyLangChoice, requestLang } from '../i18n/request.js';
 
 /** Content-Security-Policy for the public page: same-origin resources only, framable anywhere. */
 export const PUBLIC_PAGE_CSP = [
@@ -34,7 +35,8 @@ export function escapeHtml(value) {
  * bundle from the data attributes; there is no inline script or style.
  *
  * @param {{ baseUrl: string, tenant: string, graveyard: string, name: string,
- *   entry: { file: string, css: string[] }, search?: boolean, tdmPolicy: string }} page
+ *   entry: { file: string, css: string[] }, search?: boolean, tdmPolicy: string,
+ *   lang?: string }} page
  * @returns {string}
  */
 export function renderPublicPage({
@@ -45,18 +47,19 @@ export function renderPublicPage({
   entry,
   search = false,
   tdmPolicy,
+  lang = DEFAULT_LANG,
 }) {
   const assets = `${baseUrl}/assets`;
   const prefix = search ? 's' : 'm';
   const pageUrl = `${baseUrl}/${prefix}/${encodeURIComponent(tenant)}/${encodeURIComponent(graveyard)}`;
-  const title = `${name} · ${strings['app.title']}`;
+  const title = `${name} · ${t('app.title', undefined, lang)}`;
   const styles = entry.css.map(
     (file) =>
       `    <link rel="stylesheet" href="${assets}/${escapeHtml(file.replace(/^assets\//, ''))}">`,
   );
   return [
     '<!doctype html>',
-    '<html lang="fi">',
+    `<html lang="${escapeHtml(lang)}">`,
     '  <head>',
     '    <meta charset="utf-8">',
     '    <meta name="viewport" content="width=device-width, initial-scale=1">',
@@ -69,8 +72,8 @@ export function renderPublicPage({
     ...styles,
     '  </head>',
     '  <body>',
-    `    <main id="sigma-public" data-tenant="${escapeHtml(tenant)}" data-graveyard="${escapeHtml(graveyard)}" data-api-base="${escapeHtml(`${baseUrl}/api/public`)}" data-name="${escapeHtml(name)}"${search ? ' data-search="true"' : ''}>`,
-    `      <noscript><p>${escapeHtml(strings['map.noScript'])}</p></noscript>`,
+    `    <main id="sigma-public" data-tenant="${escapeHtml(tenant)}" data-graveyard="${escapeHtml(graveyard)}" data-api-base="${escapeHtml(`${baseUrl}/api/public`)}" data-name="${escapeHtml(name)}" data-lang="${escapeHtml(lang)}"${search ? ' data-search="true"' : ''}>`,
+    `      <noscript><p>${escapeHtml(t('map.noScript', undefined, lang))}</p></noscript>`,
     '    </main>',
     `    <script type="module" src="${assets}/${escapeHtml(entry.file.replace(/^assets\//, ''))}"></script>`,
     '  </body>',
@@ -113,6 +116,8 @@ export function createPublicPageRouter({ pool, baseUrl, distDir }) {
           return;
         }
         const rights = await loadTenantRights(pool, tenant);
+        const lang = requestLang(req);
+        applyLangChoice(req, res);
         const html = renderPublicPage({
           baseUrl: baseUrl ?? '',
           tenant,
@@ -120,6 +125,7 @@ export function createPublicPageRouter({ pool, baseUrl, distDir }) {
           name: resolved.graveyardName,
           entry,
           search,
+          lang,
           tdmPolicy: policyUrl({
             baseUrl: baseUrl ?? '',
             tenant,

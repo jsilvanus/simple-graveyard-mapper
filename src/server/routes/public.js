@@ -24,6 +24,7 @@ import { locateGrave } from '../search/locate.js';
 import { createPublicRequestRouter } from '../requests/publicRouter.js';
 import { buildOdrlPolicy, resolveNotice } from '../tdm/notice.js';
 import { loadTenantRights } from '../tdm/service.js';
+import { applyLangChoice, requestLang } from '../i18n/request.js';
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -51,14 +52,20 @@ export function createPublicRouter({ pool, storage, corsOrigins = [], mail, base
   // CORS first, so even a 429 or 404 carries the headers a browser needs to show it.
   router.use(publicCors(corsOrigins));
   router.use(crossOrigin);
+  // Every public answer may carry a notice in the requested language.
+  router.use((req, res, next) => {
+    applyLangChoice(req, res);
+    next();
+  });
   router.use(rateLimit(PUBLIC_RATE_LIMIT));
 
   /**
-   * The TDM notice of a tenant (tenant texts, or the generic defaults).
+   * The TDM notice of a tenant in one language (tenant texts, or the generic defaults).
    * @param {string} tenant
+   * @param {string} lang
    */
-  async function noticeFor(tenant) {
-    return resolveNotice({ baseUrl, tenant, rights: await loadTenantRights(pool, tenant) });
+  async function noticeFor(tenant, lang) {
+    return resolveNotice({ baseUrl, tenant, lang, rights: await loadTenantRights(pool, tenant) });
   }
 
   /**
@@ -201,7 +208,7 @@ export function createPublicRouter({ pool, storage, corsOrigins = [], mail, base
       res.json({
         name: resolved.graveyardName,
         ...meta,
-        notice: await noticeFor(req.params.tenant),
+        notice: await noticeFor(req.params.tenant, requestLang(req)),
       });
     } catch (err) {
       next(err);
@@ -329,7 +336,7 @@ export function createPublicRouter({ pool, storage, corsOrigins = [], mail, base
         return;
       }
       res.set('Cache-Control', 'public, max-age=300');
-      res.json({ ...feature, notice: await noticeFor(tenant) });
+      res.json({ ...feature, notice: await noticeFor(tenant, requestLang(req)) });
     } catch (err) {
       next(err);
     }
@@ -345,7 +352,7 @@ export function createPublicRouter({ pool, storage, corsOrigins = [], mail, base
         searchGraves(client, resolved.graveyardId, query),
       );
       res.set('Cache-Control', 'no-store');
-      res.json({ ...page, notice: await noticeFor(req.params.tenant) });
+      res.json({ ...page, notice: await noticeFor(req.params.tenant, requestLang(req)) });
     } catch (err) {
       next(err);
     }
@@ -370,7 +377,7 @@ export function createPublicRouter({ pool, storage, corsOrigins = [], mail, base
         return;
       }
       res.set('Cache-Control', 'no-store');
-      res.json({ ...located, notice: await noticeFor(req.params.tenant) });
+      res.json({ ...located, notice: await noticeFor(req.params.tenant, requestLang(req)) });
     } catch (err) {
       next(err);
     }
