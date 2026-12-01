@@ -177,13 +177,13 @@ Platform admin routes (`/tenants`) need the platform admin role.
 A deny entry is a grave code or a wildcard. Entries are normalised before they
 are stored, so `II.12.7.*` is stored as `II.12.7` and duplicates are refused.
 
-| Entry       | Covers                                     |
-| ----------- | ------------------------------------------ |
-| `II.12.7.a` | that slot only                             |
-| `II.12.7`   | the place and both of its slots (`a`, `b`) |
-| `II.12.7.*` | the same as `II.12.7`                      |
-| `II.12.*`   | every grave on line 12 of section II       |
-| `II.*`      | every grave in section II                  |
+| Entry       | Covers                                      |
+| ----------- | ------------------------------------------- |
+| `II.12.7.a` | that depth only                             |
+| `II.12.7`   | the place and both of its depths (`a`, `b`) |
+| `II.12.7.*` | the same as `II.12.7`                       |
+| `II.12.*`   | every grave on line 12 of section II        |
+| `II.*`      | every grave in section II                   |
 
 `*` is allowed only as the last segment, after at least the section. `*`, `*.12.*`,
 `II.1*`, `II.*.7` and `II.12.7.a.*` are refused with `400`.

@@ -221,3 +221,12 @@ test('errors carry the rule number and the element id where there is one', () =>
   assert.equal(issue.id, 'l-x');
   assert.equal(typeof issue.message, 'string');
 });
+
+test('two grave points for one place give a duplicate-grave-point warning', () => {
+  const second =
+    '<circle id="g-A-1-1b" data-kind="grave" data-section="A" data-line="1" data-grave="1" data-slot="b" cx="2" cy="2" r="1"/>';
+  const body = VALID_BODY.replace('cx="1" cy="1" r="1"/>', `cx="1" cy="1" r="1"/>${second}`);
+  const result = validate(doc(body));
+  assert.equal(result.errors.length, 0);
+  assert.ok(result.warnings.some((w) => w.rule === 'duplicate-grave-point'));
+});

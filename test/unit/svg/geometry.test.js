@@ -84,12 +84,9 @@ test('estimatePlace: a manual point for the same place always wins', () => {
   assert.equal(other.kind, 'estimated');
 });
 
-test('estimatePlace: a manual point wins even outside the count, and prefers the requested slot', () => {
-  const manualPoints = [
-    { section: 'A', line: 1, place: 2, slot: 'a', x: 1, y: 1 },
-    { section: 'A', line: 1, place: 2, slot: 'b', x: 2, y: 2 },
-  ];
-  assert.deepEqual(estimatePlace(row(), 2, { manualPoints, slot: 'b' }).point, { x: 2, y: 2 });
+test('estimatePlace: a manual point wins even outside the count; depths share one position', () => {
+  const manualPoints = [{ section: 'A', line: 1, place: 2, slot: 'a', x: 1, y: 1 }];
+  // Slot b (lower depth) of the same place gets the same point as slot a.
   assert.deepEqual(estimatePlace(row(), 2, { manualPoints }).point, { x: 1, y: 1 });
   const outside = estimatePlace(row(), 9, {
     manualPoints: [{ section: 'A', line: 1, place: 9, slot: null, x: 5, y: 5 }],

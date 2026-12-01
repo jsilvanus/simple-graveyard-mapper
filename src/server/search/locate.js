@@ -102,7 +102,8 @@ export async function locateGrave(client, graveyardId, code, { staff = false } =
       x: r.x,
       y: r.y,
     }));
-    estimate = estimatePlace(pair, place, { manualPoints, slot });
+    // The slot is a burial depth and does not move the point: all depths share one position.
+    estimate = estimatePlace(pair, place, { manualPoints });
   }
   if (!reason && estimate.reason) reason = estimate.reason;
 
