@@ -10,15 +10,14 @@ row-level security, health and metrics endpoints, and CI.
 ## Requirements
 
 - Node.js 24 (see `.nvmrc`)
-- PostgreSQL 16 (the dev compose file provides one)
-- Docker, optional, for the dev database and image builds
+- PostgreSQL 16
 
 ## Development setup
 
 ```bash
 npm ci
 cp .env.example .env          # adjust if needed
-docker compose up -d          # dev Postgres on port 5433 (optional if you have your own)
+# Start a PostgreSQL 16 instance on port 5433 (or point DATABASE_URL at your own)
 npm run db:migrate            # applies migrations/ in order, safe to repeat
 npm run tenant:create -- --slug example --name "Example tenant"
 npm run graveyard:create -- --tenant example --slug north --name "North"
@@ -82,15 +81,3 @@ Then run:
 DATABASE_URL=postgres://sigma:sigma_dev_password@localhost:5433/sigma_dev npm run test:integration
 ```
 
-## Container image
-
-```bash
-docker build -t sigma .
-docker run --rm -p 3000:3000 --env-file .env sigma
-```
-
-The image runs as a non-root user and checks `/healthz`. Migrations are a separate step:
-run `node src/server/db/migrate.js` with the production environment before starting new code.
-
-Images are published to GHCR by `.github/workflows/publish-image.yml` on pushes to `main`,
-on `v*` tags, and on manual dispatch.
