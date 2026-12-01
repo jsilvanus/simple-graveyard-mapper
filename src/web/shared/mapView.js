@@ -1,6 +1,7 @@
 import { requestJson, requestText } from './api.js';
 import { strings, t } from './i18n/fi.js';
 import { MAP_VIEW_CSS } from './mapViewStyles.js';
+import { attachFeaturePopups } from '../public/features.js';
 
 /**
  * The public map viewer: fetches the meta and the SVG of a published map,
@@ -186,6 +187,12 @@ export async function mountMapView(container, options) {
     pointers: new Map(),
   };
   const { svg, viewport, status } = ui;
+  attachFeaturePopups(svg, {
+    container: root,
+    apiBase: options.apiBase,
+    tenant: options.tenant,
+    graveyard: options.graveyard,
+  });
 
   /** @param {string} text @param {'error' | ''} [tone] */
   const setStatus = (text, tone = '') => {

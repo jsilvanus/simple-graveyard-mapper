@@ -868,7 +868,7 @@ Open (do not block the start):
 | P4    | done                    | #9  |
 | P5    | done                    | #14 |
 | P6    | done                    | #13 |
-| P7    | not started             |     |
+| P7    | done (PR pending merge) |     |
 | P8    | done (PR pending merge) |     |
 | P9    | not started             |     |
 | P10   | not started             |     |

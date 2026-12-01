@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { withTenant } from '../db/withTenant.js';
 import { findTenantBySlug, resolveGraveyard } from '../auth/db.js';
 import { referencedAssetIds } from '../maps/assets.js';
+import { publicFeature, publicPhotoAssetIds } from '../features/service.js';
 import { publicCors } from '../middleware/publicCors.js';
 import { rateLimit } from '../middleware/rateLimit.js';
 import { SLUG_PATTERN } from '../services/tenancy.js';
@@ -208,7 +209,11 @@ export function createPublicRouter({ pool, storage, corsOrigins = [] }) {
           'SELECT svg FROM map_versions WHERE graveyard_id = $1 ORDER BY version_no DESC LIMIT 1',
           [resolved.graveyardId],
         );
-        if (!rows[0] || !referencedAssetIds(rows[0].svg).has(id)) return null;
+        if (!rows[0]) return null;
+        const allowed =
+          referencedAssetIds(rows[0].svg).has(id) ||
+          (await publicPhotoAssetIds(client, resolved.graveyardId, rows[0].svg)).has(id);
+        if (!allowed) return null;
         const found = await client.query(
           'SELECT storage_key, mime, sha256 FROM assets WHERE id = $1 AND graveyard_id = $2',
           [id, resolved.graveyardId],
@@ -234,6 +239,32 @@ export function createPublicRouter({ pool, storage, corsOrigins = [] }) {
       }
       res.set('Content-Type', asset.mime);
       res.send(object.body);
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  router.get('/:tenant/:graveyard/features/:id', async (req, res, next) => {
+    try {
+      const { tenant, graveyard, id } = req.params;
+      if (!SLUG_PATTERN.test(tenant) || !SLUG_PATTERN.test(graveyard) || !UUID_PATTERN.test(id)) {
+        res.status(404).json({ error: 'Not found' });
+        return;
+      }
+      const resolved = await resolveGraveyard(pool, tenant, graveyard);
+      if (!resolved) {
+        res.status(404).json({ error: 'Not found' });
+        return;
+      }
+      const feature = await withTenant(pool, resolved.tenantId, (client) =>
+        publicFeature(client, resolved.graveyardId, id),
+      );
+      if (!feature) {
+        res.status(404).json({ error: 'Not found' });
+        return;
+      }
+      res.set('Cache-Control', 'public, max-age=300');
+      res.json(feature);
     } catch (err) {
       next(err);
     }

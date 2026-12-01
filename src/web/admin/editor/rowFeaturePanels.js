@@ -1,0 +1,501 @@
+/**
+ * Side panels for the P7 tools: the line row, grave point and feature forms
+ * shown while drawing, and the edit panels for selected rows and features.
+ * Geometry goes through lineOps.js commands (undoable); feature rows go
+ * through the features API.
+ */
+
+import { api, ApiError, mapPath } from '../api.js';
+import { t } from '../i18n.js';
+import {
+  createFeatureElementCommand,
+  createGravePointCommand,
+  createRowCommand,
+  flipRowCommand,
+  sectionAt,
+  setFeatureNameCommand,
+  splitRowCommand,
+} from '../core/lineOps.js';
+import { removeElementCommand, setAttributesCommand } from '../core/editOps.js';
+import { pointInPolygon } from '../../../shared/svg/geometry.js';
+import { walkElements } from '../../../shared/svg/xml.js';
+
+/** @param {string} tag @param {Record<string, any>} [attrs] @param {any[]} [children] */
+function el(tag, attrs = {}, children = []) {
+  const node = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (k === 'text') node.textContent = v;
+    else if (k.startsWith('on') && typeof v === 'function') node.addEventListener(k.slice(2), v);
+    else if (v !== undefined && v !== null && v !== false) node.setAttribute(k, String(v));
+  }
+  for (const c of children) node.append(c);
+  return node;
+}
+
+/** Feature kinds the editor offers, with the tool shape each one draws. */
+export const FEATURE_TOOL_KINDS = [
+  { kind: 'building', labelKey: 'kindBuilding', shape: 'polygon' },
+  { kind: 'area', labelKey: 'kindArea', shape: 'polygon' },
+  { kind: 'path', labelKey: 'kindPath', shape: 'polyline' },
+  { kind: 'tree', labelKey: 'kindTree', shape: 'point' },
+  { kind: 'statue', labelKey: 'kindStatue', shape: 'point' },
+];
+
+/**
+ * @param {{
+ *   doc: () => any,
+ *   base: string,
+ *   tool: () => string,
+ *   featureKind: () => string,
+ *   draft: () => { x: number, y: number }[] | null,
+ *   pendingPoint: () => { x: number, y: number } | null,
+ *   pendingGrave: () => { x: number, y: number } | null,
+ *   features: () => any[],
+ *   commit: (cmd: any) => void,
+ *   canWrite: boolean,
+ *   refreshFeatures: () => Promise<void>,
+ *   afterChange: (opts?: { selection?: string | null, clearDraft?: boolean }) => void,
+ *   showBanner: (text: string) => void,
+ *   resolveId: (doc: any, ref: string) => any,
+ * }} deps
+ */
+export function createRowFeaturePanels(deps) {
+  const { base, canWrite, showBanner } = deps;
+  const assetUrl = (id) => new URL(`../api/admin/${base}assets/${id}`, location.href).href;
+
+  /** Form shown while a draft is open (after drawing a row, a feature or a grave point). */
+  function draftForm() {
+    const tool = deps.tool();
+    if (tool === 'line' || tool === 'pair') return rowForm(tool === 'pair');
+    if (tool === 'grave') return graveForm();
+    if (tool === 'feature') return featureForm(deps.featureKind(), null);
+    return null;
+  }
+
+  function rowForm(pair) {
+    const points = deps.draft();
+    const guess = points?.length ? (sectionAt(deps.doc(), points[0]) ?? '') : '';
+    const section = el('input', {
+      type: 'text',
+      value: guess,
+      maxlength: '40',
+      'aria-label': t('rowSection'),
+    });
+    const line = el('input', { type: 'number', min: '1', step: '1', 'aria-label': t('rowLine') });
+    const msg = el('p', { class: 'error', role: 'alert' });
+    return el(
+      'form',
+      {
+        onsubmit: (e) => {
+          e.preventDefault();
+          const sec = section.value.trim();
+          const num = Number(line.value);
+          if (!sec) return (msg.textContent = t('rowNeedsSection'));
+          if (!Number.isInteger(num) || num < 1) return (msg.textContent = t('rowNeedsNumber'));
+          try {
+            const create = createRowCommand(deps.doc(), { section: sec, line: num, points });
+            deps.commit(create);
+            if (pair) {
+              deps.commit(splitRowCommand(deps.doc(), create.id));
+              deps.afterChange({ selection: `l-${sec}-${num}-a`, clearDraft: true });
+            } else {
+              deps.afterChange({ selection: create.id, clearDraft: true });
+            }
+          } catch (err) {
+            msg.textContent = err.message;
+          }
+        },
+      },
+      [
+        el('label', {}, [t('rowSection'), section]),
+        el('label', {}, [t('rowLine'), line]),
+        el('button', {
+          type: 'submit',
+          class: 'primary',
+          text: pair ? t('rowSplitAdd') : t('rowAdd'),
+        }),
+        el('button', {
+          type: 'button',
+          text: t('cancel'),
+          onclick: () => deps.afterChange({ clearDraft: true }),
+        }),
+        msg,
+      ],
+    );
+  }
+
+  function graveForm() {
+    const point = deps.pendingGrave();
+    const place = el('input', { type: 'number', min: '1', step: '1', 'aria-label': t('place') });
+    const slot = el('select', { 'aria-label': t('slot') }, [
+      el('option', { value: '', text: t('slotNone') }),
+      el('option', { value: 'a', text: t('slotA') }),
+      el('option', { value: 'b', text: t('slotB') }),
+    ]);
+    const msg = el('p', { class: 'error', role: 'alert' });
+    return el(
+      'form',
+      {
+        onsubmit: (e) => {
+          e.preventDefault();
+          const num = Number(place.value);
+          if (!Number.isInteger(num) || num < 1) return (msg.textContent = t('graveNeedsPlace'));
+          const row = rowAt(point);
+          if (!row) return (msg.textContent = t('graveNoRow'));
+          try {
+            deps.commit(
+              createGravePointCommand(deps.doc(), {
+                section: row.section,
+                line: row.line,
+                place: num,
+                slot: slot.value || null,
+                x: point.x,
+                y: point.y,
+              }),
+            );
+            deps.afterChange({ clearDraft: true });
+          } catch (err) {
+            msg.textContent = err.message;
+          }
+        },
+      },
+      [
+        el('label', {}, [t('place'), place]),
+        el('label', {}, [t('slot'), slot]),
+        el('button', { type: 'submit', class: 'primary', text: t('graveAdd') }),
+        el('button', {
+          type: 'button',
+          text: t('cancel'),
+          onclick: () => deps.afterChange({ clearDraft: true }),
+        }),
+        msg,
+      ],
+    );
+  }
+
+  /** The line element whose polygon contains a point, or null. */
+  function rowAt(point) {
+    const doc = deps.doc();
+    for (const node of walkElements(doc.documentElement)) {
+      if (node.getAttribute('data-kind') !== 'line' || node.nodeName !== 'polygon') continue;
+      const pts = node
+        .getAttribute('points')
+        .trim()
+        .split(/\s+/)
+        .map((pair) => pair.split(',').map(Number))
+        .map(([x, y]) => ({ x, y }));
+      if (pointInPolygon(point, pts)) {
+        return {
+          section: node.getAttribute('data-section'),
+          line: Number(node.getAttribute('data-line')),
+        };
+      }
+    }
+    return null;
+  }
+
+  /**
+   * Feature form. For polygon and path kinds the points come from the draft;
+   * for points they come from `pendingPoint`.
+   */
+  function featureForm(kind, feature) {
+    const points = deps.draft();
+    const point = deps.pendingPoint();
+    const isPoint = FEATURE_TOOL_KINDS.find((k) => k.kind === kind)?.shape === 'point';
+    const name = el('input', {
+      type: 'text',
+      maxlength: '200',
+      value: feature?.name ?? '',
+      'aria-label': t('featureName'),
+    });
+    const description = el(
+      'textarea',
+      { rows: '3', maxlength: '4000', 'aria-label': t('featureDescription') },
+      [feature?.description ?? ''],
+    );
+    const url = el('input', {
+      type: 'url',
+      maxlength: '2000',
+      value: feature?.url ?? '',
+      'aria-label': t('featureUrl'),
+    });
+    const temporary = el('input', {
+      type: 'checkbox',
+      checked: feature?.temporary ? '' : undefined,
+    });
+    const validFrom = el('input', {
+      type: 'date',
+      value: feature?.valid_from ?? '',
+      'aria-label': t('featureValidFrom'),
+    });
+    const validTo = el('input', {
+      type: 'date',
+      value: feature?.valid_to ?? '',
+      'aria-label': t('featureValidTo'),
+    });
+    const msg = el('p', { class: 'error', role: 'alert' });
+    const body = () => ({
+      name: name.value.trim(),
+      description: description.value.trim(),
+      url: kind === 'building' && url.value.trim() ? url.value.trim() : null,
+      temporary: temporary.checked,
+      valid_from: validFrom.value || null,
+      valid_to: validTo.value || null,
+    });
+    const form = el(
+      'form',
+      {
+        onsubmit: async (e) => {
+          e.preventDefault();
+          const data = body();
+          if (!data.name) return (msg.textContent = t('featureNeedsName'));
+          try {
+            if (feature) {
+              await api(`${base}features/${feature.id}`, {
+                method: 'PATCH',
+                body: data,
+                signal: undefined,
+              });
+              if (feature.name !== data.name) {
+                deps.commit(setFeatureNameCommand(deps.doc(), feature.elementId, data.name));
+              }
+              await deps.refreshFeatures();
+              showBanner(t('featureSaved'));
+              return;
+            }
+            const created = await api(`${base}features`, {
+              method: 'POST',
+              body: { kind, ...data },
+            });
+            const element = createFeatureElementCommand(deps.doc(), {
+              kind,
+              featureId: created.feature.id,
+              name: data.name,
+              points: isPoint ? undefined : points,
+              point: isPoint ? point : undefined,
+            });
+            deps.commit(element);
+            await deps.refreshFeatures();
+            deps.afterChange({ selection: element.id, clearDraft: true });
+          } catch (err) {
+            msg.textContent = err instanceof ApiError ? err.message : t('featureUnsaved');
+          }
+        },
+      },
+      [
+        el('label', {}, [t('featureName'), name]),
+        el('label', {}, [t('featureDescription'), description]),
+        ...(kind === 'building' ? [el('label', {}, [t('featureUrl'), url])] : []),
+        el('label', {}, [temporary, ' ' + t('featureTemporary')]),
+        el('label', {}, [t('featureValidFrom'), validFrom]),
+        el('label', {}, [t('featureValidTo'), validTo]),
+        el('button', {
+          type: 'submit',
+          class: 'primary',
+          text: feature ? t('featureSave') : t('featureAdd'),
+        }),
+        el('button', {
+          type: 'button',
+          text: t('cancel'),
+          onclick: () => deps.afterChange({ clearDraft: true }),
+        }),
+        msg,
+      ],
+    );
+    return form;
+  }
+
+  /** Panel for a selected line row: count, flip, split, place range. */
+  function rowPanel(node) {
+    const id = node.getAttribute('id');
+    const count = el('input', {
+      type: 'number',
+      min: '1',
+      step: '1',
+      value: node.getAttribute('data-grave-count') ?? '',
+      disabled: canWrite ? undefined : '',
+      'aria-label': t('rowCount'),
+      onchange: (e) => {
+        const v = e.target.value.trim();
+        const changes =
+          v === ''
+            ? { 'data-grave-count': null }
+            : { 'data-grave-count': String(Math.max(1, Math.floor(Number(v)))) };
+        deps.commit(setAttributesCommand(deps.doc(), id, changes, t('rowCount')));
+      },
+    });
+    const children = [
+      el('p', {
+        text: `${t('rowSection')} ${node.getAttribute('data-section')}, ${t('rowLine')} ${node.getAttribute('data-line')} (${node.getAttribute('data-side')})`,
+      }),
+      el('label', {}, [t('rowCount'), count]),
+      el('p', { class: 'hint', text: t('rowsCountHint') }),
+      el('button', {
+        type: 'button',
+        text: t('rowFlip'),
+        disabled: canWrite ? undefined : '',
+        onclick: () => deps.commit(flipRowCommand(deps.doc(), id)),
+      }),
+    ];
+    if (node.getAttribute('data-side') === 'single') {
+      children.push(
+        el('button', {
+          type: 'button',
+          text: t('rowSplit'),
+          disabled: canWrite ? undefined : '',
+          onclick: () => {
+            try {
+              deps.commit(splitRowCommand(deps.doc(), id));
+              deps.afterChange({ selection: null });
+            } catch (err) {
+              showBanner(err.message);
+            }
+          },
+        }),
+      );
+    } else {
+      const from = el('input', {
+        type: 'number',
+        min: '1',
+        value: node.getAttribute('data-place-from') ?? '',
+        'aria-label': t('rowPlaceFrom'),
+      });
+      const to = el('input', {
+        type: 'number',
+        min: '1',
+        value: node.getAttribute('data-place-to') ?? '',
+        'aria-label': t('rowPlaceTo'),
+      });
+      const save = () =>
+        deps.commit(
+          setAttributesCommand(
+            deps.doc(),
+            id,
+            {
+              'data-place-from': from.value ? String(Number(from.value)) : null,
+              'data-place-to': to.value ? String(Number(to.value)) : null,
+            },
+            t('rowPlaceFrom'),
+          ),
+        );
+      from.onchange = save;
+      to.onchange = save;
+      children.push(
+        el('label', {}, [t('rowPlaceFrom'), from]),
+        el('label', {}, [t('rowPlaceTo'), to]),
+      );
+    }
+    return children;
+  }
+
+  /** Panel for a selected feature element: text fields, delete, and photos. */
+  function featurePanel(node) {
+    const featureId = node.getAttribute('data-feature');
+    const feature = deps.features().find((f) => f.id === featureId);
+    if (!feature) return [el('p', { text: t('featureUnsaved') })];
+    const elementId = node.getAttribute('id');
+    const form = featureForm(feature.kind, { ...feature, elementId });
+    const photos = el(
+      'ul',
+      { class: 'photos' },
+      feature.photos.map((photo) => photoItem(feature, photo)),
+    );
+    const upload = el('label', { class: 'button' }, [
+      t('photoAdd'),
+      el('input', {
+        type: 'file',
+        accept: 'image/png,image/jpeg,image/webp',
+        hidden: '',
+        disabled: canWrite ? undefined : '',
+        onchange: (e) => addPhoto(feature, e.target.files?.[0], e.target),
+      }),
+    ]);
+    const remove = el('button', {
+      type: 'button',
+      text: t('featureDelete'),
+      disabled: canWrite ? undefined : '',
+      onclick: async () => {
+        try {
+          await api(`${base}features/${feature.id}`, { method: 'DELETE' });
+          deps.commit(removeElementCommand(deps.doc(), elementId));
+          await deps.refreshFeatures();
+          deps.afterChange({ selection: null });
+        } catch (err) {
+          showBanner(err.message);
+        }
+      },
+    });
+    return [form, el('h3', { text: t('photos') }), photos, upload, remove];
+  }
+
+  function photoItem(feature, photo) {
+    const caption = el('input', {
+      type: 'text',
+      maxlength: '500',
+      value: photo.caption,
+      'aria-label': t('photoCaption'),
+    });
+    return el('li', {}, [
+      el('img', {
+        src: assetUrl(photo.asset_id),
+        alt: photo.caption || feature.name,
+        width: '96',
+        loading: 'lazy',
+      }),
+      caption,
+      el('button', {
+        type: 'button',
+        text: t('photoSaveCaption'),
+        onclick: async () => {
+          try {
+            await api(`${base}features/${feature.id}/photos/${photo.id}`, {
+              method: 'PATCH',
+              body: { caption: caption.value.trim() },
+            });
+            await deps.refreshFeatures();
+          } catch (err) {
+            showBanner(err.message);
+          }
+        },
+      }),
+      el('button', {
+        type: 'button',
+        text: t('photoRemove'),
+        disabled: canWrite ? undefined : '',
+        onclick: async () => {
+          try {
+            await api(`${base}features/${feature.id}/photos/${photo.id}`, { method: 'DELETE' });
+            await deps.refreshFeatures();
+          } catch (err) {
+            showBanner(err.message);
+          }
+        },
+      }),
+    ]);
+  }
+
+  async function addPhoto(feature, file, input) {
+    if (!file) return;
+    const form = new FormData();
+    form.append('file', file);
+    form.append('kind', 'photo');
+    try {
+      const { asset } = await api(`${base}assets`, { method: 'POST', form });
+      await api(`${base}features/${feature.id}/photos`, {
+        method: 'POST',
+        body: { asset_id: asset.id, caption: '' },
+      });
+      await deps.refreshFeatures();
+    } catch (err) {
+      showBanner(err.message);
+    } finally {
+      input.value = '';
+    }
+  }
+
+  /** Whether a node is a line row, for the right panel. */
+  const isRow = (node) => node.getAttribute('data-kind') === 'line';
+  const isFeature = (node) => node.getAttribute('data-feature') !== null;
+
+  return { draftForm, rowPanel, featurePanel, isRow, isFeature, mapPath };
+}

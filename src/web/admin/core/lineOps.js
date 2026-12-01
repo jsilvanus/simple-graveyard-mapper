@@ -1,0 +1,290 @@
+/**
+ * Line rows, grave points and feature elements for the editor (P7). Like
+ * editOps.js, each function reads the document at call time and returns an
+ * undoable command. Geometry helpers come from the shared SVG core, so the
+ * editor and the validator agree on what a row is.
+ */
+
+import {
+  centreLine,
+  estimatePlace,
+  pointInPolygon,
+  splitPolygon,
+} from '../../../shared/svg/geometry.js';
+import { KIND_LAYER, SVG_NAMESPACE } from '../../../shared/svg/schema.js';
+import { walkElements } from '../../../shared/svg/xml.js';
+import { formatPoints, getPoints, resolve, setAttributesCommand, uniqueId } from './editOps.js';
+
+/** Minimum distance from a grave point to any row edge is not enforced; rows only need edges. */
+export const GRAVE_RADIUS = 1;
+export const FEATURE_POINT_RADIUS = 1.5;
+
+/**
+ * Indices of the two shortest edges of a polygon, as `{ start, end }`. Start
+ * and end must be distinct, so a triangle or quadrilateral always gets two.
+ *
+ * @param {{ x: number, y: number }[]} points
+ * @returns {{ start: number, end: number }}
+ */
+export function shortestEdgePair(points) {
+  const n = points.length;
+  const lengths = points.map((p, i) => {
+    const q = points[(i + 1) % n];
+    return { i, len: Math.hypot(q.x - p.x, q.y - p.y) };
+  });
+  lengths.sort((x, y) => x.len - y.len || x.i - y.i);
+  return { start: lengths[0].i, end: lengths[1].i };
+}
+
+/**
+ * The section label whose polygon contains a point, or null.
+ *
+ * @param {any} doc
+ * @param {{ x: number, y: number }} point
+ * @returns {string | null}
+ */
+export function sectionAt(doc, point) {
+  for (const node of walkElements(doc.documentElement)) {
+    if (node.getAttribute('data-kind') !== 'section') continue;
+    const label = node.getAttribute('data-section');
+    if (!label) continue;
+    const pts = node.nodeName === 'polygon' ? getPoints(node) : [];
+    if (pts.length >= 3 && pointInPolygon(point, pts)) return label;
+  }
+  return null;
+}
+
+/**
+ * Inserts one element into a layer, created on first `do` and removed on `undo`.
+ * @param {any} doc
+ * @param {{ layer: string, tag: string, attrs: Record<string, string>, label: string }} spec
+ */
+function insertCommand(doc, { layer, tag, attrs, label }) {
+  let node = null;
+  const layerRef = { layer };
+  return {
+    label,
+    do(target) {
+      const parent = resolve(target, layerRef);
+      if (!parent) throw new Error(`layer not found: ${layer}`);
+      if (!node) {
+        node = target.createElementNS(SVG_NAMESPACE, tag);
+        for (const [name, value] of Object.entries(attrs)) node.setAttribute(name, value);
+      }
+      parent.appendChild(node);
+    },
+    undo() {
+      if (node && node.parentNode) node.parentNode.removeChild(node);
+    },
+  };
+}
+
+/**
+ * A single row: a polygon in the lines layer with side `single`. The start and
+ * end edges are the two shortest edges.
+ *
+ * @param {any} doc
+ * @param {{ section: string, line: number, points: { x: number, y: number }[] }} row
+ */
+export function createRowCommand(doc, { section, line, points }) {
+  if (!section) throw new Error('section is required');
+  if (!Number.isInteger(line) || line < 1) throw new Error('line must be a positive whole number');
+  if (points.length < 3) throw new Error('a row needs at least 3 points');
+  const { start, end } = shortestEdgePair(points);
+  const id = uniqueId(doc, `l-${section}-${line}-single`);
+  const command = insertCommand(doc, {
+    layer: 'lines',
+    tag: 'polygon',
+    label: 'Lisää rivi',
+    attrs: {
+      id,
+      'data-kind': 'line',
+      'data-section': section,
+      'data-line': String(line),
+      'data-side': 'single',
+      'data-start': String(start),
+      'data-end': String(end),
+      points: formatPoints(points),
+    },
+  });
+  return { ...command, id };
+}
+
+/**
+ * Splits a single row into two rows `a` and `b` that share a midline. The
+ * original element is removed; undo puts it back at the same place.
+ *
+ * @param {any} doc
+ * @param {string} id the single row's element id
+ */
+export function splitRowCommand(doc, id) {
+  const original = resolve(doc, id);
+  if (!original || original.getAttribute('data-kind') !== 'line') {
+    throw new Error('select a line row to split');
+  }
+  if (original.getAttribute('data-side') !== 'single') {
+    throw new Error('only a single row can be split');
+  }
+  const section = original.getAttribute('data-section');
+  const line = original.getAttribute('data-line');
+  const parts = splitPolygon(getPoints(original));
+  const children = [
+    { side: 'a', points: parts.a },
+    { side: 'b', points: parts.b },
+  ].map(({ side, points }) => {
+    const { start, end } = shortestEdgePair(points);
+    return {
+      id: `l-${section}-${line}-${side}`,
+      side,
+      points,
+      start,
+      end,
+    };
+  });
+  let inserted = [];
+  let parent = null;
+  let index = -1;
+  return {
+    label: 'Jaa kahdeksi riviksi',
+    do(target) {
+      const node = resolve(target, id);
+      parent = node.parentNode;
+      index = [...parent.childNodes].indexOf(node);
+      parent.removeChild(node);
+      inserted = children.map((c) => {
+        const el = target.createElementNS(SVG_NAMESPACE, 'polygon');
+        el.setAttribute('id', uniqueId(target, c.id));
+        el.setAttribute('data-kind', 'line');
+        el.setAttribute('data-section', section);
+        el.setAttribute('data-line', line);
+        el.setAttribute('data-side', c.side);
+        el.setAttribute('data-start', String(c.start));
+        el.setAttribute('data-end', String(c.end));
+        el.setAttribute('data-midline', formatPoints(parts.midline));
+        el.setAttribute('points', formatPoints(c.points));
+        parent.appendChild(el);
+        return el;
+      });
+    },
+    undo() {
+      for (const el of inserted) if (el.parentNode) el.parentNode.removeChild(el);
+      inserted = [];
+      if (parent) parent.insertBefore(original, parent.childNodes[index] ?? null);
+    },
+  };
+}
+
+/**
+ * Swaps the start and end edges of a row (the arrow reverses).
+ * @param {any} doc
+ * @param {string} id
+ */
+export function flipRowCommand(doc, id) {
+  const node = resolve(doc, id);
+  if (!node) throw new Error('row not found');
+  const start = node.getAttribute('data-start');
+  const end = node.getAttribute('data-end');
+  return setAttributesCommand(doc, id, { 'data-start': end, 'data-end': start }, 'Vaihda suunta');
+}
+
+/**
+ * Preview of grave places along a row's centre line: `[{ place, x, y }]` for
+ * places 1..count. Uses the same `estimatePlace` rule as the server.
+ *
+ * @param {any} node a line element
+ * @returns {{ place: number, x: number, y: number }[]}
+ */
+export function rowTicks(node) {
+  const count = Number(node.getAttribute('data-grave-count'));
+  if (!Number.isInteger(count) || count < 1) return [];
+  const row = {
+    points: getPoints(node),
+    start: Number(node.getAttribute('data-start')),
+    end: Number(node.getAttribute('data-end')),
+    count,
+  };
+  if (!centreLine(row.points, row.start, row.end)) return [];
+  const ticks = [];
+  for (let place = 1; place <= count; place++) {
+    const found = estimatePlace(row, place);
+    if (found.point) ticks.push({ place, x: found.point.x, y: found.point.y });
+  }
+  return ticks;
+}
+
+/**
+ * A grave point: a circle in the graves layer, identified by section, line,
+ * place and optional slot (`g-<section>-<line>-<place>[-<slot>]`).
+ *
+ * @param {any} doc
+ * @param {{ section: string, line: number, place: number, slot?: 'a' | 'b' | null, x: number, y: number }} grave
+ */
+export function createGravePointCommand(doc, { section, line, place, slot = null, x, y }) {
+  if (!section || !Number.isInteger(line) || !Number.isInteger(place) || place < 1) {
+    throw new Error('a grave point needs a section, a line and a place');
+  }
+  if (slot !== null && slot !== 'a' && slot !== 'b') throw new Error('slot must be a or b');
+  const base = `g-${section}-${line}-${place}${slot ? `-${slot}` : ''}`;
+  const attrs = {
+    id: base,
+    'data-kind': 'grave',
+    'data-section': section,
+    'data-line': String(line),
+    'data-grave': String(place),
+    cx: String(x),
+    cy: String(y),
+    r: String(GRAVE_RADIUS),
+  };
+  if (slot) attrs['data-slot'] = slot;
+  return insertCommand(doc, { layer: 'graves', tag: 'circle', label: 'Lisää hauta', attrs });
+}
+
+/** Moves a grave point to a new centre. */
+export function moveGravePointCommand(doc, id, { x, y }) {
+  return setAttributesCommand(doc, id, { cx: String(x), cy: String(y) }, 'Siirrä hautaa');
+}
+
+const POINT_KINDS = new Set(['statue', 'tree']);
+const PATH_KINDS = new Set(['path']);
+
+/**
+ * A feature element: a circle for statues and trees, a polygon for buildings
+ * and areas, a polyline for paths. The element carries `data-feature` (the
+ * database id) and `data-name`.
+ *
+ * @param {any} doc
+ * @param {{ kind: string, featureId: string, name: string, points?: {x:number,y:number}[], point?: {x:number,y:number} }} feature
+ */
+export function createFeatureElementCommand(doc, { kind, featureId, name, points, point }) {
+  const layer = KIND_LAYER[kind];
+  if (!layer || layer === 'sections' || layer === 'lines' || layer === 'graves') {
+    throw new Error(`not a feature kind: ${kind}`);
+  }
+  const base = `f-${kind}`;
+  const attrs = {
+    id: uniqueId(doc, base),
+    'data-kind': kind,
+    'data-feature': featureId,
+    'data-name': name,
+  };
+  let tag;
+  if (POINT_KINDS.has(kind)) {
+    if (!point) throw new Error(`a ${kind} is a point`);
+    tag = 'circle';
+    attrs.cx = String(point.x);
+    attrs.cy = String(point.y);
+    attrs.r = String(FEATURE_POINT_RADIUS);
+  } else {
+    if (!points || points.length < (PATH_KINDS.has(kind) ? 2 : 3)) {
+      throw new Error(`a ${kind} needs more points`);
+    }
+    tag = PATH_KINDS.has(kind) ? 'polyline' : 'polygon';
+    attrs.points = formatPoints(points);
+  }
+  return insertCommand(doc, { layer, tag, attrs, label: 'Lisää kohde' });
+}
+
+/** Changes a feature element's displayed name. */
+export function setFeatureNameCommand(doc, id, name) {
+  return setAttributesCommand(doc, id, { 'data-name': name }, 'Nimeä kohde');
+}

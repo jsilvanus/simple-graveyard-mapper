@@ -27,6 +27,8 @@ import {
   DEFAULT_CONVERT_TOLERANCE,
 } from '../core/editOps.js';
 import { createCanvas, parseForCanvas } from './canvas.js';
+import { rowTicks } from '../core/lineOps.js';
+import { createRowFeaturePanels, FEATURE_TOOL_KINDS } from './rowFeaturePanels.js';
 import { toScreen } from '../core/viewport.js';
 
 const GEOMETRY_TAGS = new Set(['polygon', 'polyline', 'path', 'circle']);
@@ -98,7 +100,49 @@ export function mountEditor(container, ctx) {
     ),
     spaceDown: false,
     message: '',
+    featureKind: 'building',
+    pendingPoint: /** @type {{ x: number, y: number } | null} */ (null),
+    pendingGrave: /** @type {{ x: number, y: number } | null} */ (null),
+    features: /** @type {any[]} */ ([]),
   };
+
+  const panels = createRowFeaturePanels({
+    doc: () => doc,
+    base,
+    tool: () => state.tool,
+    featureKind: () => state.featureKind,
+    draft: () => state.draft,
+    pendingPoint: () => state.pendingPoint,
+    pendingGrave: () => state.pendingGrave,
+    features: () => state.features,
+    commit,
+    canWrite,
+    refreshFeatures,
+    afterChange,
+    showBanner,
+  });
+
+  /** Reloads the features list (rows with photos) and redraws the panels. */
+  async function refreshFeatures() {
+    const res = await api(`${base}features`, { signal: ctx.signal });
+    state.features = res.features ?? [];
+    renderPanels();
+  }
+
+  /** Clears drafts and selects `selection` (when given), then redraws. */
+  function afterChange({ selection, clearDraft } = {}) {
+    if (clearDraft) {
+      state.draft = null;
+      state.pendingPoint = null;
+      state.pendingGrave = null;
+    }
+    if (selection !== undefined) {
+      state.selection = selection;
+      state.vertex = null;
+    }
+    render();
+    renderPanels();
+  }
 
   // Layout.
   const toolbar = el('div', { class: 'toolbar', role: 'toolbar' });
@@ -145,6 +189,7 @@ export function mountEditor(container, ctx) {
       onChange: () => updateStatus(),
     });
     state.bg = null;
+    await refreshFeatures().catch(() => {});
     await loadBackgroundImage();
     const vb = (doc.documentElement.getAttribute('viewBox') ?? '0 0 1000 1000')
       .split(/\s+/)
@@ -270,6 +315,37 @@ export function mountEditor(container, ctx) {
     canvas.overlay.replaceChildren();
     const z = canvas.viewport.zoom;
     const NS = 'http://www.w3.org/2000/svg';
+    if (doc) {
+      for (const node of walkElements(doc.documentElement)) {
+        if (node.getAttribute('data-kind') !== 'line' || !node.getAttribute('data-grave-count')) {
+          continue;
+        }
+        for (const tick of rowTicks(node)) {
+          const dot = document.createElementNS(NS, 'circle');
+          dot.setAttribute('cx', String(tick.x));
+          dot.setAttribute('cy', String(tick.y));
+          dot.setAttribute('r', String(1.2 / z));
+          dot.setAttribute('class', 'tick');
+          canvas.overlay.append(dot);
+          const label = document.createElementNS(NS, 'text');
+          label.setAttribute('x', String(tick.x + 1.5 / z));
+          label.setAttribute('y', String(tick.y - 1.5 / z));
+          label.setAttribute('font-size', String(3 / z));
+          label.setAttribute('class', 'tick-label');
+          label.textContent = String(tick.place);
+          canvas.overlay.append(label);
+        }
+      }
+    }
+    for (const p of [state.pendingPoint, state.pendingGrave]) {
+      if (!p) continue;
+      const mark = document.createElementNS(NS, 'circle');
+      mark.setAttribute('cx', String(p.x));
+      mark.setAttribute('cy', String(p.y));
+      mark.setAttribute('r', String(4 / z));
+      mark.setAttribute('class', 'handle first');
+      canvas.overlay.append(mark);
+    }
     if (state.draft && state.draft.length > 0) {
       const pts = [...state.draft, state.pointer];
       const line = document.createElementNS(NS, 'polyline');
@@ -322,6 +398,30 @@ export function mountEditor(container, ctx) {
     }
     if (state.tool === 'section') {
       addDraftPoint(v);
+      return;
+    }
+    if (state.tool === 'line' || state.tool === 'pair') {
+      if (canWrite) addDraftPoint(v);
+      return;
+    }
+    if (state.tool === 'feature' && !isPointKind(state.featureKind)) {
+      if (canWrite) addDraftPoint(v);
+      return;
+    }
+    if (state.tool === 'feature' || state.tool === 'grave') {
+      if (canWrite) {
+        const p = snapPoint(v, { zoom: canvas.viewport.zoom, ...snapScene(null) }, state.snap);
+        state.draft = null;
+        if (state.tool === 'feature') {
+          state.pendingPoint = { x: p.x, y: p.y };
+          state.pendingGrave = null;
+        } else {
+          state.pendingGrave = { x: p.x, y: p.y };
+          state.pendingPoint = null;
+        }
+        renderOverlay();
+        renderPanels();
+      }
       return;
     }
     const hit = target?.closest?.('[id]');
@@ -389,11 +489,21 @@ export function mountEditor(container, ctx) {
     }
   }
 
+  /** A statue or tree is one point; every other feature kind takes a shape. */
+  function isPointKind(kind) {
+    return FEATURE_TOOL_KINDS.find((k) => k.kind === kind)?.shape === 'point';
+  }
+
+  /** Fewest points a draft needs before it can close (a path is a polyline). */
+  function minDraftPoints() {
+    return state.tool === 'feature' && state.featureKind === 'path' ? 2 : 3;
+  }
+
   function addDraftPoint(v) {
     const scene = snapScene(null);
     const p = snapPoint(v, { zoom: canvas.viewport.zoom, ...scene }, state.snap);
     if (!state.draft) state.draft = [];
-    if (state.draft.length >= 3) {
+    if (state.draft.length >= 3 && state.tool !== 'feature') {
       const first = state.draft[0];
       const screenDist = Math.hypot(
         toScreen(canvas.viewport, first.x, first.y).x - toScreen(canvas.viewport, p.x, p.y).x,
@@ -410,7 +520,7 @@ export function mountEditor(container, ctx) {
   }
 
   function closeDraft() {
-    if (!state.draft || state.draft.length < 3) return;
+    if (!state.draft || state.draft.length < minDraftPoints()) return;
     renderPanels(); // shows the label form
   }
 
@@ -467,8 +577,10 @@ export function mountEditor(container, ctx) {
       return;
     }
     if (key === 'Escape') {
-      if (state.draft) {
+      if (state.draft || state.pendingPoint || state.pendingGrave) {
         state.draft = null;
+        state.pendingPoint = null;
+        state.pendingGrave = null;
         renderOverlay();
         renderPanels();
       } else {
@@ -568,6 +680,8 @@ export function mountEditor(container, ctx) {
   function setTool(tool) {
     state.tool = tool;
     state.draft = null;
+    state.pendingPoint = null;
+    state.pendingGrave = null;
     renderPanels();
     renderOverlay();
     toolbar
@@ -601,6 +715,38 @@ export function mountEditor(container, ctx) {
         disabled: canWrite ? undefined : '',
         onclick: () => setTool('section'),
       }),
+      ...['line', 'pair', 'grave', 'feature'].map((tool) =>
+        el('button', {
+          type: 'button',
+          'data-tool': tool,
+          'aria-pressed': String(state.tool === tool),
+          text: t(
+            { line: 'toolLine', pair: 'toolPair', grave: 'toolGrave', feature: 'toolFeature' }[
+              tool
+            ],
+          ),
+          disabled: canWrite ? undefined : '',
+          onclick: () => setTool(tool),
+        }),
+      ),
+      el(
+        'select',
+        {
+          'aria-label': t('featureKind'),
+          disabled: canWrite ? undefined : '',
+          onchange: (e) => {
+            state.featureKind = e.target.value;
+            setTool('feature');
+          },
+        },
+        FEATURE_TOOL_KINDS.map((k) =>
+          el('option', {
+            value: k.kind,
+            text: t(k.labelKey),
+            selected: state.featureKind === k.kind ? '' : undefined,
+          }),
+        ),
+      ),
       el('button', {
         type: 'button',
         text: '−',
@@ -819,11 +965,16 @@ export function mountEditor(container, ctx) {
 
   function renderRight() {
     const children = [el('h2', { text: t('selected') })];
-    if (state.draft) {
+    if (state.tool === 'section' && state.draft) {
       children.push(sectionLabelForm());
+    } else if (state.draft || state.pendingPoint || state.pendingGrave) {
+      const form = panels.draftForm();
+      if (form) children.push(form);
     } else if (state.selection && resolve(doc, state.selection)) {
       const node = resolve(doc, state.selection);
       children.push(el('p', { text: `${node.nodeName} #${state.selection}` }));
+      if (panels.isRow(node)) children.push(...panels.rowPanel(node));
+      else if (panels.isFeature(node)) children.push(...panels.featurePanel(node));
       if (node.nodeName === 'polygon' && node.getAttribute('data-kind') === 'section') {
         children.push(relabelForm(node));
       }

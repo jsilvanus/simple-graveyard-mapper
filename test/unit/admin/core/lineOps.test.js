@@ -1,0 +1,162 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { parse, serialize, estimatePlace, index } from '../../../../src/shared/svg/index.js';
+import { createHistory } from '../../../../src/web/admin/core/commands.js';
+import { getPoints, resolve } from '../../../../src/web/admin/core/editOps.js';
+import {
+  createFeatureElementCommand,
+  createGravePointCommand,
+  createRowCommand,
+  flipRowCommand,
+  moveGravePointCommand,
+  rowTicks,
+  sectionAt,
+  shortestEdgePair,
+  splitRowCommand,
+} from '../../../../src/web/admin/core/lineOps.js';
+
+const BASE = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 1000" data-sigma-schema="1">
+  <g data-layer="sections" data-visible-default="true" data-sort="1">
+    <polygon id="s-II" data-kind="section" data-section="II" points="0,0 500,0 500,500 0,500"/>
+  </g>
+  <g data-layer="lines" data-visible-default="true" data-sort="2"/>
+  <g data-layer="graves" data-visible-default="false" data-sort="3"/>
+  <g data-layer="buildings" data-visible-default="true" data-sort="4"/>
+  <g data-layer="statues" data-visible-default="true" data-sort="5"/>
+  <g data-layer="paths" data-visible-default="true" data-sort="6"/>
+</svg>`;
+
+const RECT = [
+  { x: 10, y: 10 },
+  { x: 110, y: 10 },
+  { x: 110, y: 20 },
+  { x: 10, y: 20 },
+];
+
+function docWithRow() {
+  const doc = parse(BASE);
+  const history = createHistory();
+  history.execute(createRowCommand(doc, { section: 'II', line: 12, points: RECT }), doc);
+  return { doc, history };
+}
+
+test('shortestEdgePair picks the two shortest edges of a rectangle', () => {
+  const { start, end } = shortestEdgePair(RECT);
+  assert.notEqual(start, end);
+  // edges: 0 long (100), 1 short (10), 2 long (100), 3 short (10)
+  assert.deepEqual([start, end].sort(), [1, 3]);
+});
+
+test('createRowCommand writes a single row with start and end, and undo removes it', () => {
+  const { doc, history } = docWithRow();
+  const row = resolve(doc, 'l-II-12-single');
+  assert.equal(row.getAttribute('data-kind'), 'line');
+  assert.equal(row.getAttribute('data-side'), 'single');
+  assert.equal(row.getAttribute('data-start') !== row.getAttribute('data-end'), true);
+  history.undo(doc);
+  assert.equal(resolve(doc, 'l-II-12-single'), null);
+});
+
+test('sectionAt finds the section under a point', () => {
+  const doc = parse(BASE);
+  assert.equal(sectionAt(doc, { x: 100, y: 100 }), 'II');
+  assert.equal(sectionAt(doc, { x: 900, y: 900 }), null);
+});
+
+test('splitRowCommand yields a and b with the same midline, and undo restores the original', () => {
+  const { doc, history } = docWithRow();
+  history.execute(splitRowCommand(doc, 'l-II-12-single'), doc);
+  assert.equal(resolve(doc, 'l-II-12-single'), null);
+  const a = resolve(doc, 'l-II-12-a');
+  const b = resolve(doc, 'l-II-12-b');
+  assert.equal(a.getAttribute('data-midline'), b.getAttribute('data-midline'));
+  assert.equal(a.getAttribute('data-side'), 'a');
+  assert.equal(b.getAttribute('data-side'), 'b');
+  assert.ok(getPoints(a).length >= 3);
+  history.undo(doc);
+  assert.ok(resolve(doc, 'l-II-12-single'));
+  assert.equal(resolve(doc, 'l-II-12-a'), null);
+});
+
+test('flipRowCommand swaps start and end and undo restores them', () => {
+  const { doc, history } = docWithRow();
+  const row = resolve(doc, 'l-II-12-single');
+  const before = [row.getAttribute('data-start'), row.getAttribute('data-end')];
+  history.execute(flipRowCommand(doc, 'l-II-12-single'), doc);
+  assert.deepEqual(
+    [row.getAttribute('data-start'), row.getAttribute('data-end')],
+    [before[1], before[0]],
+  );
+  history.undo(doc);
+  assert.deepEqual([row.getAttribute('data-start'), row.getAttribute('data-end')], before);
+});
+
+test('ticks match estimatePlace for the same row', () => {
+  const { doc } = docWithRow();
+  const row = resolve(doc, 'l-II-12-single');
+  row.setAttribute('data-grave-count', '10');
+  const ticks = rowTicks(row);
+  assert.equal(ticks.length, 10);
+  const idx = index(doc).lines.find((r) => r.id === 'l-II-12-single');
+  for (const tick of ticks) {
+    const expected = estimatePlace(idx, tick.place).point;
+    assert.ok(Math.abs(expected.x - tick.x) < 0.01);
+    assert.ok(Math.abs(expected.y - tick.y) < 0.01);
+  }
+});
+
+test('grave point id format, slot, and move', () => {
+  const doc = parse(BASE);
+  const history = createHistory();
+  history.execute(
+    createGravePointCommand(doc, { section: 'II', line: 12, place: 7, slot: 'a', x: 50, y: 15 }),
+    doc,
+  );
+  const g = resolve(doc, 'g-II-12-7-a');
+  assert.equal(g.getAttribute('data-grave'), '7');
+  assert.equal(g.getAttribute('data-slot'), 'a');
+  history.execute(moveGravePointCommand(doc, 'g-II-12-7-a', { x: 60, y: 16 }), doc);
+  assert.equal(g.getAttribute('cx'), '60');
+  assert.throws(() =>
+    createGravePointCommand(doc, { section: 'II', line: 12, place: 1, slot: 'c', x: 0, y: 0 }),
+  );
+});
+
+test('feature elements sit in their layer with data-feature and data-name', () => {
+  const doc = parse(BASE);
+  const history = createHistory();
+  history.execute(
+    createFeatureElementCommand(doc, {
+      kind: 'statue',
+      featureId: 'f1',
+      name: 'Patsas',
+      point: { x: 20, y: 30 },
+    }),
+    doc,
+  );
+  history.execute(
+    createFeatureElementCommand(doc, {
+      kind: 'path',
+      featureId: 'f2',
+      name: 'Polku',
+      points: [
+        { x: 0, y: 0 },
+        { x: 40, y: 40 },
+      ],
+    }),
+    doc,
+  );
+  const idx = index(doc);
+  const statue = idx.features.find((f) => f.feature === 'f1');
+  assert.equal(statue.layer, 'statues');
+  assert.equal(statue.tag, 'circle');
+  assert.equal(idx.features.find((f) => f.feature === 'f2').tag, 'polyline');
+  assert.throws(() =>
+    createFeatureElementCommand(doc, { kind: 'line', featureId: 'x', name: 'x', points: RECT }),
+  );
+});
+
+test('the document serialises after edits', () => {
+  const { doc } = docWithRow();
+  assert.match(serialize(doc), /data-side="single"/);
+});
