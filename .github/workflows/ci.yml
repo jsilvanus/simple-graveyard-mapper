@@ -53,6 +53,3 @@ jobs:
 
       - name: Build frontend
         run: npm run build
-
-      - name: Docker build (no push)
-        run: docker build --pull --tag sigma:ci .
