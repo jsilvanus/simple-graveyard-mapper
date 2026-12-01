@@ -3,7 +3,8 @@
 Status: v2, 2026-12-01. Input: the agreed requirements (v16). This document is the
 build order for coding threads. Each phase is sized for one implementation thread
 and ends in one pull request (or one PR per parallel lane). A phase is done when
-its acceptance criteria hold and CI is green on `main`.
+its acceptance criteria hold and its **local** checks pass (see the
+verification rule below).
 
 This plan is generic. It names no organisation, domain or hosting setup.
 Deployment specifics live outside this repository.
@@ -38,8 +39,8 @@ P1 ─┬─ P2 (SVG core) ──┐
 
 | When | Parallel threads | Sync point before the next phase |
 |---|---|---|
-| After P1 | **P2 ∥ P3** (2 threads) | S1: both merged; `npm test` and `npm run test:integration` green on `main`. |
-| After P4 | **P5 ∥ P6 ∥ P8** (3 threads) | S2: P5 and P6 merged (needed by P7 and P9). P8 may land later but before P9. |
+| After P1 | **P2 ∥ P3** (2 threads) | S1: both merged; local checks pass on `main`. |
+| After P4 | **P5 ∥ P6 ∥ P8** (3 threads) | S2: P5 and P6 merged (needed by P7 and P9). P8 may land later but before P9. **Verification gate:** a Sonnet agent makes CI green on `main` (see below) while the next phases continue. |
 | After P6 | **P7** runs while P5/P8 finish | S3: P7, P5 and P8 merged before P9 starts. |
 | After P9 | **P10 ∥ P11** (2 threads) | S4: both merged, full E2E green, then P12. |
 
@@ -255,7 +256,10 @@ request is closed.
 ## 5. Phases
 
 Each phase lists: lane ownership (directories), what to build, tests, and
-acceptance criteria. "CI green" always means the full CI workflow on the PR.
+acceptance criteria. "Local checks" means `npm run lint`, `npm test`,
+`npm run test:integration` (against a local Postgres 16) and `npm run build`,
+plus `npm run test:e2e` once Playwright exists, all run by the coding thread
+before it merges.
 
 ---
 
@@ -299,7 +303,7 @@ Tests: config validation; migration runner applies twice without error;
 B's graveyards, and a query without context sees none; `/healthz` 200;
 `/metrics` 401 without token, 200 with.
 
-Acceptance: `npm ci && npm run lint && npm test && npm run test:integration && npm run build` pass locally and in CI; RLS test green.
+Acceptance: `npm ci && npm run lint && npm test && npm run test:integration && npm run build` pass locally; RLS test green. (CI is added but need not be green until S2.)
 
 ---
 
@@ -382,7 +386,7 @@ against a local stub issuer in the test); audit scrubber; RLS on
 Acceptance: a user with `parish/a/sigma-view` cannot read tenant `b` through
 any admin route (integration test); every admin mutation writes one audit row.
 
-**Sync point S1:** P2 and P3 merged; CI green on `main`. P4 starts from that `main`.
+**Sync point S1:** P2 and P3 merged; local checks pass on `main`. P4 starts from that `main`.
 
 ---
 
@@ -551,7 +555,12 @@ survives a replacing import; audit row has counts and no names.
 Acceptance: a fixture file goes through dry run → commit with exact expected
 counts; nothing personal appears in `audit_events`.
 
-**Sync point S2:** P5 and P6 merged, CI green. P7 starts after P6; P9 waits for S3.
+**Sync point S2 (verification gate):** P5 and P6 merged. A **Sonnet
+verification agent** checks out `main`, runs every local check and the full CI
+workflow, fixes what is red (tests, lint, CI config, real bugs found), reviews
+the merged phases against their acceptance criteria and this plan, and merges
+its fixes when CI is green. P7 and P8 continue in parallel and are not paused;
+they rebase on the gate's fixes when it merges. P9 waits for S3.
 
 ---
 
@@ -590,7 +599,7 @@ in the public popup.
 Acceptance: lines, grave points and features can be drawn, edited, published
 and seen (except graves) on the public map.
 
-**Sync point S3:** P5, P7 and P8 merged; CI green.
+**Sync point S3:** P5, P7 and P8 merged; local checks pass on `main`.
 
 ---
 
@@ -694,7 +703,7 @@ Build:
 
 Acceptance: full E2E green in CI; sanitiser fuzz tests green; docs present.
 
-**Sync point S4:** P10 and P11 merged, CI green (including E2E).
+**Sync point S4:** P10 and P11 merged; local checks pass, including E2E.
 
 ---
 
@@ -766,9 +775,13 @@ Open (do not block the start):
 ## 9. How coding threads use this plan
 
 - One thread per phase (or per lane). The thread reads this file and
-  section 3 first, implements only its phase, adds the tests listed, keeps CI
-  green, opens a PR titled `P<n>: <name>`, and merges when CI is green and the
-  acceptance criteria hold.
+  section 3 first, implements only its phase, adds the tests listed, runs the
+  local checks, opens a PR titled `P<n>: <name>`, and merges when the local
+  checks pass and the acceptance criteria hold. It reports which checks it ran.
+- **Verification rule (this project only):** coding threads do not wait for
+  CI and are not blocked by red CI. CI must be green only at the S2
+  verification gate, where a Sonnet agent makes it green. CI runs on every PR
+  for information.
 - A thread that finds the plan wrong stops and reports instead of
   improvising a contract change.
 - After each merge, update the status table below.
