@@ -108,3 +108,23 @@ describe('dry-run classification', () => {
     assert.equal(result.rows[1].row.line_not_on_map, true);
   });
 });
+
+describe('dry-run classification with wildcard deny entries (P12b)', () => {
+  it('a wildcard on the deny list marks every row it covers as denied', () => {
+    const result = run({
+      rawRows: [
+        raw(2, 'Kuusisto', 'II.12.7a', '', ''),
+        raw(3, 'Korhonen', 'II.12.8', '', ''),
+        raw(4, 'Salo', 'II.13.2a', '', ''),
+        raw(5, 'Lahtinen', 'III.3.1', '', ''),
+      ],
+      denied: new Set(['II.12.*', 'III.3.1']),
+    });
+    const outcomes = Object.fromEntries(result.rows.map((r) => [r.rowNumber, r.outcome]));
+    assert.equal(outcomes[2], 'denied');
+    assert.equal(outcomes[3], 'denied');
+    assert.equal(outcomes[4], 'to_insert');
+    assert.equal(outcomes[5], 'denied');
+    assert.equal(result.counts.denied, 3);
+  });
+});
