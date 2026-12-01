@@ -747,24 +747,25 @@ requirement).
 Every public surface that exposes grave data reserves text and data mining
 (TDM) rights, machine-readably (W3C TDMRep) and for people:
 
-- Per-tenant settings (migration `008`): `rights_holder_name`,
-  `rights_holder_contact` (email or URL), optional `tdm_policy_url`. Set by
-  platform admin. The rights holder is configuration, never code.
+- Tenant settings (migration `008`), edited by the tenant admin: rights
+  holder name and email, optional policy URL, the notice text and the
+  grave-data request text. Generic Finnish defaults when empty; no instance
+  fallback. The machine-readable reservation is always on.
 - Machine-readable: `/.well-known/tdmrep.json` (generated, covering the
   public paths under `BASE_URL`), HTTP headers `tdm-reservation: 1` and
   `tdm-policy` on every public response, `<meta name="tdm-reservation">` /
   `<meta name="tdm-policy">` in public HTML, and a generated ODRL policy per
   tenant.
-- Human-readable (Finnish): "Hautatiedot ovat vain henkilökohtaiseen
-  käyttöön. Kaikenlainen teksti- ja tiedonlouhinta on kielletty.
-  Hautatietoja voi pyytää: {rights holder} ({contact})." Shown wherever grave
+- Human-readable: the tenant's notice and request texts (default: personal use
+  only, all text and data mining forbidden, request grave data from the rights
+  holder). Shown wherever grave
   data is readable: search results, locate card, `/m/`, `/s/`, the embed, the
   staff grave list, and the API docs; also as a `notice` object in public
   search and locate JSON.
 
 Acceptance: every public route sends the headers; `tdmrep.json` validates
 against the TDMRep shape; the notice is visible next to every grave-data
-view; tests cover tenant with and without configured rights holder.
+view; tests cover a tenant with and without its own texts.
 
 #### P13: Docker image and release 0.1.0
 
