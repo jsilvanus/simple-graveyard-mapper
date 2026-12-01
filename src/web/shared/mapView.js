@@ -175,7 +175,9 @@ export async function mountMapView(container, options) {
 
   /** @type {{ meta: MapMeta | null, base: View | null, view: View | null, enabled: string[],
    *   bgOn: boolean, bgEl: Element | null, highlight: Highlight | null, loadToken: number,
-   *   disposed: boolean, pointers: Map<number, { x: number, y: number }> }} */
+   *   disposed: boolean, pointers: Map<number, { x: number, y: number }>,
+   *   tap: { id: number, x: number, y: number, moved: boolean } | null,
+   *   lastClick: { x: number, y: number } | null }} */
   const state = {
     meta: null,
     base: null,
@@ -186,6 +188,8 @@ export async function mountMapView(container, options) {
     highlight: normalizeHighlight(options.highlight),
     loadToken: 0,
     disposed: false,
+    tap: null,
+    lastClick: null,
     grave: null,
     graveNodes: [],
     graveRows: [],
@@ -442,6 +446,11 @@ export async function mountMapView(container, options) {
   svg.addEventListener('pointerdown', (event) => {
     if (!state.base) return;
     svg.setPointerCapture(event.pointerId);
+    // A single pointer that stays put is a tap; a second pointer cancels it.
+    state.tap =
+      state.pointers.size === 0
+        ? { id: event.pointerId, x: event.clientX, y: event.clientY, moved: false }
+        : null;
     state.pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
     svg.classList.add('sm-dragging');
   });
@@ -449,6 +458,9 @@ export async function mountMapView(container, options) {
     const previous = state.pointers.get(event.pointerId);
     if (!previous) return;
     const current = { x: event.clientX, y: event.clientY };
+    if (state.tap && state.tap.id === event.pointerId) {
+      if (Math.hypot(current.x - state.tap.x, current.y - state.tap.y) > 6) state.tap.moved = true;
+    }
     const others = [...state.pointers.entries()]
       .filter(([id]) => id !== event.pointerId)
       .map(([, point]) => point);
@@ -466,6 +478,12 @@ export async function mountMapView(container, options) {
     state.pointers.set(event.pointerId, current);
   });
   const endPointer = (event) => {
+    if (state.tap && state.tap.id === event.pointerId) {
+      if (event.type === 'pointerup' && !state.tap.moved) {
+        state.lastClick = toMap(event.clientX, event.clientY);
+      }
+      state.tap = null;
+    }
     state.pointers.delete(event.pointerId);
     if (state.pointers.size === 0) svg.classList.remove('sm-dragging');
   };
@@ -526,7 +544,7 @@ export async function mountMapView(container, options) {
     state.meta = await requestJson(`${base}/meta`, { signal: controller.signal });
   } catch (err) {
     onLoadError(err);
-    return { destroy, highlightGrave, clearGrave };
+    return { destroy, highlightGrave, clearGrave, lastClick: () => state.lastClick };
   }
   state.enabled = initialLayers(state.meta, options.layers);
   state.bgOn = Boolean(state.meta?.background?.visible_default);
@@ -545,7 +563,7 @@ export async function mountMapView(container, options) {
     container.replaceChildren();
   }
 
-  return { destroy, highlightGrave, clearGrave };
+  return { destroy, highlightGrave, clearGrave, lastClick: () => state.lastClick };
 }
 
 /**

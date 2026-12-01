@@ -47,7 +47,8 @@ function make(doc, tag, attrs = {}, children = []) {
  *
  * @param {Element} container
  * @param {{ apiBase: string, tenant: string, graveyard: string,
- *   onLocate?: (locate: object) => void, onClear?: () => void }} options
+ *   onLocate?: (locate: object) => void, onClear?: () => void,
+ *   getLocation?: () => ({ x: number, y: number } | null) }} options
  * @returns {{ destroy: () => void }}
  */
 export function mountSearch(container, options) {
@@ -133,7 +134,12 @@ export function mountSearch(container, options) {
     openRequestDialog(doc, { kind: 'hide', base: requestBase(), graveCode: cardCode }),
   );
   generalReport.addEventListener('click', () =>
-    openRequestDialog(doc, { kind: 'error', base: requestBase(), graveCode: null }),
+    openRequestDialog(doc, {
+      kind: 'error',
+      base: requestBase(),
+      graveCode: null,
+      location: options.getLocation?.() ?? null,
+    }),
   );
 
   /** @param {string} text */

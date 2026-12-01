@@ -44,6 +44,9 @@ test.describe('staff inbox for owner requests', () => {
     await page.getByRole('button', { name: /A\.1\.1/ }).click();
     await expect(page.getByRole('article')).toContainText('omistaja@example.org');
 
+    await page.getByRole('button', { name: 'Näytä kartalla' }).click();
+    await expect(page.locator('.req-map svg')).toBeVisible();
+
     await page.getByLabel('Vahvistus', { exact: true }).selectOption('verified_by_phone');
     await page.getByRole('button', { name: 'Hyväksy ja piilota hauta' }).click();
     await expect(page.getByText('Pyyntö on käsitelty.')).toBeVisible();

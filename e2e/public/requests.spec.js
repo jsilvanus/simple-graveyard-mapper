@@ -56,4 +56,22 @@ test.describe('owner requests from the public search', () => {
     await dialog.getByRole('button', { name: 'Lähetä', exact: true }).click();
     await expect(dialog).toContainText('Kiitos! Ilmoituksesi on vastaanotettu.');
   });
+
+  test('an error report made after a tap on the map carries its location', async ({ page }) => {
+    await page.goto('/s/example/main');
+    await page.waitForSelector('#sigma-public[data-ready="true"]');
+    await page.locator('#sigma-public svg').click({ position: { x: 60, y: 60 } });
+    await page.getByRole('button', { name: 'Ilmoita virheestä kartassa' }).click();
+    const dialog = page.getByRole('dialog');
+    await expect(dialog).toContainText('Kohta kartalla');
+    await dialog.getByLabel('Mitä on väärin?', { exact: true }).fill('Tämä kohta on väärin');
+    await dialog.getByRole('button', { name: 'Lähetä', exact: true }).click();
+    await expect(dialog).toContainText('Kiitos! Ilmoituksesi on vastaanotettu.');
+    const { rows } = await ownerPool().query(
+      "SELECT location FROM error_reports WHERE message = 'Tämä kohta on väärin'",
+    );
+    expect(rows).toHaveLength(1);
+    expect(typeof rows[0].location.x).toBe('number');
+    expect(typeof rows[0].location.y).toBe('number');
+  });
 });
