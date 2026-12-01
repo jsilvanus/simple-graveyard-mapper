@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 120" data-sigma-schema="1">
+  <title>Synthetic test map</title>
+  <g data-layer="background" data-asset="00000000-0000-4000-8000-000000000001" data-dx="0" data-dy="0" data-scale="1" data-opacity="0.6" data-visible-default="false"/>
+  <g data-layer="sections" data-name="Sections" data-visible-default="true" data-sort="0">
+    <polygon id="s-A" data-kind="section" data-section="A" points="0,0 200,0 200,120 0,120"/>
+  </g>
+  <g data-layer="lines" data-name="Lines" data-visible-default="true" data-sort="1">
+    <polygon id="l-A-1-a" data-kind="line" data-section="A" data-line="1" data-side="a" data-start="0" data-end="2" data-grave-count="5" data-midline="0,60 200,60" points="0,0 200,0 200,60 0,60"/>
+    <polygon id="l-A-1-b" data-kind="line" data-section="A" data-line="1" data-side="b" data-start="0" data-end="2" data-grave-count="4" data-midline="0,60 200,60" points="0,60 200,60 200,120 0,120"/>
+    <polygon id="l-A-2-single" data-kind="line" data-section="A" data-line="2" data-side="single" data-start="3" data-end="1" data-grave-count="3" points="10,10 60,10 60,20 10,20"/>
+  </g>
+  <g data-layer="graves" data-name="Graves" data-visible-default="false" data-sort="2">
+    <circle id="g-A-2-1" data-kind="grave" data-section="A" data-line="2" data-grave="1" data-slot="a" cx="12.345" cy="15" r="1"/>
+  </g>
+  <g data-layer="buildings" data-name="Buildings" data-visible-default="true" data-sort="3">
+    <polygon id="f-church" data-kind="building" data-feature="00000000-0000-4000-8000-000000000002" data-name="Church" points="150,10 190,10 190,40 150,40"/>
+  </g>
+</svg>

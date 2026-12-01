@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:sodipodi="http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd" viewBox="0 0 10 10" width="10" height="10">
+  <style>.x { fill: red; }</style>
+  <g transform="translate(5 5)">
+    <path data-osasto="I" d="M200 200 L300 200 L300 260 L200 260 Z"/>
+    <path data-osasto="II" d="M400 100 h50 v50 h-50 z"/>
+  </g>
+  <path data-osasto="III" d="M 100 300 C 120 280 140 320 160 300 L 160 340 L 100 340 Z"/>
+  <path id="stray" d="M0 0 L5 5"/>
+  <image href="scan.png" width="10" height="10"/>
+</svg>

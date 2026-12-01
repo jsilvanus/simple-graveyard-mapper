@@ -1,0 +1,223 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { validate, parse } from '../../../src/shared/svg/index.js';
+import { doc, errorsFor, fixture, VALID_BODY } from './helpers.js';
+
+// Adds data-section and data-line unless the caller sets them.
+const line = (attrs, points = '0,0 40,0 40,10 0,10') => {
+  const base = `${attrs.includes('data-section=') ? '' : 'data-section="A" '}${attrs.includes('data-line=') ? '' : 'data-line="1" '}`;
+  return `<g data-layer="lines"><polygon id="l-x" data-kind="line" ${base}${attrs} points="${points}"/></g>`;
+};
+const LINE_OK = 'data-side="single" data-start="0" data-end="2" data-grave-count="3"';
+
+test('a valid synthetic map has no errors and no warnings', () => {
+  const result = validate(parse(fixture('valid-map.svg')));
+  assert.deepEqual(result.errors, []);
+  assert.deepEqual(result.warnings, []);
+});
+
+test('the minimal valid body passes', () => {
+  assert.deepEqual(validate(doc(VALID_BODY)).errors, []);
+});
+
+// Rule 1: allowed elements, attributes and schema version.
+test('rule 1 fails on a disallowed element and on a missing schema version', () => {
+  assert.ok(errorsFor(validate(doc(`${VALID_BODY}<image href="x"/>`)), 1) >= 1);
+  assert.ok(errorsFor(validate(doc(VALID_BODY, '')), 1) >= 1);
+});
+
+test('rule 1 passes with the schema version and allowed content', () => {
+  assert.equal(errorsFor(validate(doc(VALID_BODY)), 1), 0);
+});
+
+test('rule 1 fails on a disallowed attribute', () => {
+  assert.ok(
+    errorsFor(
+      validate(doc(VALID_BODY.replace('data-line="1"', 'data-line="1" tabindex="0"'))),
+      1,
+    ) >= 1,
+  );
+});
+
+// Rule 2: layer kinds, placement and matching data-kind.
+test('rule 2 fails on an unknown layer name and on a duplicate layer', () => {
+  assert.ok(errorsFor(validate(doc('<g data-layer="weather"/>')), 2) >= 1);
+  assert.ok(errorsFor(validate(doc(`${VALID_BODY}<g data-layer="lines"/>`)), 2) >= 1);
+});
+
+test('rule 2 passes when each layer appears once with matching kinds', () => {
+  assert.equal(errorsFor(validate(doc(VALID_BODY)), 2), 0);
+});
+
+test('rule 2 fails on a drawn element with no data-kind', () => {
+  assert.ok(
+    errorsFor(validate(doc('<g data-layer="buildings"><polygon points="0,0 1,0 1,1"/></g>')), 2) >=
+      1,
+  );
+});
+
+test('rule 2 fails on a drawn element outside any layer', () => {
+  assert.ok(
+    errorsFor(validate(doc('<polygon data-kind="building" points="0,0 1,0 1,1"/>')), 2) >= 1,
+  );
+});
+
+test('rule 2 fails when a kind sits in the wrong layer, including drawing in background', () => {
+  const wrong = '<g data-layer="trees"><polygon data-kind="building" points="0,0 1,0 1,1"/></g>';
+  assert.ok(errorsFor(validate(doc(wrong)), 2) >= 1);
+  const inBackground =
+    '<g data-layer="background"><polygon data-kind="section" points="0,0 1,0 1,1"/></g>';
+  assert.ok(errorsFor(validate(doc(inBackground)), 2) >= 1);
+});
+
+test('rule 2 fails when a layer group is nested rather than a direct child', () => {
+  assert.ok(errorsFor(validate(doc('<g><g data-layer="lines"/></g>')), 2) >= 1);
+});
+
+// Rule 3: unique ids.
+test('rule 3 fails on a duplicate id and passes on unique ids', () => {
+  const dup = `${VALID_BODY}<g data-layer="buildings"><polygon id="s-A" data-kind="building" points="0,0 1,0 1,1"/></g>`;
+  assert.ok(errorsFor(validate(doc(dup)), 3) >= 1);
+  assert.equal(errorsFor(validate(doc(VALID_BODY)), 3), 0);
+});
+
+// Rule 4: a (section, line) pair is one single row or exactly an a and a b row.
+test('rule 4 passes a proper a and b pair', () => {
+  const pair = `
+    <g data-layer="lines">
+      <polygon id="p-a" data-kind="line" data-section="A" data-line="1" data-side="a" data-start="0" data-end="2" data-grave-count="2" points="0,0 40,0 40,5 0,5"/>
+      <polygon id="p-b" data-kind="line" data-section="A" data-line="1" data-side="b" data-start="0" data-end="2" data-grave-count="2" points="0,5 40,5 40,10 0,10"/>
+    </g>`;
+  assert.equal(errorsFor(validate(doc(pair)), 4), 0);
+});
+
+test('rule 4 fails an a row with no b row', () => {
+  const lonely = line('data-section="A" data-side="a" data-start="0" data-end="2"');
+  assert.ok(errorsFor(validate(doc(lonely)), 4) >= 1);
+});
+
+test('rule 4 fails two single rows for the same line', () => {
+  const twice = `<g data-layer="lines">
+    <polygon id="t1" data-kind="line" data-section="A" data-line="1" data-side="single" data-start="0" data-end="2" points="0,0 4,0 4,4"/>
+    <polygon id="t2" data-kind="line" data-section="A" data-line="1" data-side="single" data-start="0" data-end="2" points="0,5 4,5 4,9"/>
+  </g>`;
+  assert.ok(errorsFor(validate(doc(twice)), 4) >= 1);
+});
+
+test('rule 4 fails a line with a missing or unknown side', () => {
+  assert.ok(errorsFor(validate(doc(line('data-section="A" data-start="0" data-end="2"'))), 4) >= 1);
+  assert.ok(
+    errorsFor(
+      validate(doc(line('data-section="A" data-side="c" data-start="0" data-end="2"'))),
+      4,
+    ) >= 1,
+  );
+});
+
+// Rule 5: polygon size, edge indices and grave counts.
+test('rule 5 passes a valid line', () => {
+  assert.equal(errorsFor(validate(doc(line(LINE_OK))), 5), 0);
+});
+
+test('rule 5 fails a polygon with fewer than 3 points', () => {
+  assert.ok(errorsFor(validate(doc(line(LINE_OK, '0,0 1,1'))), 5) >= 1);
+});
+
+test('rule 5 fails an edge index out of range, equal, or missing', () => {
+  assert.ok(
+    errorsFor(
+      validate(
+        doc(
+          line(
+            'data-section="A" data-side="single" data-start="0" data-end="4" data-grave-count="3"',
+          ),
+        ),
+      ),
+      5,
+    ) >= 1,
+  );
+  assert.ok(
+    errorsFor(
+      validate(
+        doc(
+          line(
+            'data-section="A" data-side="single" data-start="1" data-end="1" data-grave-count="3"',
+          ),
+        ),
+      ),
+      5,
+    ) >= 1,
+  );
+  assert.ok(
+    errorsFor(
+      validate(doc(line('data-section="A" data-side="single" data-end="2" data-grave-count="3"'))),
+      5,
+    ) >= 1,
+  );
+});
+
+test('rule 5 fails a grave count of 0 or a non-integer', () => {
+  assert.ok(
+    errorsFor(
+      validate(
+        doc(
+          line(
+            'data-section="A" data-side="single" data-start="0" data-end="2" data-grave-count="0"',
+          ),
+        ),
+      ),
+      5,
+    ) >= 1,
+  );
+  assert.ok(
+    errorsFor(
+      validate(
+        doc(
+          line(
+            'data-section="A" data-side="single" data-start="0" data-end="2" data-grave-count="2.5"',
+          ),
+        ),
+      ),
+      5,
+    ) >= 1,
+  );
+});
+
+test('a line without data-grave-count is a warning, not an error', () => {
+  const result = validate(
+    doc(line('data-section="A" data-side="single" data-start="0" data-end="2"')),
+  );
+  assert.equal(errorsFor(result, 5), 0);
+  assert.ok(result.warnings.some((w) => w.rule === 'no-grave-count'));
+});
+
+// Rule 6: grave points.
+test('rule 6 passes a grave point on an existing line', () => {
+  assert.equal(errorsFor(validate(doc(VALID_BODY)), 6), 0);
+});
+
+test('rule 6 fails a grave point naming no existing line', () => {
+  const orphan = VALID_BODY.replace('data-line="1" data-grave="1"', 'data-line="9" data-grave="1"');
+  assert.ok(errorsFor(validate(doc(orphan)), 6) >= 1);
+});
+
+test('rule 6 fails grave 0 and slot c, and accepts slots a and b', () => {
+  const zero = VALID_BODY.replace('data-grave="1"', 'data-grave="0"');
+  assert.ok(errorsFor(validate(doc(zero)), 6) >= 1);
+  const slotC = VALID_BODY.replace('data-grave="1"', 'data-grave="1" data-slot="c"');
+  assert.ok(errorsFor(validate(doc(slotC)), 6) >= 1);
+  const slotB = VALID_BODY.replace('data-grave="1"', 'data-grave="1" data-slot="b"');
+  assert.equal(errorsFor(validate(doc(slotB)), 6), 0);
+});
+
+test('errors carry the rule number and the element id where there is one', () => {
+  const result = validate(
+    doc(
+      line('data-section="A" data-side="single" data-start="0" data-end="0" data-grave-count="3"'),
+    ),
+  );
+  const issue = result.errors.find((e) => e.rule === 5);
+  assert.ok(issue);
+  assert.equal(issue.id, 'l-x');
+  assert.equal(typeof issue.message, 'string');
+});
