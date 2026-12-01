@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { record } from '../audit/audit.js';
+import { revokeGrant } from '../oauth/store.js';
 import { findTenantBySlug, withPlatformAdmin, withUserSub } from '../auth/db.js';
 import {
   requireAuth,
@@ -316,6 +317,48 @@ export function createAdminRouter({ config, pool, storage = createStorage(config
       }
     },
   );
+
+  // Platform admin: every MCP grant, and revocation of one. A revoked grant
+  // stops all its tokens at once. The grant id is the only identifier logged.
+  router.get('/mcp/grants', requirePlatformAdmin, async (_req, res, next) => {
+    try {
+      const { rows } = await withPlatformAdmin(pool, (client) =>
+        client.query(
+          `SELECT g.id AS grant_id, c.client_name, g.accepted_at, g.last_used_at, g.revoked_at,
+                  COALESCE((SELECT sum(u.calls)::int FROM mcp_usage u
+                             WHERE u.grant_id = g.id AND u.day >= current_date - 30), 0) AS calls_30d,
+                  (SELECT count(DISTINCT u.tenant_id)::int FROM mcp_usage u
+                    WHERE u.grant_id = g.id AND u.day >= current_date - 30) AS tenants_30d
+             FROM mcp_grants g
+             JOIN mcp_clients c ON c.client_id = g.client_id
+            ORDER BY g.accepted_at DESC
+            LIMIT 500`,
+        ),
+      );
+      res.set('Cache-Control', 'no-store');
+      res.json({ grants: rows });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  router.post('/mcp/grants/:grantId/revoke', requirePlatformAdmin, async (req, res, next) => {
+    try {
+      const grantId = req.params.grantId;
+      if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(grantId)) {
+        throw new HttpError(404, 'Not found');
+      }
+      const { rowCount } = await withPlatformAdmin(pool, (client) =>
+        client.query('SELECT 1 FROM mcp_grants WHERE id = $1', [grantId]),
+      );
+      if (rowCount === 0) throw new HttpError(404, 'Not found');
+      await revokeGrant(pool, grantId);
+      req.log?.info({ grantId }, 'MCP grant revoked by a platform admin');
+      res.status(204).end();
+    } catch (err) {
+      next(err);
+    }
+  });
 
   // Tenant admin: MCP grants (P12c). A block stops one grant for this tenant
   // only; the view shows counts per grant, never who the client is.
