@@ -21,6 +21,8 @@ import {
   removeDeniedCode,
   setGraveStatus,
 } from '../graves/service.js';
+import { locateGrave, missingLines } from '../search/locate.js';
+import { parseGraveCode } from '../../shared/svg/index.js';
 
 /** Largest source file accepted for an import. */
 export const IMPORT_FILE_LIMIT = 5 * 1024 * 1024;
@@ -112,6 +114,33 @@ export function createGraveRouter({ pool }) {
       next(err);
     }
   };
+
+  // Where a grave code is on the map, for staff. Same shape as the public
+  // locate, plus `reason` and the grave rows (names included).
+  router.get(
+    `${base}/locate/:code`,
+    view,
+    handle(async (req, res) => {
+      const parsed = parseGraveCode(req.params.code);
+      if (!parsed.ok) throw new HttpError(400, `code: ${parsed.message}`);
+      const located = await withTenant(pool, req.tenant.id, (client) =>
+        locateGrave(client, req.graveyard.id, parsed.value, { staff: true }),
+      );
+      res.json(located);
+    }),
+  );
+
+  // Graves whose line is missing from the latest published map.
+  router.get(
+    `${base}/graves/missing-lines`,
+    view,
+    handle(async (req, res) => {
+      const lines = await withTenant(pool, req.tenant.id, (client) =>
+        missingLines(client, req.graveyard.id),
+      );
+      res.json({ lines });
+    }),
+  );
 
   // Adapter configuration (admin).
 

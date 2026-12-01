@@ -32,12 +32,13 @@ export function escapeHtml(value) {
  * bundle from the data attributes; there is no inline script or style.
  *
  * @param {{ baseUrl: string, tenant: string, graveyard: string, name: string,
- *   entry: { file: string, css: string[] } }} page
+ *   entry: { file: string, css: string[] }, search?: boolean }} page
  * @returns {string}
  */
-export function renderPublicPage({ baseUrl, tenant, graveyard, name, entry }) {
+export function renderPublicPage({ baseUrl, tenant, graveyard, name, entry, search = false }) {
   const assets = `${baseUrl}/assets`;
-  const pageUrl = `${baseUrl}/m/${encodeURIComponent(tenant)}/${encodeURIComponent(graveyard)}`;
+  const prefix = search ? 's' : 'm';
+  const pageUrl = `${baseUrl}/${prefix}/${encodeURIComponent(tenant)}/${encodeURIComponent(graveyard)}`;
   const title = `${name} · ${strings['app.title']}`;
   const styles = entry.css.map(
     (file) =>
@@ -56,7 +57,7 @@ export function renderPublicPage({ baseUrl, tenant, graveyard, name, entry }) {
     ...styles,
     '  </head>',
     '  <body>',
-    `    <main id="sigma-public" data-tenant="${escapeHtml(tenant)}" data-graveyard="${escapeHtml(graveyard)}" data-api-base="${escapeHtml(`${baseUrl}/api/public`)}" data-name="${escapeHtml(name)}">`,
+    `    <main id="sigma-public" data-tenant="${escapeHtml(tenant)}" data-graveyard="${escapeHtml(graveyard)}" data-api-base="${escapeHtml(`${baseUrl}/api/public`)}" data-name="${escapeHtml(name)}"${search ? ' data-search="true"' : ''}>`,
     `      <noscript><p>${escapeHtml(strings['map.noScript'])}</p></noscript>`,
     '    </main>',
     `    <script type="module" src="${assets}/${escapeHtml(entry.file.replace(/^assets\//, ''))}"></script>`,
@@ -75,7 +76,8 @@ export function renderPublicPage({ baseUrl, tenant, graveyard, name, entry }) {
 export function createPublicPageRouter({ pool, baseUrl, distDir }) {
   const router = Router();
 
-  router.get('/m/:tenant/:graveyard', async (req, res, next) => {
+  /** Sends the public shell for a graveyard; `search` adds the search page. */
+  const sendShell = (search) => async (req, res, next) => {
     try {
       const { tenant, graveyard } = req.params;
       if (!SLUG_PATTERN.test(tenant) || !SLUG_PATTERN.test(graveyard)) {
@@ -98,6 +100,7 @@ export function createPublicPageRouter({ pool, baseUrl, distDir }) {
         graveyard,
         name: resolved.graveyardName,
         entry,
+        search,
       });
       res.set('Content-Security-Policy', PUBLIC_PAGE_CSP);
       res.set('Cache-Control', 'public, max-age=60');
@@ -105,7 +108,11 @@ export function createPublicPageRouter({ pool, baseUrl, distDir }) {
     } catch (err) {
       next(err);
     }
-  });
+  };
+
+  router.get('/m/:tenant/:graveyard', sendShell(false));
+  // Standalone search page: the same shell, with the search above the map.
+  router.get('/s/:tenant/:graveyard', sendShell(true));
 
   return router;
 }

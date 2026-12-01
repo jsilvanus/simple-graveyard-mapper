@@ -7,8 +7,9 @@
 //   data-sigma-map     required, "tenant/graveyard"
 //   data-sigma-layers  optional, comma-separated layer kinds (default: visible ones)
 //   data-sigma-height  optional, pixels (default 480)
-//   data-sigma-search  reserved for the search UI (P9); not rendered yet
+//   data-sigma-search  optional, present: name search above the map
 import { mountMapView } from '../shared/mapView.js';
+import { mountSearch } from '../shared/search.js';
 import { apiBaseFromScriptUrl, SLUG_PATTERN } from '../shared/apiBase.js';
 
 const DEFAULT_HEIGHT = 480;
@@ -42,6 +43,25 @@ function mountHost(host) {
           .map((value) => value.trim())
           .filter((value) => value.length > 0);
 
+  if (host.hasAttribute('data-sigma-search')) {
+    // Search and map are two blocks in the same shadow root; the map is mounted
+    // into its own block so that it does not replace the search.
+    const searchHost = shadow.ownerDocument.createElement('div');
+    const mapHost = shadow.ownerDocument.createElement('div');
+    shadow.replaceChildren(searchHost, mapHost);
+    mountMapView(mapHost, { apiBase, tenant, graveyard, layers, height })
+      .then((view) => {
+        mountSearch(searchHost, {
+          apiBase,
+          tenant,
+          graveyard,
+          onLocate: (locate) => view.highlightGrave(locate),
+          onClear: () => view.clearGrave(),
+        });
+      })
+      .catch(() => {});
+    return;
+  }
   mountMapView(shadow, { apiBase, tenant, graveyard, layers, height }).catch(() => {});
 }
 
