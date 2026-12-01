@@ -209,6 +209,24 @@ otherwise `kind: "estimated"`. Split pair without place ranges: use
 `data-midline` and the side `a` count (else side `b`); none → no point, the
 pair is highlighted.
 
+### Readings settled in P2 (part of the contract)
+
+- Split pair with place ranges: the child whose `data-place-from`..`data-place-to`
+  holds the place is used; local place is `p - placeFrom + 1`; count is the
+  child's `data-grave-count`, else the range length.
+- Split pair without ranges: centre line is `data-midline`, count is side
+  `a`'s, else side `b`'s; missing count or midline gives no point (reason
+  `no_count` / `no_midline`).
+- Manual points match on section, line and place; a requested slot wins,
+  otherwise the first match.
+- `splitPolygon`: the half left of the long axis is `a`, the right half `b`;
+  the midline runs from the lower to the higher end of that axis.
+- `publicView` keeps `data-grave-count` (a count, not personal data).
+- Legacy-imported sections stay `<path>` elements (curves stay exact). The
+  validator accepts sections as `path` or `polygon`; only `polygon` sections
+  are vertex-editable in the editor (P6 offers "convert to polygon").
+- Grave code slots: lowercase `a`/`b` only.
+
 ### Grave codes
 
 Canonical form `section.line.place[.slot]`, for example `II.12.7.a`. Section:
