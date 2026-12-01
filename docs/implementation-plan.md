@@ -17,10 +17,10 @@ Sigma lets staff trace a graveyard's raster plan into an SVG map, publish
 versioned maps, and lets the public find a deceased person's grave line on an
 embeddable map.
 
-- 13 phases (P1 to P13), grouped in 4 milestones.
+- Phases P1 to P14 (with P12b to P12e added later), grouped in 4 milestones.
 - **Parallel coding threads are possible at 4 points** (marked `∥` below). At
   most 3 threads run at once.
-- **Critical path:** P1 → P2 → P4 → P6 → P7 → P9 → P11 → P12 → P12c → P13.
+- **Critical path:** P1 → P2 → P4 → P6 → P7 → P9 → P11 → P12 → P12c → P12e → P13.
 - **Highest risk, placed early:** the SVG-as-source-of-truth model (sanitiser,
   attribute schema, validator, derived index), and Row-Level Security for
   tenant isolation. Both are in Milestone A.
@@ -62,23 +62,23 @@ Rules for parallel threads:
 
 These are settled. Coding threads follow them and do not reopen them.
 
-| Area | Decision |
+| Area           | Decision                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Runtime | Node.js 24, ESM only (`"type": "module"`), single `package.json` (no workspaces). |
-| Licence | EUPL-1.2 (`LICENSE`, `"license": "EUPL-1.2"`). Every new dependency must have an EUPL-compatible licence (MIT, ISC, BSD, Apache-2.0, MPL-2.0 and similar); check before adding one. |
-| Server | Express 5, `pg`, `pino` + `pino-http`, `helmet`, `cors`, `prom-client`, `openid-client` v6, `zod` for input validation. |
-| DB | PostgreSQL 16, **no extensions required** (no PostGIS, no pg_trgm), so it runs on a shared managed instance. Sequential SQL migrations `migrations/NNN_name.sql`, idempotent, run by `npm run db:migrate`. |
-| Tenancy | Every tenant-owned table has `tenant_id`; graveyard-owned tables also `graveyard_id`. Postgres RLS (`ENABLE` + `FORCE ROW LEVEL SECURITY`) on all of them, policy `tenant_id = current_setting('app.tenant_id')::uuid`. The app sets it with `SET LOCAL` inside a transaction per request (`withTenant(tenantId, fn)`). Only `tenants` and `graveyards` (public slugs and names) are readable without tenant context, through a `SECURITY DEFINER` function `resolve_graveyard(tenant_slug, graveyard_slug)`. |
-| IDs | UUIDs (`gen_random_uuid()`, built into PG 13+). |
-| Frontend | Plain ES modules + SVG, built with Vite into three entry points: `admin` (editor), `public` (viewer and search page), `embed` (IIFE bundle). No UI framework. |
-| SVG parsing | `@xmldom/xmldom` on server and in the browser, wrapped by the isomorphic core in `src/shared/svg/`. |
-| Storage | `STORAGE_DRIVER=local                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         | s3`. One interface (`put`, `get`, `delete`, `head`); routes never call `fs`directly. S3 driver uses`@aws-sdk/client-s3`with`forcePathStyle` configurable. Buckets are private; the app serves assets through its own routes with cache headers. |
-| Auth | `AUTH_MODE=oidc                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               | local                                                                                                                                                                                                                                           | both | dev`. `oidc`: OpenID Connect login, rights from groups. `local`: a single break-glass platform admin with `ADMIN_PASSWORD`. `dev`: fixed test users, refused when `NODE_ENV=production`. Server-side sessions in a `sessions`table; the cookie holds a random id (stored hashed), signed with`SESSION_SECRET`. |
-| Tests | `node:test` for unit and integration tests, Playwright for browser tests. One runner per kind, no Jest/Vitest. |
-| Lint | ESLint flat config + Prettier check. |
-| Base path | The app must work under a path prefix (a proxy strips it). All links and asset URLs are built from `BASE_URL`; Vite `base` is relative (`./`). |
-| Health/metrics | `GET /healthz` (DB ping), `GET /metrics` Prometheus format, bearer-gated by `METRICS_BEARER_TOKEN`; refused (404) if the token is unset in production. |
-| Image | **Only in P13** (no Docker work before the final version). Multi-stage `Dockerfile` on `node:24-alpine`, non-root user, `HEALTHCHECK` on `/healthz`, published to GHCR by a workflow on `main` and `v*` tags. Until then CI runs Node only. |
+| Runtime        | Node.js 24, ESM only (`"type": "module"`), single `package.json` (no workspaces).                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| Licence        | EUPL-1.2 (`LICENSE`, `"license": "EUPL-1.2"`). Every new dependency must have an EUPL-compatible licence (MIT, ISC, BSD, Apache-2.0, MPL-2.0 and similar); check before adding one.                                                                                                                                                                                                                                                                                                                           |
+| Server         | Express 5, `pg`, `pino` + `pino-http`, `helmet`, `cors`, `prom-client`, `openid-client` v6, `zod` for input validation.                                                                                                                                                                                                                                                                                                                                                                                       |
+| DB             | PostgreSQL 16, **no extensions required** (no PostGIS, no pg_trgm), so it runs on a shared managed instance. Sequential SQL migrations `migrations/NNN_name.sql`, idempotent, run by `npm run db:migrate`.                                                                                                                                                                                                                                                                                                    |
+| Tenancy        | Every tenant-owned table has `tenant_id`; graveyard-owned tables also `graveyard_id`. Postgres RLS (`ENABLE` + `FORCE ROW LEVEL SECURITY`) on all of them, policy `tenant_id = current_setting('app.tenant_id')::uuid`. The app sets it with `SET LOCAL` inside a transaction per request (`withTenant(tenantId, fn)`). Only `tenants` and `graveyards` (public slugs and names) are readable without tenant context, through a `SECURITY DEFINER` function `resolve_graveyard(tenant_slug, graveyard_slug)`. |
+| IDs            | UUIDs (`gen_random_uuid()`, built into PG 13+).                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| Frontend       | Plain ES modules + SVG, built with Vite into three entry points: `admin` (editor), `public` (viewer and search page), `embed` (IIFE bundle). No UI framework.                                                                                                                                                                                                                                                                                                                                                 |
+| SVG parsing    | `@xmldom/xmldom` on server and in the browser, wrapped by the isomorphic core in `src/shared/svg/`.                                                                                                                                                                                                                                                                                                                                                                                                           |
+| Storage        | `STORAGE_DRIVER=local                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         | s3`. One interface (`put`, `get`, `delete`, `head`); routes never call `fs`directly. S3 driver uses`@aws-sdk/client-s3`with`forcePathStyle` configurable. Buckets are private; the app serves assets through its own routes with cache headers. |
+| Auth           | `AUTH_MODE=oidc                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               | local                                                                                                                                                                                                                                           | both | dev`. `oidc`: OpenID Connect login, rights from groups. `local`: a single break-glass platform admin with `ADMIN_PASSWORD`. `dev`: fixed test users, refused when `NODE_ENV=production`. Server-side sessions in a `sessions`table; the cookie holds a random id (stored hashed), signed with`SESSION_SECRET`. |
+| Tests          | `node:test` for unit and integration tests, Playwright for browser tests. One runner per kind, no Jest/Vitest.                                                                                                                                                                                                                                                                                                                                                                                                |
+| Lint           | ESLint flat config + Prettier check.                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| Base path      | The app must work under a path prefix (a proxy strips it). All links and asset URLs are built from `BASE_URL`; Vite `base` is relative (`./`).                                                                                                                                                                                                                                                                                                                                                                |
+| Health/metrics | `GET /healthz` (DB ping), `GET /metrics` Prometheus format, bearer-gated by `METRICS_BEARER_TOKEN`; refused (404) if the token is unset in production.                                                                                                                                                                                                                                                                                                                                                        |
+| Image          | **Only in P13** (no Docker work before the final version). Multi-stage `Dockerfile` on `node:24-alpine`, non-root user, `HEALTHCHECK` on `/healthz`, published to GHCR by a workflow on `main` and `v*` tags. Until then CI runs Node only.                                                                                                                                                                                                                                                                   |
 
 ### Environment contract (app side)
 
@@ -799,9 +799,43 @@ and pages results, and the map link opens the highlighted grave; disabled
 tenants and blocked or revoked tokens are refused; no personal data beyond
 the listed fields is stored.
 
+#### P12d: Missing graves on import (staff decides per grave)
+
+**Mode:** single thread, parallel with P12c. **Depends on:** P8. **Migration:** `010`.
+
+- Graves leave the source register when their lease ends. An import that
+  lacks graves present in the database lists them as missing, and staff
+  choose per grave: keep, hide or remove (with bulk choices). Nothing is
+  changed automatically: the `replacing` import no longer deletes graves.
+- Import types: `additive` (unchanged, info count only), `replacing` (scope:
+  the lines in the file) and `full` (scope: the whole graveyard). Matching
+  `(grave_code, name)` rows keep their id and status; a code that reappears
+  with another name is flagged as a possible change.
+- Commit is refused until every missing grave has a decision; audit holds
+  counts only.
+
+Acceptance: an upload with missing graves cannot be committed until each is
+decided; keep, hide and remove are applied exactly; no grave is deleted
+without a decision.
+
+#### P12e: Finnish, Swedish and English
+
+**Mode:** single thread. **Depends on:** P12c and P12d merged. **Migration:** `011`.
+
+- Catalogues `fi` (default), `sv`, `en` for public pages, embed, admin,
+  notices, the MCP consent page and MCP notices. Detection: `?lang=`, stored
+  choice (cookie), embed `lang` attribute or host page, `Accept-Language`,
+  then `fi`. A language switch on every page except the embed.
+- Tenant notice and request texts per language, falling back to the
+  tenant's Finnish text, then the default in that language.
+- Names and grave data are not translated.
+
+Acceptance: key and placeholder parity tests; each page renders in all three
+languages with the right `lang` attribute; axe passes in all three.
+
 #### P13: Docker image and release 0.1.0
 
-**Mode:** single thread. **Depends on:** S4.
+**Mode:** single thread. **Depends on:** P12, P12b, P12c, P12d and P12e.
 
 - `Dockerfile` (multi-stage, `node:24-alpine`, non-root user, `HEALTHCHECK`
   on `/healthz`), `.dockerignore`, and an optional dev `docker-compose.yml`
@@ -824,6 +858,18 @@ a separate deployment repository, which consumes the published image and the
 environment contract in section 2. A first non-production deployment can
 happen once P13 has published the first image, and is repeated after later
 releases.
+
+#### P14: Demo seed and screenshots
+
+**Mode:** single thread. **Depends on:** P13.
+
+- `npm run demo:seed`: a generic demo tenant ("Example Parish") with a
+  small map, mock graves (invented names only), a deny list and a request,
+  in a fresh database. Never run against a real tenant.
+- A Playwright script captures screenshots of the public map, search,
+  embed, editor, import (including the missing-graves step), deny list and
+  MCP consent page, in Finnish, into an output folder (not committed).
+- These feed the final report (made outside the repo).
 
 ---
 
@@ -872,7 +918,7 @@ platform-only tenant creation is enforced in the app (comment added in
 
 ## 6. Critical path
 
-P1 → P2 → P4 → P6 → P7 → P9 → P11 → P12 → P12c → P13.
+P1 → P2 → P4 → P6 → P7 → P9 → P11 → P12 → P12c → P12e → P13.
 
 P3 runs beside P2; P5 and P8 run beside P6/P7; P10 runs beside P11. A delay in
 P2 (the SVG contract) delays everything after it, so P2 gets the first review.
@@ -935,7 +981,9 @@ Open (do not block the start):
 | P10   | done (#25)                                                                                                                                                                    | #25           |
 | P11   | partly done: P11a (#20), P11b (#22), P11c (#21) merged. Open: keyboard-only search test, feature popup E2E, photo reorder UI, asset reference cache, highlight contrast check | #20, #21, #22 |
 | P12   | done: migration 008, TDMRep, ODRL policy, notice in JSON and UI, tenant settings (PR #34)                                                                                     |               |
-| P12b  | not started (deny-list wildcards)                                                                                                                                             |               |
 | P12c  | not started (public MCP server)                                                                                                                                               |               |
+| P12d  | not started (missing graves on import)                                                                                                                                        |               |
+| P12e  | not started (fi, sv, en)                                                                                                                                                      |               |
 | P13   | not started (Docker image, release)                                                                                                                                           |               |
+| P14   | not started (demo seed and screenshots)                                                                                                                                       |               |
 | P12b  | done: deny-list wildcards (`II.*`, `II.12.*`, `II.12.7.*`), local tests                                                                                                       | this PR       |
