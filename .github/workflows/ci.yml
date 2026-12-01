@@ -90,3 +90,12 @@ jobs:
 
       - name: End-to-end tests
         run: npm run test:e2e
+
+  image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build the container image
+        run: docker build --tag sigma:ci .

@@ -983,7 +983,7 @@ Open (do not block the start):
 | P12   | done: migration 008, TDMRep, ODRL policy, notice in JSON and UI, tenant settings (PR #34)                                                                                     |               |
 | P12c  | done: public MCP server (migration 009, OAuth with CIMD and DCR, search_graves, tenant block API; local checks only)                                                          |
 | P12d  | done (missing graves on import; migration 010, `full` type, per-grave keep/hide/remove)                                                                                       |
-| P12e  | done: fi, sv, en, migration 011                                                                                                                                               |               |
-| P13   | not started (Docker image, release)                                                                                                                                           |               |
+| P12e  | done: fi, sv, en UI and tenant texts (PR #42)                                                                                                                                 |
+| P13   | done: Dockerfile, ci image job, publish-image workflow (smoke, GHCR), 0.1.0 (CHANGELOG.md)                                                                                    |
 | P14   | not started (demo seed and screenshots)                                                                                                                                       |               |
 | P12b  | done: deny-list wildcards (`II.*`, `II.12.*`, `II.12.7.*`), local tests                                                                                                       | this PR       |
