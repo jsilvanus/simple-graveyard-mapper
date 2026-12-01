@@ -1,3 +1,4 @@
+import { deleteExpiredOAuthRows } from '../oauth/store.js';
 /**
  * Contact-data retention (P10, docs/implementation-plan.md section 8). Closed
  * hide requests and error reports lose their owner contact data (and the staff
@@ -78,7 +79,11 @@ export function startRetentionSchedule({
 }) {
   const run = () =>
     clearExpiredContacts(pool, { days })
-      .then((cleared) => logger?.info({ cleared }, 'contact retention ran'))
+      .then(async (cleared) => {
+        // MCP codes and tokens past their expiry (P12c) go in the same daily run.
+        const oauth = await deleteExpiredOAuthRows(pool);
+        logger?.info({ cleared, oauth }, 'contact retention ran');
+      })
       .catch((err) => logger?.error({ err }, 'contact retention failed'));
   const first = setTimeout(run, firstDelayMs);
   const timer = setInterval(run, intervalMs);

@@ -46,6 +46,19 @@ const SEEDS = {
     VALUES ($1, $2, 'II.1.4', 'syy', 'owner@example.org')`,
   error_reports: `INSERT INTO error_reports (tenant_id, graveyard_id, message, contact_email)
     VALUES ($1, $2, 'virhe', 'owner@example.org')`,
+  // MCP tables need a grant (and its client) to point at; created in the same statement.
+  mcp_tenant_blocks: `WITH c AS (
+      INSERT INTO mcp_clients (client_id, redirect_uris, kind)
+      VALUES ('seed-' || gen_random_uuid()::text, ARRAY['http://127.0.0.1/cb'], 'dcr')
+      RETURNING client_id),
+    g AS (INSERT INTO mcp_grants (client_id, terms_version) SELECT client_id, '1' FROM c RETURNING id)
+    INSERT INTO mcp_tenant_blocks (tenant_id, grant_id) SELECT $1, id FROM g`,
+  mcp_usage: `WITH c AS (
+      INSERT INTO mcp_clients (client_id, redirect_uris, kind)
+      VALUES ('seed-' || gen_random_uuid()::text, ARRAY['http://127.0.0.1/cb'], 'dcr')
+      RETURNING client_id),
+    g AS (INSERT INTO mcp_grants (client_id, terms_version) SELECT client_id, '1' FROM c RETURNING id)
+    INSERT INTO mcp_usage (tenant_id, grant_id, day, calls) SELECT $1, id, current_date, 1 FROM g`,
 };
 
 /** Passes only the parameters a statement uses (Postgres rejects extra ones). */

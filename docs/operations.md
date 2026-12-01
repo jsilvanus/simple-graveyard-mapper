@@ -192,3 +192,10 @@ Note the trailing slash on `proxy_pass`, which strips `/sigma/`.
 Logs are JSON lines from Pino. Request logs carry the method, path, status and
 timing. Audit events are in the database (`audit_events`), not in the logs, and
 they never contain personal data.
+
+## MCP discovery paths (P12c)
+
+`/.well-known/oauth-protected-resource`, `/.well-known/oauth-protected-resource/mcp`
+and `/.well-known/oauth-authorization-server` must be served from the host root,
+the same as `/.well-known/tdmrep.json`, even when the app runs under a path
+prefix. Forward `/mcp` and `/oauth/` to the app as well. See `docs/mcp.md`.

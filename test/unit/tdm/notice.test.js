@@ -236,13 +236,15 @@ describe('settings validation', () => {
     );
   });
 
-  it('reads the five fields as null when the row is missing', () => {
+  it('reads every settings field as null when the row is missing', () => {
     assert.deepEqual(pickSettings(undefined), {
       rights_holder_name: null,
       rights_holder_email: null,
       tdm_policy_url: null,
       grave_data_notice: null,
       grave_data_request: null,
+      mcp_enabled: null,
+      public_base_url: null,
     });
   });
 });

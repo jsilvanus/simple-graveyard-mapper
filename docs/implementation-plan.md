@@ -981,7 +981,7 @@ Open (do not block the start):
 | P10   | done (#25)                                                                                                                                                                    | #25           |
 | P11   | partly done: P11a (#20), P11b (#22), P11c (#21) merged. Open: keyboard-only search test, feature popup E2E, photo reorder UI, asset reference cache, highlight contrast check | #20, #21, #22 |
 | P12   | done: migration 008, TDMRep, ODRL policy, notice in JSON and UI, tenant settings (PR #34)                                                                                     |               |
-| P12c  | not started (public MCP server)                                                                                                                                               |               |
+| P12c  | done: public MCP server (migration 009, OAuth with CIMD and DCR, search_graves, tenant block API; local checks only)                                                          |
 | P12d  | done (missing graves on import; migration 010, `full` type, per-grave keep/hide/remove)                                                                                       |
 | P12e  | not started (fi, sv, en)                                                                                                                                                      |               |
 | P13   | not started (Docker image, release)                                                                                                                                           |               |
