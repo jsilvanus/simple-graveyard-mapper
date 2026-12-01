@@ -803,7 +803,7 @@ Open (do not block the start):
 | Phase | Status      | PR  |
 | ----- | ----------- | --- |
 | P1    | done        | #2  |
-| P2    | not started |     |
+| P2    | done        | #6  |
 | P3    | not started |     |
 | P4    | not started |     |
 | P5    | not started |     |
