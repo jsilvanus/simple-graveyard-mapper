@@ -17,6 +17,7 @@ import {
   splitRowCommand,
 } from '../core/lineOps.js';
 import { removeElementCommand, setAttributesCommand } from '../core/editOps.js';
+import { moveAvailability, reorderPlan } from './photoOrder.js';
 import { pointInPolygon } from '../../../shared/svg/geometry.js';
 import { walkElements } from '../../../shared/svg/xml.js';
 
@@ -398,7 +399,7 @@ export function createRowFeaturePanels(deps) {
     const photos = el(
       'ul',
       { class: 'photos' },
-      feature.photos.map((photo) => photoItem(feature, photo)),
+      feature.photos.map((photo, index) => photoItem(feature, photo, index, feature.photos)),
     );
     const upload = el('label', { class: 'button' }, [
       t('photoAdd'),
@@ -428,7 +429,25 @@ export function createRowFeaturePanels(deps) {
     return [form, el('h3', { text: t('photos') }), photos, upload, remove];
   }
 
-  function photoItem(feature, photo) {
+  /** Writes the PATCH calls of a reorder plan, then reloads the features. */
+  async function movePhoto(feature, photos, index, direction) {
+    const plan = reorderPlan(photos, index, direction);
+    if (plan.length === 0) return;
+    try {
+      for (const write of plan) {
+        await api(`${base}features/${feature.id}/photos/${write.id}`, {
+          method: 'PATCH',
+          body: { sort: write.sort },
+        });
+      }
+      await deps.refreshFeatures();
+    } catch (err) {
+      showBanner(err.message);
+    }
+  }
+
+  function photoItem(feature, photo, index, photos) {
+    const availability = moveAvailability(index, photos.length);
     const caption = el('input', {
       type: 'text',
       maxlength: '500',
@@ -443,6 +462,20 @@ export function createRowFeaturePanels(deps) {
         loading: 'lazy',
       }),
       caption,
+      el('button', {
+        type: 'button',
+        text: t('photoMoveUp'),
+        'aria-label': `${t('photoMoveUp')}: ${photo.caption || feature.name}`,
+        disabled: canWrite && availability.up ? undefined : '',
+        onclick: () => movePhoto(feature, photos, index, -1),
+      }),
+      el('button', {
+        type: 'button',
+        text: t('photoMoveDown'),
+        'aria-label': `${t('photoMoveDown')}: ${photo.caption || feature.name}`,
+        disabled: canWrite && availability.down ? undefined : '',
+        onclick: () => movePhoto(feature, photos, index, 1),
+      }),
       el('button', {
         type: 'button',
         text: t('photoSaveCaption'),

@@ -184,6 +184,8 @@ export const strings = {
   photos: 'Kuvat',
   photoAdd: 'Lisää kuva',
   photoCaption: 'Kuvateksti',
+  photoMoveUp: 'Siirrä ylös',
+  photoMoveDown: 'Siirrä alas',
   photoRemove: 'Poista kuva',
   photoSaveCaption: 'Tallenna teksti',
   rowsCountHint: 'Viivat näyttävät hautapaikat, kun määrä on annettu.',
