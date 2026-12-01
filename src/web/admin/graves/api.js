@@ -41,6 +41,15 @@ export function gravesApi(ctx) {
       requestJson(`${base}/imports/${encodeURIComponent(id)}/commit`, { method: 'POST' }),
     discard: (id) =>
       requestJson(`${base}/imports/${encodeURIComponent(id)}/discard`, { method: 'POST' }),
+    missing: (id, query) =>
+      requestJson(
+        `${base}/imports/${encodeURIComponent(id)}/missing?${new URLSearchParams(query)}`,
+      ),
+    decideMissing: (id, body) =>
+      requestJson(`${base}/imports/${encodeURIComponent(id)}/missing/decisions`, {
+        method: 'POST',
+        body,
+      }),
   };
 }
 

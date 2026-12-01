@@ -57,6 +57,11 @@ function params(sql, tenantId, graveyardId, tag) {
 const SEED_IMPORT_ROWS = `INSERT INTO import_rows (tenant_id, run_id, row_number, outcome, row)
   SELECT tenant_id, id, 1, 'to_insert', '{}'::jsonb FROM import_runs WHERE tenant_id = $1`;
 
+/** import_missing needs a run and a grave, so it is seeded last (P12d). */
+const SEED_IMPORT_MISSING = `INSERT INTO import_missing (tenant_id, run_id, grave_id, decision)
+  SELECT r.tenant_id, r.id, g.id, NULL FROM import_runs r JOIN graves g ON g.graveyard_id = r.graveyard_id
+   WHERE r.tenant_id = $1`;
+
 describe('every tenant-owned table has row-level security', () => {
   /** @type {import('pg').Pool} */
   let owner;
@@ -97,6 +102,7 @@ describe('every tenant-owned table has row-level security', () => {
         await owner.query(sql, params(sql, tenant.id, graveyard.id, tag));
       }
       await owner.query(SEED_IMPORT_ROWS, [tenant.id]);
+      await owner.query(SEED_IMPORT_MISSING, [tenant.id]);
     }
   });
 
