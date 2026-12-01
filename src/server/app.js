@@ -1,3 +1,4 @@
+import { fileURLToPath } from 'node:url';
 import express from 'express';
 import helmet from 'helmet';
 import pinoHttp from 'pino-http';
@@ -8,7 +9,11 @@ import { createAdminRouter } from './routes/admin.js';
 import { createHealthRouter } from './routes/health.js';
 import { createMetricsRouter } from './routes/metrics.js';
 import { createPublicRouter } from './routes/public.js';
+import { createStaticRouter } from './routes/static.js';
 import { createStorage } from './storage/index.js';
+
+/** Build output (vite build): browser bundles and the embed script. */
+const DEFAULT_DIST_DIR = fileURLToPath(new URL('../../dist/', import.meta.url));
 
 /** The map save route takes a larger JSON body; it has its own parser. */
 const MAP_SAVE_PATH = /^\/api\/admin\/t\/[^/]+\/g\/[^/]+\/map\/working$/;
@@ -23,6 +28,7 @@ const MAP_SAVE_PATH = /^\/api\/admin\/t\/[^/]+\/g\/[^/]+\/map\/working$/;
  *   logger: import('pino').Logger,
  *   metrics: ReturnType<typeof import('./services/metrics.js').createMetrics>,
  *   storage?: ReturnType<typeof createStorage>, storage driver (defaults to config.storage)
+ *   distDir?: string, absolute path of the build output (defaults to dist/)
  * }} deps
  * @returns {import('express').Express}
  */
@@ -32,6 +38,7 @@ export function buildApp({
   logger,
   metrics,
   storage = createStorage(config.storage),
+  distDir = DEFAULT_DIST_DIR,
 }) {
   const app = express();
   app.disable('x-powered-by');
@@ -44,6 +51,7 @@ export function buildApp({
   );
   app.use(helmet());
   app.use(metrics.middleware);
+  app.use(createStaticRouter({ distDir }));
   const jsonBody = express.json({ limit: '100kb' });
   app.use((req, res, next) =>
     req.method === 'PUT' && MAP_SAVE_PATH.test(req.path) ? next() : jsonBody(req, res, next),
