@@ -68,7 +68,17 @@ export function buildApp({
   app.use(sessionMiddleware({ config, pool }));
   app.use('/auth', createAuthRouter({ config, pool, logger }));
   app.use('/api/admin', createAdminRouter({ config, pool, storage }));
-  app.use('/api/public', createPublicRouter({ pool, storage, corsOrigins: config.corsOrigins }));
+  app.use(
+    '/api/public',
+    createPublicRouter({
+      pool,
+      storage,
+      corsOrigins: config.corsOrigins,
+      mail: config.mail,
+      baseUrl: config.baseUrl,
+      logger,
+    }),
+  );
   app.use(createPublicPageRouter({ pool, baseUrl: config.baseUrl, distDir }));
   app.use(createAdminWebRouter({ distDir }));
 

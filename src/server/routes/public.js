@@ -17,6 +17,7 @@ import { parseSearchQuery } from '../search/query.js';
 import { graveyardCachePrefix, publicMapCache } from '../services/publicMapCache.js';
 import { searchGraves } from '../search/search.js';
 import { locateGrave } from '../search/locate.js';
+import { createPublicRequestRouter } from '../requests/publicRouter.js';
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -37,8 +38,10 @@ const crossOrigin = (_req, res, next) => {
  * @param {{ pool: import('pg').Pool, storage: { get: Function }, corsOrigins?: readonly string[] }} deps
  * @returns {import('express').Router}
  */
-export function createPublicRouter({ pool, storage, corsOrigins = [] }) {
+export function createPublicRouter({ pool, storage, corsOrigins = [], mail, baseUrl, logger }) {
   const router = Router();
+  // Owner requests (POST) carry their own CORS. They are mounted before the GET-only CORS below.
+  router.use(createPublicRequestRouter({ pool, corsOrigins, mail, baseUrl, logger }));
   // CORS first, so even a 429 or 404 carries the headers a browser needs to show it.
   router.use(publicCors(corsOrigins));
   router.use(crossOrigin);

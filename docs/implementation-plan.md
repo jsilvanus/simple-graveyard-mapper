@@ -872,6 +872,6 @@ Open (do not block the start):
 | P7    | done                                                                                                                                                                          | #16           |
 | P8    | done                                                                                                                                                                          | #12           |
 | P9    | done (#18)                                                                                                                                                                    |               |
-| P10   | not started                                                                                                                                                                   |               |
+| P10   | done (PR pending merge)                                                                                                                                                       | #25           |
 | P11   | partly done: P11a (#20), P11b (#22), P11c (#21) merged. Open: keyboard-only search test, feature popup E2E, photo reorder UI, asset reference cache, highlight contrast check | #20, #21, #22 |
 | P12   | not started                                                                                                                                                                   |               |
