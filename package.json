@@ -1,6 +1,6 @@
 {
   "name": "simple-graveyard-mapper",
-  "version": "0.1.0-dev",
+  "version": "0.1.0",
   "description": "Sigma: trace graveyard plans into SVG maps, publish versioned maps and let the public find grave locations.",
   "private": true,
   "type": "module",

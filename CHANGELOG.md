@@ -1,0 +1,32 @@
+# Changelog
+
+## 0.1.0
+
+First release of Sigma. Built in phases; each phase is listed with its main result.
+
+- **P1–P2**: project skeleton, SVG map upload with a strict sanitiser and validation.
+- **P3**: sessions, roles and the admin API (tenant and graveyard grants).
+- **P4–P7**: map editor (sections, lines, grave points, features), versions, publish and rollback.
+- **P8**: grave import with import adapters, dry run and commit.
+- **P9**: public search and locate, with the grave shown only on the map.
+- **P10**: hide requests, error reports and the staff inbox; contact data cleared after retention.
+- **P11**: hardening, security headers and the end-to-end suite.
+- **P12**: TDM reservation notices (TDMRep, ODRL policy, notice in JSON and UI, tenant settings).
+- **P12b**: deny-list wildcards (`II.*`, `II.12.*`).
+- **P12c**: public MCP server for grave search (OAuth with CIMD and dynamic client registration).
+- **P12d**: missing graves on import; staff keeps, hides or removes each one.
+- **P12e**: Finnish, Swedish and English interface and tenant texts.
+- **P13**: Docker image (`node:24-alpine`, non-root, `/healthz` health check), CI image build, and the GHCR publish workflow.
+
+### Deployment contract
+
+- Container: `ghcr.io/jsilvanus/simple-graveyard-mapper:0.1.0`. Migrations run on start (`docker-entrypoint.sh`); `npm run db:migrate` does the same by hand.
+- Required: `DATABASE_URL` (or `DB_*`), `SESSION_SECRET`, `BASE_URL`. See `.env.example` and `docs/operations.md`.
+- Data: local storage writes to `/app/data`; use `STORAGE_DRIVER=s3` for production.
+
+### Known gaps
+
+- Admin UI for MCP grants is a read-only view (P12c follow-up); revocation is in the API.
+- Photo reordering in the editor, the asset reference cache, the keyboard-only search test and the feature popup E2E are open (P11).
+- Deny-list wildcards match from the start of a code only; wildcards in the middle of a segment (for example `II.*.7`) are not supported. Open question for the parish.
+- The Finnish consent terms for MCP need a review by the parish before a production launch.

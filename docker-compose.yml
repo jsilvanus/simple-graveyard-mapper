@@ -1,0 +1,40 @@
+# Local development stack: PostgreSQL 16 plus the app image built from this repo.
+# Usage: docker compose up --build   (app on http://localhost:3000/healthz)
+# Set SESSION_SECRET and, for AUTH_MODE=local|both, ADMIN_PASSWORD in your shell or a .env file.
+services:
+  postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: sigma
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-sigma_dev_password}
+      POSTGRES_DB: sigma
+    ports:
+      - '5433:5432'
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U sigma -d sigma']
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  app:
+    build: .
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      NODE_ENV: development
+      DATABASE_URL: postgres://sigma:${POSTGRES_PASSWORD:-sigma_dev_password}@postgres:5432/sigma
+      SESSION_SECRET: ${SESSION_SECRET:-development-only-session-secret-replace-me}
+      BASE_URL: http://localhost:3000
+      AUTH_MODE: ${AUTH_MODE:-dev}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
+    ports:
+      - '3000:3000'
+    volumes:
+      - assets:/app/data
+
+volumes:
+  pgdata:
+  assets:
