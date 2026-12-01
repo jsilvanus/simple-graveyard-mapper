@@ -1,4 +1,5 @@
 import express, { Router } from 'express';
+import { uploadLimit } from '../middleware/uploadLimit.js';
 import multer from 'multer';
 import { z } from 'zod';
 import { legacyImport } from '../../shared/svg/index.js';
@@ -274,6 +275,7 @@ export function createMapRouter({ pool, storage }) {
   router.post(
     `${base}/map/import-legacy`,
     mapRight,
+    uploadLimit,
     singleFile('file', LEGACY_FILE_LIMIT),
     handle(async (req, res) => {
       if (!req.file) throw new HttpError(400, 'A file field named "file" is required');
@@ -325,6 +327,7 @@ export function createMapRouter({ pool, storage }) {
   router.post(
     `${base}/assets`,
     mapRight,
+    uploadLimit,
     singleFile('file', MAX_ASSET_BYTES),
     handle(async (req, res) => {
       if (!req.file) throw new HttpError(400, 'A file field named "file" is required');

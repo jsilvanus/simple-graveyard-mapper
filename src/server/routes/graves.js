@@ -1,4 +1,5 @@
 import express, { Router } from 'express';
+import { uploadLimit } from '../middleware/uploadLimit.js';
 import multer from 'multer';
 import { z } from 'zod';
 import { record } from '../audit/audit.js';
@@ -198,6 +199,7 @@ export function createGraveRouter({ pool }) {
   router.post(
     `${base}/imports`,
     importRight,
+    uploadLimit,
     singleFile('file', IMPORT_FILE_LIMIT),
     handle(async (req, res) => {
       const fields = parseBody(importFieldsSchema, req.body);

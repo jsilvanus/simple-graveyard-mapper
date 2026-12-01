@@ -1,8 +1,8 @@
 import { fileURLToPath } from 'node:url';
 import express from 'express';
-import helmet from 'helmet';
 import pinoHttp from 'pino-http';
 import { createErrorHandler, notFoundHandler } from './middleware/errors.js';
+import { securityHeaders } from './middleware/security.js';
 import { createAuthRouter } from './auth/router.js';
 import { sessionMiddleware } from './auth/session.js';
 import { createAdminRouter } from './routes/admin.js';
@@ -54,7 +54,7 @@ export function buildApp({
       autoLogging: { ignore: (req) => req.url === '/healthz' },
     }),
   );
-  app.use(helmet());
+  app.use(securityHeaders({ isProduction: config.isProduction }));
   app.use(metrics.middleware);
   app.use(createStaticRouter({ distDir }));
   const jsonBody = express.json({ limit: '100kb' });
