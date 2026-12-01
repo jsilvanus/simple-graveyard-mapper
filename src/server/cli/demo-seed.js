@@ -1,4 +1,8 @@
 import { parseArgs } from 'node:util';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { createStorage } from '../storage/index.js';
+import { storeAsset } from '../maps/assets.js';
 import { loadConfig, ConfigError } from '../config.js';
 import { createPool } from '../db/pool.js';
 import { runMigrations } from '../db/migrate.js';
@@ -23,8 +27,15 @@ import { describeError } from './shared.js';
  */
 
 const TENANT = { slug: 'example', name: 'Example Parish' };
-const GRAVEYARD = { slug: 'main', name: 'Example graveyard', sort: 0 };
+const GRAVEYARD = { slug: 'main', name: 'Demo graveyard (map of a Finnish churchyard)', sort: 0 };
 const DEMO_SUB = 'dev:demo-seed';
+const DEMO_GRAVES_PER_LINE = 4;
+const MAP_FILE = fileURLToPath(
+  new URL('../../../demo/riihimaen-hautausmaa/map.svg', import.meta.url),
+);
+const BACKGROUND_FILE = fileURLToPath(
+  new URL('../../../demo/riihimaen-hautausmaa/hautausmaa-kartta-v1-image.jpg', import.meta.url),
+);
 
 /** Invented first and last names. None of them belongs to a real person. */
 const FIRST = [
@@ -42,50 +53,81 @@ const FIRST = [
 const LAST = ['Mallinen', 'Esimerkki', 'Testinen', 'Kuvitteellinen', 'Malliputi', 'Fiktiivi'];
 
 /**
- * Builds the invented map. Section I has lines 1 and 2 (sides a and b), section II
- * has line 12 with side a and b. Graves are staff-only points on their own layer.
+ * Builds the demo map: the Riihimäen hautausmaa sections (from
+ * demo/riihimaen-hautausmaa/map.svg, made by scripts/build-riihimaen-demo-map.mjs)
+ * plus invented mock lines and graves. The mock lines are not the real rows of the
+ * graveyard. They are placeholders that let the demo show search and filters until
+ * staff trace the real lines in the editor.
  *
+ * @param {string | null} [backgroundAssetId] uploaded background image, if any
  * @returns {{ svg: string, codes: string[] }}
  */
-export function demoMapSvg() {
+export function demoMapSvg(backgroundAssetId = null) {
+  const base = readFileSync(MAP_FILE, 'utf8');
+  const sections = [
+    ...base.matchAll(/<path id="[^"]*" data-kind="section" data-section="([^"]+)" d="([^"]+)"\/>/g),
+  ];
   const codes = [];
-  const graves = [];
-  const addGraves = (section, line, places, yBase) => {
-    for (let place = 1; place <= places; place += 1) {
-      for (const slot of ['a', 'b']) {
-        const code = `${section}.${line}.${place}.${slot}`;
-        codes.push(code);
-        const cx = 20 + place * 14;
-        const cy = yBase + (slot === 'a' ? 6 : 16);
-        graves.push(
-          `    <circle id="g-${section}-${line}-${place}-${slot}" data-kind="grave" data-section="${section}" data-line="${line}" data-grave="${place}" data-slot="${slot}" cx="${cx}" cy="${cy}" r="1"/>`,
-        );
-      }
+  const lineRows = [];
+  const graveRows = [];
+  for (const [, label, d] of sections) {
+    const box = bounds(d);
+    if (!box) continue;
+    const { minX, minY, maxX, maxY } = box;
+    const w = maxX - minX;
+    const h = maxY - minY;
+    const x1 = minX + w * 0.15;
+    const x2 = maxX - w * 0.15;
+    const y1 = minY + h * 0.4;
+    const y2 = minY + h * 0.6;
+    const count = DEMO_GRAVES_PER_LINE;
+    lineRows.push(
+      `    <polygon id="l-${label}-1-single" data-kind="line" data-section="${label}" data-line="1" data-side="single" data-start="0" data-end="2" data-grave-count="${count}" points="${x1.toFixed(2)},${y1.toFixed(2)} ${x2.toFixed(2)},${y1.toFixed(2)} ${x2.toFixed(2)},${y2.toFixed(2)} ${x1.toFixed(2)},${y2.toFixed(2)}"/>`,
+    );
+    for (let place = 1; place <= count; place += 1) {
+      const code = `${label}.1.${place}`;
+      codes.push(code);
+      const cx = x1 + ((x2 - x1) * (place - 0.5)) / count;
+      graveRows.push(
+        `    <circle id="g-${label}-1-${place}" data-kind="grave" data-section="${label}" data-line="1" data-grave="${place}" cx="${cx.toFixed(2)}" cy="${((y1 + y2) / 2).toFixed(2)}" r="${(w / 120).toFixed(2)}"/>`,
+      );
     }
-  };
-  addGraves('I', 1, 8, 20);
-  addGraves('II', 12, 7, 20);
-
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 240" data-sigma-schema="1">
-  <title>Example graveyard (invented demo map)</title>
-  <g data-layer="sections" data-name="Sections" data-visible-default="true" data-sort="0">
-    <polygon id="s-I" data-kind="section" data-section="I" points="0,0 190,0 190,120 0,120"/>
-    <polygon id="s-II" data-kind="section" data-section="II" points="210,0 400,0 400,240 210,240"/>
-  </g>
-  <g data-layer="lines" data-name="Lines" data-visible-default="true" data-sort="1">
-    <polygon id="l-I-1-a" data-kind="line" data-section="I" data-line="1" data-side="a" data-start="0" data-end="2" data-grave-count="8" data-midline="0,60 190,60" points="0,0 190,0 190,60 0,60"/>
-    <polygon id="l-I-1-b" data-kind="line" data-section="I" data-line="1" data-side="b" data-start="0" data-end="2" data-grave-count="8" data-midline="0,60 190,60" points="0,60 190,60 190,120 0,120"/>
-    <polygon id="l-II-12-single" data-kind="line" data-section="II" data-line="12" data-side="single" data-start="0" data-end="2" data-grave-count="7" data-midline="210,120 400,120" points="210,0 400,0 400,240 210,240"/>
-  </g>
-  <g data-layer="graves" data-name="Graves" data-visible-default="false" data-sort="2">
-${graves.join('\n')}
-  </g>
-  <g data-layer="buildings" data-name="Buildings" data-visible-default="true" data-sort="3">
-    <polygon id="f-chapel" data-kind="building" data-name="Chapel" points="200,180 240,180 240,220 200,220"/>
-  </g>
-</svg>
-`;
+  }
+  const background = backgroundAssetId
+    ? `  <g data-layer="background" data-asset="${backgroundAssetId}" data-dx="0" data-dy="0" data-scale="1" data-opacity="0.6" data-visible-default="true"/>\n`
+    : '';
+  const svg = base
+    .replace(/\n<\/svg>\s*$/, '')
+    .replace(/(<svg[^>]*>\n)/, `$1${background}`)
+    .concat(
+      `\n  <g data-layer="lines" data-name="Mock lines (invented)" data-visible-default="true" data-sort="1">\n${lineRows.join('\n')}\n  </g>`,
+      `\n  <g data-layer="graves" data-name="Mock graves (invented)" data-visible-default="false" data-sort="2">\n${graveRows.join('\n')}\n  </g>`,
+      '\n</svg>\n',
+    );
   return { svg, codes };
+}
+
+/**
+ * Bounding box of an SVG path `d` made of M/L/C/Z commands. The control points of
+ * curves are included, so the box is a little large. That is fine for mock lines.
+ *
+ * @param {string} d
+ * @returns {{ minX: number, minY: number, maxX: number, maxY: number } | null}
+ */
+function bounds(d) {
+  const nums = (d.match(/-?\d+(?:\.\d+)?/g) ?? []).map(Number);
+  if (nums.length < 4) return null;
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  for (let i = 0; i + 1 < nums.length; i += 2) {
+    minX = Math.min(minX, nums[i]);
+    maxX = Math.max(maxX, nums[i]);
+    minY = Math.min(minY, nums[i + 1]);
+    maxY = Math.max(maxY, nums[i + 1]);
+  }
+  return { minX, minY, maxX, maxY };
 }
 
 /**
@@ -150,10 +192,21 @@ async function main() {
 
     const tenant = await createTenant(pool, TENANT);
     const graveyard = await createGraveyard(pool, { tenantSlug: TENANT.slug, ...GRAVEYARD });
-    const { svg, codes } = demoMapSvg();
-    const graves = demoGraves(codes);
+    const graves = [];
+    const storage = createStorage(config.storage);
+    const backgroundBuffer = readFileSync(BACKGROUND_FILE);
 
     await withTenant(pool, tenant.id, async (client) => {
+      const asset = await storeAsset(client, {
+        tenantId: tenant.id,
+        graveyardId: graveyard.id,
+        userSub: DEMO_SUB,
+        kind: 'background',
+        buffer: backgroundBuffer,
+        storage,
+      });
+      const { svg, codes } = demoMapSvg(asset.row.id);
+      graves.push(...demoGraves(codes));
       await saveWorkingText(client, {
         tenantId: tenant.id,
         graveyardId: graveyard.id,
@@ -186,7 +239,7 @@ async function main() {
         );
       }
       // Deny list: one place and one wildcard, both written with the same parser staff use.
-      for (const entry of ['I.1.8', 'II.12.6.*']) {
+      for (const entry of ['3.1.4', '29.1.*']) {
         const parsed = parseDenyEntry(entry);
         if (!parsed.ok) throw new Error(`bad demo deny entry ${entry}`);
         await addDeniedCode(client, {
@@ -201,7 +254,7 @@ async function main() {
         tenantId: tenant.id,
         graveyardId: graveyard.id,
         input: {
-          grave_code: 'I.1.3.a',
+          grave_code: '3.1.2',
           reason: 'Demo request from a relative',
           contact_email: 'relative@example.invalid',
         },
