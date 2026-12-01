@@ -80,4 +80,3 @@ Then run:
 ```bash
 DATABASE_URL=postgres://sigma:sigma_dev_password@localhost:5433/sigma_dev npm run test:integration
 ```
-
