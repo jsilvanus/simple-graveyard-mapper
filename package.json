@@ -4,7 +4,7 @@
   "description": "Sigma: trace graveyard plans into SVG maps, publish versioned maps and let the public find grave locations.",
   "private": true,
   "type": "module",
-  "license": "UNLICENSED",
+  "license": "EUPL-1.2",
   "engines": {
     "node": ">=24"
   },

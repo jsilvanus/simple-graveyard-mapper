@@ -158,3 +158,10 @@ Then run:
 ```bash
 DATABASE_URL=postgres://sigma:sigma_dev_password@localhost:5433/sigma_dev npm run test:integration
 ```
+
+## License
+
+Licensed under the European Union Public Licence v. 1.2 (EUPL-1.2), see [LICENSE](LICENSE).
+New dependencies must have a licence compatible with EUPL-1.2 (for example MIT, ISC, BSD,
+Apache-2.0 or MPL-2.0). Note that this licence covers the code only; grave data served by the
+application is governed by each tenant's terms (see the TDM reservation notices).
