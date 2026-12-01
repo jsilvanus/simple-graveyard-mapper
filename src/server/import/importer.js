@@ -122,11 +122,11 @@ export async function createDryRun(client, input) {
     throw new HttpError(400, 'The file could not be read');
   }
 
-  const [denied, graves, mappedLines] = await Promise.all([
-    loadDenied(client, input.graveyardId),
-    loadGraves(client, input.graveyardId),
-    loadMappedLines(client, input.graveyardId),
-  ]);
+  // One client runs one query at a time: pg queues concurrent queries on the
+  // same client, and a Promise.all here only triggers its deprecation warning.
+  const denied = await loadDenied(client, input.graveyardId);
+  const graves = await loadGraves(client, input.graveyardId);
+  const mappedLines = await loadMappedLines(client, input.graveyardId);
   const result = classify({
     rawRows,
     adapter,
