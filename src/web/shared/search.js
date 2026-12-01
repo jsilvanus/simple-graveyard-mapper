@@ -4,6 +4,7 @@
 // through onClear; the map decides how to show it (mapView.highlightGrave).
 import { requestJson } from './api.js';
 import { t } from './i18n/fi.js';
+import { openRequestDialog } from './requests.js';
 
 /** Shortest name the server accepts. */
 const NAME_MIN = 3;
@@ -110,9 +111,29 @@ export function mountSearch(container, options) {
     cardList,
     make(doc, 'div', { class: 'sm-card-actions' }, [reportButton, hideButton]),
   ]);
+  // Not tied to a grave: reports something wrong on the map itself.
+  const generalReport = make(
+    doc,
+    'button',
+    { type: 'button', class: 'sm-report-general', 'data-action': 'report-error-general' },
+    [t('requests.reportGeneral')],
+  );
 
   container.replaceChildren(
-    make(doc, 'div', { class: 'sm-search' }, [form, count, list, more, card]),
+    make(doc, 'div', { class: 'sm-search' }, [form, count, list, more, card, generalReport]),
+  );
+
+  /** The grave code of the card on screen, for the request buttons. */
+  let cardCode = null;
+  const requestBase = () => base;
+  reportButton.addEventListener('click', () =>
+    openRequestDialog(doc, { kind: 'error', base: requestBase(), graveCode: cardCode }),
+  );
+  hideButton.addEventListener('click', () =>
+    openRequestDialog(doc, { kind: 'hide', base: requestBase(), graveCode: cardCode }),
+  );
+  generalReport.addEventListener('click', () =>
+    openRequestDialog(doc, { kind: 'error', base: requestBase(), graveCode: null }),
   );
 
   /** @param {string} text */
@@ -169,6 +190,7 @@ export function mountSearch(container, options) {
   };
 
   const hideCard = () => {
+    cardCode = null;
     card.hidden = true;
     cardList.replaceChildren();
     reportButton.hidden = true;
@@ -178,6 +200,7 @@ export function mountSearch(container, options) {
   /** @param {string} code */
   const locate = async (code) => {
     const mine = ++seq;
+    cardCode = code;
     card.hidden = false;
     cardList.replaceChildren(make(doc, 'li', {}, [t('search.locating')]));
     let locateResult = null;
@@ -192,6 +215,8 @@ export function mountSearch(container, options) {
     }
     if (mine !== seq) return;
     cardList.replaceChildren(...cardLines(locateResult).map((line) => make(doc, 'li', {}, [line])));
+    reportButton.hidden = false;
+    hideButton.hidden = false;
     if (locateResult) options.onLocate?.(locateResult);
     else options.onClear?.();
   };

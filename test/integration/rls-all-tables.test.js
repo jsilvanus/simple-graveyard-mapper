@@ -42,6 +42,10 @@ const SEEDS = {
     VALUES ($1, $2, 'II.1.1', 'II', 1, 1, 'Name ' || $3)`,
   denied_codes: `INSERT INTO denied_codes (tenant_id, graveyard_id, grave_code, created_by)
     VALUES ($1, $2, 'II.1.2', 'tester')`,
+  hide_requests: `INSERT INTO hide_requests (tenant_id, graveyard_id, grave_code, reason, contact_email)
+    VALUES ($1, $2, 'II.1.4', 'syy', 'owner@example.org')`,
+  error_reports: `INSERT INTO error_reports (tenant_id, graveyard_id, message, contact_email)
+    VALUES ($1, $2, 'virhe', 'owner@example.org')`,
 };
 
 /** Passes only the parameters a statement uses (Postgres rejects extra ones). */
@@ -101,7 +105,7 @@ describe('every tenant-owned table has row-level security', () => {
     await owner.end();
   });
 
-  it('finds the tenant-owned tables from migrations 001 to 005', () => {
+  it('finds the tenant-owned tables from migrations 001 to 007', () => {
     for (const table of [...Object.keys(SEEDS), 'import_rows', 'graveyards']) {
       assert.ok(tenantTables.includes(table), `${table} has a tenant_id column`);
     }

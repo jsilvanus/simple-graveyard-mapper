@@ -4,6 +4,7 @@ import { createPool } from './db/pool.js';
 import { configureServer } from './middleware/server.js';
 import { createLogger } from './logger.js';
 import { createMetrics } from './services/metrics.js';
+import { startRetentionSchedule } from './jobs/retention.js';
 
 let config;
 try {
@@ -20,6 +21,10 @@ const logger = createLogger(config.logLevel);
 const pool = createPool(config);
 const metrics = createMetrics();
 const app = buildApp({ config, pool, logger, metrics });
+
+if (!config.retentionDisabled) {
+  startRetentionSchedule({ pool, days: config.contactRetentionDays, logger });
+}
 
 if (!config.metricsBearerToken && !config.isProduction) {
   logger.warn('METRICS_BEARER_TOKEN is not set; /metrics is open in this environment');
