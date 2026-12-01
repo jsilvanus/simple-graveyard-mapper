@@ -1,0 +1,227 @@
+/**
+ * Environment contract for Sigma (docs/implementation-plan.md, section 2).
+ *
+ * loadConfig() validates every variable up front and throws a ConfigError that
+ * lists all problems at once, so a misconfigured deploy fails at start-up.
+ */
+
+const NODE_ENVS = ['development', 'test', 'production'];
+const AUTH_MODES = ['oidc', 'local', 'both', 'dev'];
+const STORAGE_DRIVERS = ['local', 's3'];
+const LOG_LEVELS = ['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent'];
+const DEV_SESSION_SECRET = 'development-only-session-secret-not-for-production';
+
+export class ConfigError extends Error {
+  /** @param {string[]} problems */
+  constructor(problems) {
+    super(`Invalid configuration:\n  - ${problems.join('\n  - ')}`);
+    this.name = 'ConfigError';
+    this.problems = problems;
+  }
+}
+
+/**
+ * @param {Record<string, string | undefined>} [env] defaults to process.env
+ * @returns {Readonly<object>} validated, frozen configuration
+ */
+export function loadConfig(env = process.env) {
+  /** @type {string[]} */
+  const problems = [];
+
+  const read = (key) => {
+    const value = env[key];
+    if (typeof value !== 'string') return undefined;
+    const trimmed = value.trim();
+    return trimmed === '' ? undefined : trimmed;
+  };
+
+  const readInt = (key, fallback, { min, max }) => {
+    const raw = read(key);
+    if (raw === undefined) return fallback;
+    const value = /^\d+$/.test(raw) ? Number(raw) : Number.NaN;
+    if (!Number.isSafeInteger(value) || value < min || value > max) {
+      problems.push(`${key} must be a whole number from ${min} to ${max}`);
+      return fallback;
+    }
+    return value;
+  };
+
+  const readOneOf = (key, allowed, fallback) => {
+    const raw = read(key);
+    if (raw === undefined) return fallback;
+    if (!allowed.includes(raw)) {
+      problems.push(`${key} must be one of: ${allowed.join(', ')}`);
+      return fallback;
+    }
+    return raw;
+  };
+
+  const readUrl = (key) => {
+    const raw = read(key);
+    if (raw === undefined) return undefined;
+    let valid = false;
+    try {
+      const url = new URL(raw);
+      valid = url.protocol === 'http:' || url.protocol === 'https:';
+    } catch {
+      valid = false;
+    }
+    if (!valid) {
+      problems.push(`${key} must be an http(s) URL`);
+      return undefined;
+    }
+    return raw.replace(/\/+$/, '');
+  };
+
+  const readBool = (key, fallback) => {
+    const raw = read(key);
+    if (raw === undefined) return fallback;
+    const lower = raw.toLowerCase();
+    if (['true', '1', 'yes'].includes(lower)) return true;
+    if (['false', '0', 'no'].includes(lower)) return false;
+    problems.push(`${key} must be true or false`);
+    return fallback;
+  };
+
+  const nodeEnv = readOneOf('NODE_ENV', NODE_ENVS, 'development');
+  const isProduction = nodeEnv === 'production';
+
+  const port = readInt('PORT', 3000, { min: 1, max: 65535 });
+  const logLevel = readOneOf('LOG_LEVEL', LOG_LEVELS, 'info');
+  const baseUrl = readUrl('BASE_URL') ?? (isProduction ? undefined : 'http://localhost:3000');
+  if (isProduction && !baseUrl) problems.push('BASE_URL is required in production');
+
+  const databaseUrl = read('DATABASE_URL');
+  const dbUser = read('DB_USER');
+  const dbPassword = read('DB_PASSWORD');
+  if (!databaseUrl && (!dbUser || !dbPassword)) {
+    problems.push('Set DATABASE_URL, or both DB_USER and DB_PASSWORD');
+  }
+  const database = Object.freeze({
+    url: databaseUrl,
+    host: read('DB_HOST') ?? 'localhost',
+    port: readInt('DB_PORT', 5432, { min: 1, max: 65535 }),
+    user: dbUser,
+    password: dbPassword,
+    name: read('DB_NAME') ?? 'sigma',
+  });
+
+  let sessionSecret = read('SESSION_SECRET');
+  if (!sessionSecret) {
+    if (isProduction) problems.push('SESSION_SECRET is required in production');
+    else sessionSecret = DEV_SESSION_SECRET;
+  } else if (isProduction && sessionSecret.length < 32) {
+    problems.push('SESSION_SECRET must be at least 32 characters in production');
+  }
+
+  const authMode = readOneOf('AUTH_MODE', AUTH_MODES, isProduction ? undefined : 'dev');
+  if (!authMode) {
+    problems.push(`AUTH_MODE is required in production (one of: ${AUTH_MODES.join(', ')})`);
+  }
+  if (authMode === 'dev' && isProduction) {
+    problems.push('AUTH_MODE=dev is refused in production');
+  }
+
+  const adminPassword = read('ADMIN_PASSWORD');
+  if (authMode === 'local' || authMode === 'both') {
+    if (!adminPassword) {
+      problems.push(`ADMIN_PASSWORD is required when AUTH_MODE is ${authMode}`);
+    } else if (isProduction && adminPassword.length < 12) {
+      problems.push('ADMIN_PASSWORD must be at least 12 characters in production');
+    }
+  }
+
+  const oidc = Object.freeze({
+    issuer: read('OIDC_ISSUER'),
+    clientId: read('OIDC_CLIENT_ID'),
+    clientSecret: read('OIDC_CLIENT_SECRET'),
+    groupsClaim: read('OIDC_GROUPS_CLAIM') ?? 'groups',
+    groupPrefix: read('OIDC_GROUP_PREFIX') ?? 'parish/',
+    platformAdminGroup: read('OIDC_PLATFORM_ADMIN_GROUP'),
+  });
+  if (authMode === 'oidc' || authMode === 'both') {
+    if (!oidc.issuer) problems.push(`OIDC_ISSUER is required when AUTH_MODE is ${authMode}`);
+    if (!oidc.clientId) problems.push(`OIDC_CLIENT_ID is required when AUTH_MODE is ${authMode}`);
+    if (!oidc.clientSecret) {
+      problems.push(`OIDC_CLIENT_SECRET is required when AUTH_MODE is ${authMode}`);
+    }
+  }
+
+  const storageDriver = readOneOf('STORAGE_DRIVER', STORAGE_DRIVERS, 'local');
+  const s3 = Object.freeze({
+    endpoint: read('S3_ENDPOINT'),
+    region: read('S3_REGION'),
+    bucket: read('S3_BUCKET'),
+    accessKeyId: read('S3_ACCESS_KEY_ID'),
+    secretAccessKey: read('S3_SECRET_ACCESS_KEY'),
+    forcePathStyle: readBool('S3_FORCE_PATH_STYLE', false),
+  });
+  if (storageDriver === 's3') {
+    if (!s3.bucket) problems.push('S3_BUCKET is required when STORAGE_DRIVER=s3');
+    if (!s3.region) problems.push('S3_REGION is required when STORAGE_DRIVER=s3');
+    if (Boolean(s3.accessKeyId) !== Boolean(s3.secretAccessKey)) {
+      problems.push('S3_ACCESS_KEY_ID and S3_SECRET_ACCESS_KEY must be set together');
+    }
+  }
+
+  const corsOrigins = (read('CORS_ORIGINS') ?? '')
+    .split(',')
+    .map((origin) => origin.trim())
+    .filter((origin) => origin.length > 0);
+  for (const origin of corsOrigins) {
+    let exact = false;
+    try {
+      exact = new URL(origin).origin === origin;
+    } catch {
+      exact = false;
+    }
+    if (!exact) {
+      problems.push(
+        `CORS_ORIGINS entry "${origin}" must be an exact origin such as https://example.org`,
+      );
+    }
+  }
+
+  const metricsBearerToken = read('METRICS_BEARER_TOKEN');
+  if (metricsBearerToken && metricsBearerToken.length < 16) {
+    problems.push('METRICS_BEARER_TOKEN must be at least 16 characters');
+  }
+
+  const contactRetentionDays = readInt('CONTACT_RETENTION_DAYS', 30, { min: 1, max: 3650 });
+
+  const mailRelayUrl = readUrl('MAIL_RELAY_URL');
+  const mailRelayToken = read('MAIL_RELAY_TOKEN');
+  if (Boolean(mailRelayUrl) !== Boolean(mailRelayToken)) {
+    problems.push('MAIL_RELAY_URL and MAIL_RELAY_TOKEN must be set together');
+  }
+  const staffNotifyEmail = read('STAFF_NOTIFY_EMAIL');
+  if (staffNotifyEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(staffNotifyEmail)) {
+    problems.push('STAFF_NOTIFY_EMAIL must be an email address');
+  }
+
+  if (problems.length > 0) throw new ConfigError(problems);
+
+  return Object.freeze({
+    nodeEnv,
+    isProduction,
+    port,
+    logLevel,
+    baseUrl,
+    database,
+    sessionSecret,
+    auth: Object.freeze({ mode: authMode, adminPassword, oidc }),
+    storage: Object.freeze({
+      driver: storageDriver,
+      localDir: read('STORAGE_LOCAL_DIR') ?? './data/assets',
+      s3,
+    }),
+    corsOrigins: Object.freeze(corsOrigins),
+    metricsBearerToken,
+    contactRetentionDays,
+    mail: Object.freeze({
+      relayUrl: mailRelayUrl,
+      relayToken: mailRelayToken,
+      staffNotifyEmail,
+    }),
+  });
+}
