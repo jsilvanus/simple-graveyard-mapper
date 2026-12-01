@@ -804,7 +804,7 @@ Open (do not block the start):
 | ----- | ----------- | --- |
 | P1    | done        | #2  |
 | P2    | done        | #6  |
-| P3    | not started |     |
+| P3    | done        | #5  |
 | P4    | not started |     |
 | P5    | not started |     |
 | P6    | not started |     |

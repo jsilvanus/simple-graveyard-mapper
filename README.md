@@ -53,6 +53,41 @@ missing, and it refuses `AUTH_MODE=dev`.
 
 Errors are JSON: `{ "error": "..." }`.
 
+## Authentication and admin API (P3)
+
+`AUTH_MODE` selects the sign-in method. Sessions are server-side rows in `sessions`. The cookie
+`sigma_sid` holds a random id signed with `SESSION_SECRET`, and only its SHA-256 is stored. The
+cookie is `HttpOnly`, `SameSite=Lax`, `Secure` in production, and its path comes from `BASE_URL`.
+Sessions expire after 8 hours idle and 24 hours absolute.
+
+- `oidc` or `both`: `GET /auth/login` and `GET /auth/callback` (authorization code, PKCE, state and
+  nonce). `POST /auth/logout` ends the session and redirects to the issuer's end-session endpoint
+  when it has one.
+- `local` or `both`: `POST /auth/local` with `{"password"}`, checked against `ADMIN_PASSWORD` in
+  constant time. Five failures lock an address for 15 minutes. This login is platform admin only.
+- `dev`: `GET /auth/dev?user=<id>` signs in a user from `test/fixtures/auth/dev-users.json`.
+  Refused in production.
+
+Rights come from groups `<OIDC_GROUP_PREFIX><tenant>/sigma-<right>`, for example
+`parish/example/sigma-map`, with rights `view`, `map`, `import`, `graves`, `requests` and `admin`.
+Group rights apply to every graveyard of the tenant. `graveyard_grants` adds rights for one
+graveyard. `admin` implies all rights. Group rights are read at sign-in, so a change takes effect
+at the next sign-in.
+
+Admin API (`/api/admin`, signed-in users only):
+
+| Route                                                  | Needs                                                                 |
+| ------------------------------------------------------ | --------------------------------------------------------------------- |
+| `GET /me`                                              | any signed-in user; lists the tenants and graveyards the user can see |
+| `GET/POST /tenants`, `PATCH /tenants/:tenant`          | platform admin                                                        |
+| `GET /t/:tenant/graveyards`                            | tenant `view` (group rights)                                          |
+| `POST/PATCH/DELETE /t/:tenant/graveyards[/:graveyard]` | tenant `admin` (group rights)                                         |
+| `GET/PUT/DELETE /t/:tenant/g/:graveyard/grants[/:sub]` | `admin` on that graveyard (group or grant)                            |
+
+Every mutation writes exactly one row to `audit_events` in the same transaction. Contact fields
+(`contact_email`, `contact_phone`, `email`, `phone`) are removed from audit payloads at any depth.
+State-changing requests must send an `Origin` (or `Referer`) header matching `BASE_URL`.
+
 ## Tenancy and row-level security
 
 Every tenant-owned table has `tenant_id`. Row-level security is enabled and forced on each of
