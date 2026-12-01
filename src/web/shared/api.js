@@ -22,6 +22,9 @@ export class ApiError extends Error {
  * ApiError whose message comes from the server's `{ error }` field.
  *
  * @param {string} url
+ * A FormData body is sent as is, so the browser sets the multipart boundary.
+ *
+ * @param {string} url
  * @param {{ method?: string, body?: unknown, headers?: Record<string, string>, signal?: AbortSignal }} [options]
  * @returns {Promise<any>} parsed JSON, or null for an empty body
  */
@@ -71,7 +74,9 @@ async function send(url, { method, body, headers, signal, accept }) {
     headers: { Accept: accept, ...headers },
     signal,
   };
-  if (body !== undefined) {
+  if (body instanceof FormData) {
+    init.body = body;
+  } else if (body !== undefined) {
     init.body = JSON.stringify(body);
     init.headers['Content-Type'] = 'application/json';
   }

@@ -15,6 +15,7 @@ import { HttpError } from '../middleware/errors.js';
 import { SLUG_PATTERN } from '../services/tenancy.js';
 import { createMapRouter } from './maps.js';
 import { createGraveRouter } from './graves.js';
+import { createFeatureRouter } from './features.js';
 
 const slugSchema = z
   .string()
@@ -429,6 +430,7 @@ export function createAdminRouter({ config, pool, storage = createStorage(config
 
   router.use(createMapRouter({ pool, storage }));
   router.use(createGraveRouter({ pool }));
+  router.use(createFeatureRouter({ pool }));
 
   return router;
 }
