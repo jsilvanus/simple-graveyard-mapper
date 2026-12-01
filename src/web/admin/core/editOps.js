@@ -299,7 +299,8 @@ export function pathToPolygon(d, tolerance = DEFAULT_CONVERT_TOLERANCE) {
   for (const { cmd, args } of commands) {
     const rel = cmd === cmd.toLowerCase();
     const up = cmd.toUpperCase();
-    const at = (i) => (rel ? { x: cur.x + args[i], y: cur.y + args[i + 1] } : { x: args[i], y: args[i + 1] });
+    const at = (i) =>
+      rel ? { x: cur.x + args[i], y: cur.y + args[i + 1] } : { x: args[i], y: args[i + 1] };
 
     if (up === 'M') {
       subpaths += 1;
@@ -335,7 +336,7 @@ export function pathToPolygon(d, tolerance = DEFAULT_CONVERT_TOLERANCE) {
       }
       lastCtrl = null;
     } else if (up === 'C' || up === 'S') {
-      for (let i = 0; i + 1 < args.length; ) {
+      for (let i = 0; i + 1 < args.length;) {
         let c1;
         if (up === 'C') {
           c1 = at(i);

@@ -86,11 +86,7 @@ export function createCanvas(host, handlers = {}) {
   svg.addEventListener('pointermove', (e) => {
     const { sx, sy } = local(e);
     if (panning && panning.pointerId === e.pointerId) {
-      vp = panBy(
-        { ...vp, panX: panning.panX, panY: panning.panY },
-        sx - panning.x,
-        sy - panning.y,
-      );
+      vp = panBy({ ...vp, panX: panning.panX, panY: panning.panY }, sx - panning.x, sy - panning.y);
       applyTransform();
       return;
     }
