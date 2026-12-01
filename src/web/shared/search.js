@@ -5,6 +5,7 @@
 import { requestJson } from './api.js';
 import { t } from './i18n/fi.js';
 import { openRequestDialog } from './requests.js';
+import { renderTdmNotice } from './tdmNotice.js';
 
 /** Shortest name the server accepts. */
 const NAME_MIN = 3;
@@ -108,10 +109,16 @@ export function mountSearch(container, options) {
     { type: 'button', hidden: true, 'data-action': 'request-hide' },
     [t('search.requestHide')],
   );
+  const cardNotice = make(doc, 'div', { class: 'sm-card-notice' });
   const card = make(doc, 'section', { class: 'sm-card', 'aria-live': 'polite', hidden: true }, [
     cardList,
     make(doc, 'div', { class: 'sm-card-actions' }, [reportButton, hideButton]),
+    cardNotice,
   ]);
+  // The TDM notice (P12): under the results and in the locate card. Set from the server's notice.
+  const noticeHost = make(doc, 'div', { class: 'sm-search-notice' });
+  /** @type {object | null} */
+  let lastNotice = null;
   // Not tied to a grave: reports something wrong on the map itself.
   const generalReport = make(
     doc,
@@ -121,7 +128,15 @@ export function mountSearch(container, options) {
   );
 
   container.replaceChildren(
-    make(doc, 'div', { class: 'sm-search' }, [form, count, list, more, card, generalReport]),
+    make(doc, 'div', { class: 'sm-search' }, [
+      form,
+      count,
+      list,
+      more,
+      card,
+      generalReport,
+      noticeHost,
+    ]),
   );
 
   /** The grave code of the card on screen, for the request buttons. */
@@ -185,6 +200,10 @@ export function mountSearch(container, options) {
         hideCard();
       }
       appendResults(data.results);
+      if (data.notice) {
+        lastNotice = data.notice;
+        noticeHost.replaceChildren(renderTdmNotice(doc, data.notice));
+      }
       shown += data.results.length;
       cursor = data.next_cursor;
       more.hidden = !cursor;
@@ -221,6 +240,8 @@ export function mountSearch(container, options) {
     }
     if (mine !== seq) return;
     cardList.replaceChildren(...cardLines(locateResult).map((line) => make(doc, 'li', {}, [line])));
+    const cardText = locateResult?.notice ?? lastNotice;
+    cardNotice.replaceChildren(cardText ? renderTdmNotice(doc, cardText) : '');
     reportButton.hidden = false;
     hideButton.hidden = false;
     if (locateResult) options.onLocate?.(locateResult);

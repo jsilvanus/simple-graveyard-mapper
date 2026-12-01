@@ -14,6 +14,7 @@ describe('renderPublicPage', () => {
     graveyard: 'main',
     name: 'Ylä & "Ala" <hautausmaa>',
     entry: { file: 'assets/public-abc123.js', css: [] },
+    tdmPolicy: 'https://maps.example.test/prefix/api/public/parish/tdm-policy.json',
   });
 
   it('escapes the graveyard name in the title, OG tags and data attributes', () => {
@@ -30,6 +31,14 @@ describe('renderPublicPage', () => {
     assert.ok(!/<script(?![^>]*\bsrc=)/.test(html));
     assert.ok(!html.includes('<style'));
     assert.ok(!/\sstyle="/.test(html));
+  });
+
+  it('carries the TDM reservation and the tenant policy as meta tags', () => {
+    assert.match(html, /<meta name="tdm-reservation" content="1">/);
+    assert.match(
+      html,
+      /<meta name="tdm-policy" content="https:\/\/maps\.example\.test\/prefix\/api\/public\/parish\/tdm-policy\.json">/,
+    );
   });
 
   it('points the viewer at the public API', () => {

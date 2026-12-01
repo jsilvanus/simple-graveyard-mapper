@@ -132,6 +132,24 @@ export const strings = {
   'graves.forbidden': 'Sinulla ei ole oikeutta tähän.',
   'graves.generic': 'Tapahtui virhe.',
   'graves.codeDenied': 'Haudan koodi on estolistalla, joten haudaa ei voi näyttää.',
+  // TDM reservation notice (P12). Generic defaults, used when a tenant leaves a text empty.
+  'tdm.title': 'Tietojen käyttö',
+  'tdm.noticeDefault':
+    'Hautatiedot ovat vain henkilökohtaiseen käyttöön. Kaikenlainen teksti- ja tiedonlouhinta on kielletty.',
+  'tdm.requestDefault': 'Hautatietoja voi pyytää: {name} ({email}).',
+  'tdm.requestDefaultName': 'Hautatietoja voi pyytää: {name}.',
+  'tdm.requestDefaultEmail': 'Hautatietoja voi pyytää: {email}.',
+  'tdm.settingsHint':
+    'Nämä tekstit näkyvät julkisilla sivuilla ja hakutuloksissa. Jätä kenttä tyhjäksi, niin käytetään yleistä oletusta.',
+  'tdm.rightsHolderName': 'Oikeudenhaltija (nimi)',
+  'tdm.rightsHolderEmail': 'Oikeudenhaltijan sähköposti',
+  'tdm.policyUrl': 'Oma käyttöehtosivu (https://…, valinnainen)',
+  'tdm.noticeText': 'Ilmoitus (enintään 1000 merkkiä)',
+  'tdm.requestText': 'Pyyntöohje, {name} ja {email} täydentyvät (enintään 1000 merkkiä)',
+  'tdm.save': 'Tallenna',
+  'tdm.saved': 'Tiedot tallennettu.',
+  'tdm.failed': 'Tallennus epäonnistui.',
+  'tdm.preview': 'Näin ilmoitus näkyy:',
   // Admin app (keys are camelCase).
   appTitle: 'Sigma ylläpito',
   signIn: 'Kirjaudu sisään',

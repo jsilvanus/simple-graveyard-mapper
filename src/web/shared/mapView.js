@@ -1,4 +1,5 @@
 import { requestJson, requestText } from './api.js';
+import { renderTdmNotice } from './tdmNotice.js';
 import { strings, t } from './i18n/fi.js';
 import { MAP_VIEW_CSS } from './mapViewStyles.js';
 import { attachFeaturePopups } from '../public/features.js';
@@ -556,6 +557,9 @@ export async function mountMapView(container, options) {
   state.enabled = initialLayers(state.meta, options.layers);
   state.bgOn = Boolean(state.meta?.background?.visible_default);
   buildLayerControls(state.meta);
+  if (state.meta?.notice) {
+    ui.notice.replaceChildren(renderTdmNotice(doc, state.meta.notice));
+  }
   try {
     await loadMap({ firstLoad: true, zoomHighlight: Boolean(state.highlight) });
     if (!state.highlight) setStatus('');
@@ -643,9 +647,12 @@ function buildUi(doc, options) {
   if (options.height) /** @type {HTMLElement} */ (viewport).style.height = options.height;
   const status = make('div', { class: 'sm-status', role: 'status', 'aria-live': 'polite' });
 
-  wrap.append(toolbar, viewport, status);
+  // The TDM notice (P12) is filled once the meta is loaded; it is never collapsed.
+  const notice = make('div', { class: 'sm-tdm-host' });
+  wrap.append(toolbar, viewport, status, notice);
   return {
     wrap,
+    notice: /** @type {HTMLElement} */ (notice),
     svg,
     viewport: /** @type {HTMLElement} */ (viewport),
     status: /** @type {HTMLElement} */ (status),

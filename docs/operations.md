@@ -92,6 +92,23 @@ Buckets stay private. The app serves files itself.
 | ---------------------- | -------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
 | `METRICS_BEARER_TOKEN` | no       | unset   | At least 16 characters. When set, `GET /metrics` needs `Authorization: Bearer <token>`. In production, unset means `/metrics` answers 404. |
 
+## TDM reservation
+
+Sigma reserves its data against text and data mining (TDM), machine-readably
+(W3C TDMRep) and for people. Nothing needs configuring for the reservation itself:
+`tdm-reservation: 1` and the generated policy are always served. What a tenant
+sets is the wording and the contact, in the admin under "Tietojen käyttö" (or
+through `PATCH /api/admin/t/:tenant/settings`, see `docs/api.md`).
+
+The file `/.well-known/tdmrep.json` **must be reachable at the host root**, which
+TDMRep requires. When Sigma runs under a path prefix (see "Running behind a path
+prefix"), the reverse proxy must route `/.well-known/tdmrep.json` to the app as
+well, or the file is not found there. Without it, the headers and meta tags still
+carry the reservation alone.
+
+Tenants may point `tdm-policy` at their own policy page (`tdm_policy_url`, https).
+The generated policy at `/api/public/:tenant/tdm-policy.json` stays served either way.
+
 ## Migrations
 
 Migrations are SQL files in `migrations/`, numbered and applied in filename order.
@@ -102,7 +119,7 @@ npm run db:migrate      # applies pending migrations, reports which ran
 ```
 
 Run migrations before starting a new version. The app does not run them itself.
-The next file is `006_…`; `004` and `005` are the features and graves tables.
+Migration `006` is not used. `008_tdm.sql` adds the tenant TDM settings. The next free file is `009_…`.
 
 ## Backups and restore
 

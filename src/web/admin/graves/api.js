@@ -16,6 +16,7 @@ export function graveyardBase(ctx) {
 export function gravesApi(ctx) {
   const base = graveyardBase(ctx);
   return {
+    tdmNotice: () => requestJson(`../api/admin/t/${encodeURIComponent(ctx.tenant)}/tdm-notice`),
     list: (query) => requestJson(`${base}/graves?${new URLSearchParams(query)}`),
     setStatus: (id, status) =>
       requestJson(`${base}/graves/${encodeURIComponent(id)}`, {

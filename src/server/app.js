@@ -12,6 +12,8 @@ import { createMetricsRouter } from './routes/metrics.js';
 import { createPublicRouter } from './routes/public.js';
 import { createPublicPageRouter } from './routes/publicPages.js';
 import { createStaticRouter } from './routes/static.js';
+import { createWellKnownRouter } from './routes/tdm.js';
+import { tdmHeaders } from './tdm/headers.js';
 import { createStorage } from './storage/index.js';
 
 /** Build output (vite build): browser bundles and the embed script. */
@@ -55,6 +57,8 @@ export function buildApp({
     }),
   );
   app.use(securityHeaders({ isProduction: config.isProduction }));
+  // TDM reservation: tdm-reservation on every response, tdm-policy on tenant paths (P12).
+  app.use(tdmHeaders({ pool, baseUrl: config.baseUrl }));
   app.use(metrics.middleware);
   app.use(createStaticRouter({ distDir }));
   const jsonBody = express.json({ limit: '100kb' });
@@ -63,6 +67,7 @@ export function buildApp({
   );
 
   app.use(createHealthRouter({ pool }));
+  app.use(createWellKnownRouter({ pool, baseUrl: config.baseUrl }));
   app.use(createMetricsRouter({ config, metrics }));
 
   app.use(sessionMiddleware({ config, pool }));

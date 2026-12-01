@@ -41,7 +41,64 @@ returned.
 | `GET /:tenant/:graveyard/assets/:id`                                | A background image or photo, with its cache headers.                                                                                                                                      |
 | `GET /:tenant/:graveyard/features/:id`                              | A public feature (name, description, link, photos). Temporary features outside their dates answer 404.                                                                                    |
 | `GET /:tenant/:graveyard/graves/search?name=&birth=&death=&cursor=` | `{ results: [{ name, birth, death, grave_code }], next_cursor }`. Twenty per page. Names are returned here by design. `Cache-Control: no-store`.                                          |
+| `GET /:tenant/tdm-policy.json`                                      | The tenant's TDM policy (ODRL, `application/ld+json`). See TDM reservation.                                                                                                               |
 | `GET /:tenant/:graveyard/locate/:code`                              | Where a grave code is on the map: the point (`kind: manual` or `estimated`) or the highlighted line. No name. Unknown, hidden or denied codes are a plain 404. `Cache-Control: no-store`. |
+
+Every JSON response below also carries a top-level `notice` object (see
+[TDM reservation](#tdm-reservation-text-and-data-mining)).
+
+## TDM reservation (text and data mining)
+
+Every grave-data response says that text and data mining (TDM) is reserved. This
+is always on and does not depend on tenant settings; a tenant can change only the
+texts and the contact (see [Tenant TDM settings](#tenant-tdm-settings) and
+`docs/operations.md`).
+
+- **Headers.** Every response carries `tdm-reservation: 1`. A response on a path
+  that names a tenant (`/api/public/:tenant/…`, `/m/:tenant/…`, `/s/:tenant/…`)
+  also carries `tdm-policy: <url>`: the tenant's own policy URL when it set one,
+  otherwise `…/api/public/:tenant/tdm-policy.json`.
+- **Policy.** `GET /api/public/:tenant/tdm-policy.json` returns an ODRL policy
+  (`application/ld+json`) with the TDMRep profile, no permission, and the
+  prohibition `tdm:mine`. The policy names the tenant as assigner, or the rights
+  holder when one is set; the rights holder's address is a `vcard:hasEmail`.
+  Unknown tenants answer 404.
+- **Well-known.** `GET /.well-known/tdmrep.json` (host root, `Cache-Control:
+public, max-age=3600`) is an array in TDMRep form: per tenant, `api/public`,
+  `m` and `s` entries with `location`, `tdm-reservation` and `tdm-policy`, then a
+  catch-all `{ "location": "<prefix>/*", "tdm-reservation": 1 }` last.
+- **Meta tags.** The `/m/` and `/s/` pages and the admin shell carry
+  `<meta name="tdm-reservation" content="1">`; `/m/` and `/s/` also carry
+  `<meta name="tdm-policy">`.
+- **Notice.** `meta`, `graves/search`, `locate` and `features` gain a top-level
+  `notice` object: `{ tdm_reservation, tdm_policy, text, request, email }`. `text`
+  is the tenant's notice (or the generic one), `request` the sentence on how to
+  request grave data (or `null` when the tenant set no contact and no request
+  text), and `email` the rights holder's address, when set, so a client can make
+  it a mailto link. The search result objects themselves still have exactly four
+  keys: `name`, `birth`, `death`, `grave_code`.
+
+## Tenant TDM settings
+
+Edited by a tenant admin, or a platform admin, through the admin API below. A
+blank field means the generic default. Texts are plain text: clients must set them
+with `textContent`, never as HTML.
+
+| Field                 | Limits                                 | Meaning                                                                                                                                             |
+| --------------------- | -------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `rights_holder_name`  | up to 200 characters                   | Who holds the rights, for the policy and the request sentence.                                                                                      |
+| `rights_holder_email` | an email address, up to 254 characters | Contact for grave-data requests; shown as a mailto link.                                                                                            |
+| `tdm_policy_url`      | an `https://` URL, up to 2000          | Own policy page. When set, `tdm-policy` headers point there; the generated policy stays.                                                            |
+| `grave_data_notice`   | up to 1000 characters                  | The human-readable notice. Default: "Hautatiedot ovat vain henkilökohtaiseen käyttöön. Kaikenlainen teksti- ja tiedonlouhinta on kielletty."        |
+| `grave_data_request`  | up to 1000 characters                  | How to request grave data. `{name}` and `{email}` are filled in. Default: "Hautatietoja voi pyytää: {name} ({email})." when a name or email is set. |
+
+Admin endpoints (all need the admin right on the tenant, or platform admin):
+
+| Method and path             | Returns                                                                                                                                                                                                             |
+| --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /t/:tenant/settings`   | `{ settings, notice }`.                                                                                                                                                                                             |
+| `PATCH /t/:tenant/settings` | Changes any subset of the fields (`null` clears one); `400` names the invalid field. Writes one `tenant.settings_update` audit event naming the changed fields, never their values. Returns `{ settings, notice }`. |
+| `GET /t/:tenant/tdm-notice` | `{ notice }` for staff pages (view right): the graves list and the import preview.                                                                                                                                  |
 
 ## Auth
 

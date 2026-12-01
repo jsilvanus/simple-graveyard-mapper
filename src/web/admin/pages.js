@@ -10,6 +10,7 @@ import { editorPage } from './pages/editor.js';
 import { versionsPage } from './pages/versions.js';
 import { gravePages } from './pages/graves.js';
 import { requestsPage } from './requests/index.js';
+import { tdmPage } from './pages/tdm.js';
 
 /**
  * @typedef {{
@@ -54,3 +55,4 @@ registerPage(editorPage);
 registerPage(versionsPage);
 for (const page of gravePages) registerPage(page);
 registerPage(requestsPage);
+registerPage(tdmPage);

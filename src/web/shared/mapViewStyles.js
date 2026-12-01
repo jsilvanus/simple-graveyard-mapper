@@ -80,6 +80,11 @@ export const MAP_VIEW_CSS = `
 .sm-card[hidden], .sm-search [hidden] { display: none; }
 .sm-card-lines { margin: 0; padding-left: 1.1rem; }
 .sm-card-actions { display: flex; gap: 0.5rem; flex-wrap: wrap; margin-top: 0.5rem; }
+.sm-tdm { font-size: 0.8rem; line-height: 1.4; color: #3f3b44; border-top: 1px solid #c9c4d0; padding-top: 0.5rem; }
+.sm-tdm p { margin: 0.25rem 0; }
+.sm-tdm a { color: #1a5fb4; }
+.sm-card-notice .sm-tdm { border-top: 0; padding-top: 0; margin-top: 0.5rem; }
+.sm-search-notice .sm-tdm { margin-top: 0.5rem; }
 @media (min-width: 40rem) {
   .sm-search form { grid-template-columns: 2fr 1fr 1fr auto; align-items: end; }
 }
