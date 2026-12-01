@@ -1,5 +1,5 @@
 import { api, ApiError, mapPath } from '../api.js';
-import { t } from '../i18n.js';
+import { t } from '../../shared/i18n/fi.js';
 import { createCanvas, parseForCanvas } from '../editor/canvas.js';
 import { serialize, parse } from '../../../shared/svg/index.js';
 

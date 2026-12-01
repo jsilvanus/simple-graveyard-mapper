@@ -8,21 +8,21 @@ export class ApiError extends Error {
   /**
    * @param {number} status
    * @param {string} error
+   * @param {any} [details] `details` from the JSON body, for example validation errors
    */
-  constructor(status, error) {
+  constructor(status, error, details) {
     super(error);
     this.name = 'ApiError';
     this.status = status;
     this.error = error;
+    this.details = details;
   }
 }
 
 /**
  * Calls a JSON endpoint. Bodies are sent as JSON. Any non-2xx answer throws an
- * ApiError whose message comes from the server's `{ error }` field.
- *
- * @param {string} url
- * A FormData body is sent as is, so the browser sets the multipart boundary.
+ * ApiError whose message comes from the server's `{ error }` field. A FormData
+ * body is sent as is, so the browser sets the multipart boundary.
  *
  * @param {string} url
  * @param {{ method?: string, body?: unknown, headers?: Record<string, string>, signal?: AbortSignal }} [options]
@@ -37,7 +37,9 @@ export async function requestJson(url, { method = 'GET', body, headers = {}, sig
   } catch {
     data = null;
   }
-  if (!response.ok) throw new ApiError(response.status, errorMessage(data, response.status));
+  if (!response.ok) {
+    throw new ApiError(response.status, errorMessage(data, response.status), data?.details);
+  }
   return data;
 }
 

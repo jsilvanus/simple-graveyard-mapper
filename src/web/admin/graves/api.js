@@ -52,15 +52,11 @@ export async function uploadImport(ctx, { adapter, type, file, removedClient }) 
   form.append('adapter', adapter);
   form.append('type', type);
   form.append('file', file, 'import.csv');
-  const response = await fetch(`${graveyardBase(ctx)}/imports`, {
+  return requestJson(`${graveyardBase(ctx)}/imports`, {
     method: 'POST',
     body: form,
     headers: { 'X-Sigma-Removed-Client': String(removedClient) },
-    credentials: 'same-origin',
   });
-  const data = await response.json().catch(() => null);
-  if (!response.ok) throw new ApiError(response.status, data?.error ?? 'error');
-  return data;
 }
 
 export { ApiError };

@@ -8,7 +8,7 @@
 import { parse, serialize } from '../../../shared/svg/index.js';
 import { attributeNames, walkElements } from '../../../shared/svg/xml.js';
 import { api, ApiError, mapPath } from '../api.js';
-import { t } from '../i18n.js';
+import { t } from '../../shared/i18n/fi.js';
 import { createHistory } from '../core/commands.js';
 import { createAutosave } from '../core/autosave.js';
 import { snapPoint } from '../core/snap.js';
