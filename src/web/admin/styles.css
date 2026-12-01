@@ -1,0 +1,269 @@
+:root {
+  --bg: #f7f7f4;
+  --fg: #1d1d1b;
+  --muted: #5d5d58;
+  --line: #cfcfc8;
+  --accent: #2b5d8a;
+  --danger: #a33;
+  --warn: #8a6100;
+  --panel: #ffffff;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) {
+    --bg: #161715;
+    --fg: #ecece6;
+    --muted: #a8a8a0;
+    --line: #3a3b37;
+    --accent: #7fb0e0;
+    --danger: #e88;
+    --warn: #e6b84d;
+    --panel: #1e1f1c;
+  }
+}
+:root[data-theme='dark'] {
+  --bg: #161715;
+  --fg: #ecece6;
+  --muted: #a8a8a0;
+  --line: #3a3b37;
+  --accent: #7fb0e0;
+  --danger: #e88;
+  --warn: #e6b84d;
+  --panel: #1e1f1c;
+}
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--fg);
+  font:
+    15px/1.4 system-ui,
+    sans-serif;
+}
+button,
+input,
+textarea,
+select {
+  font: inherit;
+  color: inherit;
+}
+button {
+  padding: 0.35em 0.7em;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: var(--panel);
+  cursor: pointer;
+}
+button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+button[aria-pressed='true'],
+button.primary {
+  border-color: var(--accent);
+}
+button.primary {
+  background: var(--accent);
+  color: #fff;
+}
+button.linkish {
+  border: 0;
+  background: none;
+  padding: 0;
+  text-align: left;
+}
+.appbar,
+.topnav {
+  display: flex;
+  gap: 1em;
+  align-items: center;
+  padding: 0.5em 1em;
+  border-bottom: 1px solid var(--line);
+  background: var(--panel);
+}
+.page {
+  padding: 1em;
+}
+.card {
+  display: block;
+  padding: 0.75em;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  margin: 0.5em 0;
+  color: var(--accent);
+}
+.editor {
+  display: flex;
+  flex-direction: column;
+  height: calc(100vh - 110px);
+  min-height: 480px;
+}
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4em;
+  align-items: center;
+  padding: 0.4em;
+  border-bottom: 1px solid var(--line);
+  background: var(--panel);
+}
+.toolbar .spacer {
+  flex: 1;
+}
+.toggle {
+  display: inline-flex;
+  gap: 0.2em;
+  align-items: center;
+}
+.editor-body {
+  display: grid;
+  grid-template-columns: 220px 1fr 260px;
+  flex: 1;
+  min-height: 0;
+}
+.panel {
+  overflow: auto;
+  padding: 0.6em;
+  border-right: 1px solid var(--line);
+  background: var(--panel);
+}
+.panel:last-child {
+  border-right: 0;
+  border-left: 1px solid var(--line);
+}
+.panel label {
+  display: block;
+  margin: 0.3em 0;
+}
+.panel input[type='number'],
+.panel input[type='text'],
+.panel textarea {
+  width: 100%;
+  box-sizing: border-box;
+}
+.stage {
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--bg);
+}
+.canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  cursor: crosshair;
+}
+.canvas path,
+.canvas polygon,
+.canvas polyline,
+.canvas circle,
+.canvas line {
+  vector-effect: non-scaling-stroke;
+  stroke-width: 1.5px;
+}
+.layers polygon,
+.layers path {
+  fill: rgba(43, 93, 138, 0.12);
+  stroke: var(--accent);
+  pointer-events: visiblePainted;
+}
+.layers path {
+  fill: none;
+  stroke-width: 2px;
+  pointer-events: stroke;
+}
+.layers .sel {
+  stroke: var(--danger);
+  stroke-width: 2.5px;
+}
+.layers circle,
+.layers polygon[data-kind='grave'] {
+  fill: var(--warn);
+}
+.overlay .handle {
+  fill: #fff;
+  stroke: var(--accent);
+  stroke-width: 1.5px;
+  vector-effect: non-scaling-stroke;
+}
+.overlay .handle.active {
+  fill: var(--danger);
+}
+.overlay .handle.first {
+  stroke: var(--danger);
+}
+.overlay .draft {
+  fill: none;
+  stroke: var(--danger);
+  stroke-dasharray: 4 3;
+  vector-effect: non-scaling-stroke;
+}
+.bg-handle {
+  fill: var(--accent);
+  cursor: nwse-resize;
+}
+.statusbar {
+  padding: 0.3em 0.6em;
+  border-top: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 13px;
+  background: var(--panel);
+}
+.banner {
+  display: flex;
+  gap: 0.6em;
+  align-items: center;
+  padding: 0.4em 0.8em;
+  background: var(--warn);
+  color: #000;
+}
+.banner[hidden] {
+  display: none;
+}
+.issues {
+  padding-left: 0;
+  list-style: none;
+}
+.issues .error {
+  color: var(--danger);
+}
+.issues .warning {
+  color: var(--warn);
+}
+.error {
+  color: var(--danger);
+}
+.hint {
+  color: var(--muted);
+  font-size: 13px;
+}
+.versions li {
+  margin: 0.4em 0;
+  display: flex;
+  gap: 0.4em;
+  flex-wrap: wrap;
+  align-items: center;
+}
+.version-view {
+  height: 420px;
+  margin: 0.6em 0;
+  border: 1px solid var(--line);
+}
+.dialog-actions {
+  display: flex;
+  gap: 0.5em;
+  justify-content: flex-end;
+}
+@media (max-width: 800px) {
+  .editor-body {
+    grid-template-columns: 1fr;
+  }
+  .panel {
+    border: 0;
+    border-bottom: 1px solid var(--line);
+    max-height: 30vh;
+  }
+  .stage {
+    height: 60vh;
+  }
+}
