@@ -10,6 +10,7 @@ export function requestsApi(ctx) {
   return {
     listHide: (status) => requestJson(`${base}/hide-requests?${new URLSearchParams({ status })}`),
     listErrors: (status) => requestJson(`${base}/error-reports?${new URLSearchParams({ status })}`),
+    locate: (code) => requestJson(`${base}/locate/${encodeURIComponent(code)}`),
     decideHide: (id, body) =>
       requestJson(`${base}/hide-requests/${encodeURIComponent(id)}`, { method: 'PATCH', body }),
     closeError: (id, body) =>

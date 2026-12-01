@@ -6,9 +6,9 @@
  */
 import { t } from '../../shared/i18n/fi.js';
 import { ApiError } from '../../shared/api.js';
-import { pageHash } from '../router.js';
 import { clear, h } from '../graves/dom.js';
 import { requestsApi } from './api.js';
+import { mountMapView } from '../../shared/mapView.js';
 
 /** Status choices per tab. */
 const FILTERS = {
@@ -53,6 +53,8 @@ export function mount(container, ctx) {
   let rows = [];
   /** @type {any | null} */
   let selected = null;
+  /** @type {{ destroy: () => void } | null} */
+  let mapHandle = null;
 
   const tabs = h('div', { role: 'tablist' });
   const filter = h('select', {
@@ -145,10 +147,48 @@ export function mount(container, ctx) {
 
   /** @param {string} id */
   function show(id) {
+    mapHandle?.destroy();
+    mapHandle = null;
     selected = rows.find((row) => row.id === id) ?? null;
     renderList();
     if (!selected) return;
     detail.replaceChildren(kind === 'hide' ? hideDetail(selected) : errorDetail(selected));
+  }
+
+  /**
+   * Draws the grave on the published map with the staff locate result.
+   * @param {string} code
+   * @param {HTMLElement} box
+   */
+  async function showOnMap(code, box) {
+    box.textContent = t('requests.locating');
+    try {
+      const located = await api.locate(code);
+      mapHandle?.destroy();
+      box.replaceChildren();
+      mapHandle = await mountMapView(box, {
+        apiBase: '../api/public',
+        tenant: ctx.tenant,
+        graveyard: ctx.graveyard,
+        height: '320px',
+      });
+      if (located) mapHandle.highlightGrave(located);
+      else box.textContent = t('map.notFound', { target: code });
+    } catch (err) {
+      box.textContent = err?.status === 403 ? t('requests.noMapRight') : t('requests.locateFailed');
+    }
+  }
+
+  /** @param {any} row */
+  function mapBlock(row) {
+    if (!row.grave_code) return null;
+    const box = h('div', { class: 'req-map' });
+    return h('div', {}, [
+      h('button', { type: 'button', onclick: () => showOnMap(row.grave_code, box) }, [
+        t('requests.locate'),
+      ]),
+      box,
+    ]);
   }
 
   /** @param {any} row */
@@ -218,10 +258,7 @@ export function mount(container, ctx) {
       h('h4', {}, [t('requests.contact')]),
       contactBlock(row),
       h('p', {}, [t('requests.retentionNote')]),
-      h('p', {}, [
-        h('a', { href: pageHash(ctx.tenant, ctx.graveyard, 'map') }, [t('requests.locate')]),
-        ` ${row.grave_code ?? ''}`,
-      ]),
+      mapBlock(row),
       decided
         ? h('p', {}, [`${row.status} · ${row.verification ?? ''} · ${shortDate(row.handled_at)}`])
         : h('div', {}, [
@@ -256,6 +293,7 @@ export function mount(container, ctx) {
       row.location
         ? h('p', {}, [`x ${Math.round(row.location.x)}, y ${Math.round(row.location.y)}`])
         : null,
+      mapBlock(row),
       h('h4', {}, [t('requests.contact')]),
       contactBlock(row),
       decided

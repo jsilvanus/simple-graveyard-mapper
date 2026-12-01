@@ -25,6 +25,7 @@ if (host) {
         graveyard,
         onLocate: (locate) => view.highlightGrave(locate),
         onClear: () => view.clearGrave(),
+        getLocation: () => view.lastClick(),
       });
     }
   });
