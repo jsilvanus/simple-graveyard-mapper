@@ -8,6 +8,7 @@
  */
 import { record } from '../audit/audit.js';
 import { HttpError } from '../middleware/errors.js';
+import { isDenied } from '../graves/denied.js';
 import { classify, lineKey, OUTCOMES } from './classify.js';
 import { findAdapter } from './adapters/index.js';
 
@@ -325,7 +326,7 @@ export async function commitRun(client, input) {
   const toInsert = [];
   let deniedAtCommit = 0;
   for (const { row } of rows) {
-    if (denied.has(row.grave_code)) deniedAtCommit += 1;
+    if (isDenied(denied, row.grave_code)) deniedAtCommit += 1;
     else toInsert.push(row);
   }
 

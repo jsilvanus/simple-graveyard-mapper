@@ -767,6 +767,48 @@ releases.
 
 ---
 
+## 5a. Verification status (S2 gate)
+
+Verified at S2 on Node 24 with Postgres 16: `lint`, `format`, `test` (320 unit),
+`test:integration` (143), `build` and `test:e2e` (14) all pass, and CI is green
+on `main`. Phases P1 to P6 and P8 were checked against their acceptance
+criteria; P7 was not part of this gate.
+
+| Phase | Acceptance                                                                                           | Result           | Evidence                                                                                                                                                                                                                         |
+| ----- | ---------------------------------------------------------------------------------------------------- | ---------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| P1    | Local checks and the RLS test pass                                                                   | Met              | `test/integration/rls.test.js`, `migrations.test.js` (applies twice), `test/unit/app.test.js` (`/healthz`, `/metrics` token), `test/unit/config.test.js`. Verified at S2.                                                        |
+| P2    | Section 3 rules tested; only `@xmldom/xmldom` imported; runs in a browser bundle                     | Met              | `test/unit/svg/*` (one test per validator rule, sanitiser, legacy import, diff, `publicView`); the only external import in `src/shared/svg` is `@xmldom/xmldom`; the Vite build has no Node built-ins. Verified at S2.           |
+| P3    | A `view` user cannot read another tenant; every admin mutation writes one audit row                  | Met              | `test/integration/audit-admin.test.js` (one row per mutation, none on a refused one), `auth-flow.test.js`, `auth-rls.test.js`. Verified at S2.                                                                                   |
+| P4    | Full map life cycle via API; `idx_*` reflects the latest published version                           | Met              | `test/integration/maps.test.js` (save, 409, publish, 422, rollback, diff, legacy import, asset type checks, cross-tenant 403, audit has no SVG text). Verified at S2.                                                            |
+| P5    | Published map viewable and embeddable from an allowed origin; disallowed origins get no CORS headers | Met              | `test/integration/public-api.test.js`, `test/unit/server/publicCors.test.js`, `e2e/public/*` (viewer, embed on a second origin, disallowed origin). Verified at S2.                                                              |
+| P6    | A section drawn with numeric entry round-trips exactly; publish and rollback work from the UI        | Met after S2 fix | The existing E2E covered draw, undo, publish and the versions list. S2 added `e2e/admin/editor-precision.spec.js`: numeric vertex entry at 4000% or more, save, reload gives the same SVG, publish twice, roll back from the UI. |
+| P8    | A fixture file goes through dry run and commit with exact counts; nothing personal in `audit_events` | Met              | `test/integration/graves-import.test.js` (exact counts, additive and replacing, audit trail has counts only). Runs in CI. Deny-list slot rule added at S2 (see below). Verified at S2.                                           |
+
+Cross-cutting checks added at S2:
+
+- `test/integration/rls-all-tables.test.js`: every table with a `tenant_id`
+  column has RLS enabled and forced and at least one policy. Each tenant-owned
+  table of migrations 001 to 005 has a row-level isolation test (own rows only,
+  no rows without context, no insert for another tenant). A later migration
+  that adds a table without RLS fails the catalog test.
+- `test/integration/public-no-personal-data.test.js`: no `/api/public/*`
+  response or public page, including headers, contains `data-grave`,
+  `data-slot`, the graves layer, grave names (including hidden and denied
+  graves) or contact field names.
+- The test helper `appPool()` sets the role as a connection startup parameter,
+  so the first query can no longer run as the table owner.
+- Deny list: a denied code without a slot (`II.12.7`) also blocks and hides
+  `II.12.7.a` and `II.12.7.b`; a slotted code blocks only that slot. The rule
+  is in `src/server/graves/denied.js` and used by the importer and the grave
+  service. P9 public search must use `isDenied` from that module.
+
+Accepted and unchanged: arcs in legacy `path` sections are approximated on
+"convert to polygon" (the UI says so). `tenants_insert` is `WITH CHECK (true)`;
+platform-only tenant creation is enforced in the app (comment added in
+`001_init.sql`).
+
+---
+
 ## 6. Critical path
 
 P1 → P2 → P4 → P6 → P7 → P9 → P11 → P12.

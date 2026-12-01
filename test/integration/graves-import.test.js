@@ -194,6 +194,59 @@ describe('grave import, grave records and deny list (P8)', () => {
       assert.equal(res.status, 409);
     });
 
+    it('a denied code without a slot also covers its a and b slots; a slotted code only its slot', async () => {
+      const seed = csv([
+        'Slot Aaro;IX.5.7.a;;',
+        'Slot Bertta;IX.5.7.b;;',
+        'Slot Celia;IX.5.8.a;;',
+        'Slot Dagmar;IX.5.8.b;;',
+        'Slot Eino;IX.5.9;;',
+      ]);
+      const dry = await (await upload(cookies.admin, { text: seed })).json();
+      assert.equal(dry.run.counts.to_insert, 5);
+      await call('POST', `${base()}/imports/${dry.run.id}/commit`, cookies.admin);
+      const statusOf = async (name) => (await allGraves()).find((g) => g.name === name).status;
+
+      // A slotted denial hides only that slot.
+      const slotted = await call('POST', `${base()}/denied-codes`, cookies.admin, {
+        json: { grave_code: 'IX.5.8.a' },
+      });
+      assert.equal((await slotted.json()).hidden, 1);
+      assert.equal(await statusOf('Slot Celia'), 'hidden');
+      assert.equal(await statusOf('Slot Dagmar'), 'active');
+
+      // A denial without a slot hides the code and both of its slots.
+      const plain = await call('POST', `${base()}/denied-codes`, cookies.admin, {
+        json: { grave_code: 'IX.5.7' },
+      });
+      assert.equal((await plain.json()).hidden, 2);
+      assert.equal(await statusOf('Slot Aaro'), 'hidden');
+      assert.equal(await statusOf('Slot Bertta'), 'hidden');
+      assert.equal(await statusOf('Slot Eino'), 'active');
+
+      // The importer blocks the slots of IX.5.7 and the slot IX.5.8.a only.
+      const again = csv([
+        'Uusi Slot A;IX.5.7.a;;',
+        'Uusi Slot B;IX.5.7.b;;',
+        'Uusi Plain;IX.5.7;;',
+        'Uusi Celia;IX.5.8.a;;',
+        'Uusi Dagmar;IX.5.8.c;;',
+        'Uusi Free;IX.5.8.b;;',
+      ]);
+      const second = await (await upload(cookies.admin, { text: again })).json();
+      assert.equal(second.run.counts.denied, 4);
+      assert.equal(second.run.counts.invalid, 1);
+      assert.equal(second.run.counts.to_insert, 1, 'only IX.5.8.b is free');
+      await call('POST', `${base()}/imports/${second.run.id}/discard`, cookies.admin);
+
+      // A grave under a denied code cannot be made active again.
+      const aaro = (await allGraves()).find((g) => g.name === 'Slot Aaro');
+      const unhide = await call('PATCH', `${base()}/graves/${aaro.id}`, cookies.admin, {
+        json: { status: 'active' },
+      });
+      assert.equal(unhide.status, 409);
+    });
+
     it('replacing a line replaces its active graves and keeps hidden ones out', async () => {
       const laine = (await allGraves()).find((g) => g.name === 'Laine Olli');
       await call('PATCH', `${base()}/graves/${laine.id}`, cookies.admin, {
