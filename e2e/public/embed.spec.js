@@ -3,6 +3,7 @@ import http from 'node:http';
 import { expect, test } from '@playwright/test';
 import { BASE_URL, EMBED_TEST_ORIGIN, EMBED_TEST_PORT } from '../helpers/env.js';
 import { closeOwnerPool } from '../helpers/db.js';
+import { addGrave } from '../helpers/graves.js';
 import { seedPublishedMap } from '../helpers/publicSetup.js';
 
 /** Port of the second origin that is NOT in CORS_ORIGINS. */
@@ -33,6 +34,10 @@ test.describe('embed widget on another origin', () => {
   test.beforeAll(async () => {
     const allowed = http.createServer((req, res) => {
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+      if (req.url === '/search') {
+        res.end(hostPage('data-sigma-height="360" data-sigma-search'));
+        return;
+      }
       res.end(hostPage('data-sigma-height="360" data-sigma-layers="sections,lines"'));
     });
     const denied = http.createServer((req, res) => {
@@ -104,5 +109,19 @@ test.describe('embed widget on another origin', () => {
     const status = page.locator('#widget').getByRole('status');
     await expect(status).toHaveText('Yhteys palvelimeen epäonnistui.');
     await expect(page.locator('#widget').locator('.sm-svg [data-kind]')).toHaveCount(0);
+  });
+
+  test('the search widget finds a grave and highlights it inside the shadow root', async ({
+    page,
+  }) => {
+    await addGrave({ code: 'A.1.1', name: 'Anna Testi', birth: '1931-04-12' });
+    await page.goto(`${EMBED_TEST_ORIGIN}/search`);
+    const widget = page.locator('#widget');
+    await expect(widget.locator('.sm-svg')).toBeAttached();
+    await widget.locator('#sm-search-name').fill('anna');
+    await widget.getByRole('button', { name: 'Hae', exact: true }).click();
+    await widget.locator('.sm-search-results button').first().click();
+    await expect(widget.locator('.sm-card')).toContainText('Tämä rivi, katso hauta 1');
+    await expect(widget.locator('.sm-svg .sm-grave-estimated')).toHaveCount(1);
   });
 });
