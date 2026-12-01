@@ -1,0 +1,427 @@
+import { Router } from 'express';
+import { z } from 'zod';
+import { record } from '../audit/audit.js';
+import { findTenantBySlug, withPlatformAdmin, withUserSub } from '../auth/db.js';
+import {
+  requireAuth,
+  requirePlatformAdmin,
+  requireRight,
+  requireSameOrigin,
+} from '../auth/middleware.js';
+import { effectiveRights, RIGHTS } from '../auth/rights.js';
+import { withTenant } from '../db/withTenant.js';
+import { HttpError } from '../middleware/errors.js';
+import { SLUG_PATTERN } from '../services/tenancy.js';
+
+const slugSchema = z
+  .string()
+  .regex(SLUG_PATTERN, 'must be 1-63 lowercase letters, digits or hyphens');
+const nameSchema = z
+  .string()
+  .trim()
+  .min(1, 'is required')
+  .max(200, 'must be at most 200 characters');
+const sortSchema = z.number().int().min(-10000).max(10000);
+
+const tenantCreateSchema = z.object({ slug: slugSchema, name: nameSchema });
+const tenantPatchSchema = z.object({ name: nameSchema });
+const graveyardCreateSchema = z.object({
+  slug: slugSchema,
+  name: nameSchema,
+  sort: sortSchema.default(0),
+});
+const graveyardPatchSchema = z
+  .object({ name: nameSchema.optional(), sort: sortSchema.optional() })
+  .refine((body) => body.name !== undefined || body.sort !== undefined, {
+    message: 'nothing to change',
+  });
+const grantPutSchema = z.object({ rights: z.array(z.enum(RIGHTS)).min(1, 'at least one right') });
+
+/**
+ * @template T
+ * @param {z.ZodType<T>} schema
+ * @param {unknown} body
+ * @returns {T}
+ */
+function parseBody(schema, body) {
+  const result = schema.safeParse(body ?? {});
+  if (!result.success) {
+    const message = result.error.issues
+      .map((issue) => `${issue.path.join('.') || 'body'} ${issue.message}`)
+      .join('; ');
+    throw new HttpError(400, message);
+  }
+  return result.data;
+}
+
+/** Maps a unique-constraint violation to 409, passing other errors through. */
+function mapUnique(message) {
+  return (err) => {
+    if (err && err.code === '23505') throw new HttpError(409, message);
+    throw err;
+  };
+}
+
+/** @param {string | undefined} value @returns {string} the value, or 404 when not a valid slug */
+function slugParam(value) {
+  if (typeof value !== 'string' || !SLUG_PATTERN.test(value)) {
+    throw new HttpError(404, 'Not found');
+  }
+  return value;
+}
+
+/** @param {string | undefined} value */
+function subParam(value) {
+  if (typeof value !== 'string' || value.length < 1 || value.length > 255) {
+    throw new HttpError(400, 'user sub must be 1-255 characters');
+  }
+  return value;
+}
+
+/**
+ * Tenants the user can see: those with group rights, and those where a grant
+ * exists. Each carries its graveyards the user has rights on.
+ *
+ * @param {import('pg').Pool} pool
+ * @param {import('../auth/session.js').SessionUser} user
+ */
+async function loadVisibleTenants(pool, user) {
+  const grants = (
+    await withUserSub(pool, user.sub, (client) =>
+      client.query('SELECT tenant_id, graveyard_id, rights FROM graveyard_grants'),
+    )
+  ).rows;
+  const grantsByGraveyard = new Map(grants.map((grant) => [grant.graveyard_id, grant.rights]));
+
+  /** @type {Map<string, { id: string, slug: string, name: string }>} */
+  const tenants = new Map();
+  for (const slug of Object.keys(user.groupRights)) {
+    const tenant = await findTenantBySlug(pool, slug);
+    if (tenant) tenants.set(tenant.slug, tenant);
+  }
+  for (const tenantId of new Set(grants.map((grant) => grant.tenant_id))) {
+    const { rows } = await withTenant(pool, tenantId, (client) =>
+      client.query('SELECT id, slug, name FROM tenants WHERE id = $1', [tenantId]),
+    );
+    if (rows[0] && !tenants.has(rows[0].slug)) tenants.set(rows[0].slug, rows[0]);
+  }
+
+  const views = [];
+  for (const tenant of tenants.values()) {
+    const groupRights = Object.hasOwn(user.groupRights, tenant.slug)
+      ? user.groupRights[tenant.slug]
+      : [];
+    const { rows: graveyards } = await withTenant(pool, tenant.id, (client) =>
+      client.query('SELECT id, slug, name FROM graveyards ORDER BY sort, slug'),
+    );
+    const visible = graveyards
+      .map((graveyard) => ({
+        slug: graveyard.slug,
+        name: graveyard.name,
+        rights: effectiveRights({
+          groupRights,
+          grantRights: grantsByGraveyard.get(graveyard.id) ?? [],
+        }),
+      }))
+      .filter((graveyard) => graveyard.rights.length > 0);
+    if (groupRights.length === 0 && visible.length === 0) continue;
+    views.push({ slug: tenant.slug, name: tenant.name, rights: groupRights, graveyards: visible });
+  }
+  return views.sort((a, b) => a.slug.localeCompare(b.slug));
+}
+
+/**
+ * @param {import('pg').PoolClient} client
+ * @param {string} slug
+ */
+async function findGraveyard(client, slug) {
+  const { rows } = await client.query(
+    'SELECT id, slug, name, sort FROM graveyards WHERE slug = $1',
+    [slug],
+  );
+  if (!rows[0]) throw new HttpError(404, 'Graveyard not found');
+  return rows[0];
+}
+
+/**
+ * Admin API, mounted at /api/admin. Every route needs a signed-in user. Every
+ * mutation runs in one transaction with exactly one audit event.
+ *
+ * @param {{
+ *   config: ReturnType<typeof import('../config.js').loadConfig>,
+ *   pool: import('pg').Pool,
+ * }} deps
+ * @returns {import('express').Router}
+ */
+export function createAdminRouter({ config, pool }) {
+  const router = Router();
+  router.use(requireSameOrigin(config.baseUrl));
+  router.use(requireAuth);
+
+  router.get('/me', async (req, res, next) => {
+    try {
+      const tenants = await loadVisibleTenants(pool, req.user);
+      res.json({
+        user: { sub: req.user.sub, name: req.user.name, authMethod: req.user.authMethod },
+        platformAdmin: req.user.platformAdmin,
+        tenants,
+      });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // Platform admin: tenants.
+
+  router.get('/tenants', requirePlatformAdmin, async (_req, res, next) => {
+    try {
+      const { rows } = await withPlatformAdmin(pool, (client) =>
+        client.query('SELECT id, slug, name, created_at FROM tenants ORDER BY slug'),
+      );
+      res.json({ tenants: rows });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  router.post('/tenants', requirePlatformAdmin, async (req, res, next) => {
+    try {
+      const body = parseBody(tenantCreateSchema, req.body);
+      const tenant = await withPlatformAdmin(pool, async (client) => {
+        const { rows } = await client.query(
+          'INSERT INTO tenants (slug, name) VALUES ($1, $2) RETURNING id, slug, name, created_at',
+          [body.slug, body.name],
+        );
+        const created = rows[0];
+        await client.query("SELECT set_config('app.tenant_id', $1, true)", [created.id]);
+        await record(client, {
+          tenantId: created.id,
+          actorSub: req.user.sub,
+          action: 'tenant.create',
+          target: created.slug,
+          after: { slug: created.slug, name: created.name },
+        });
+        return created;
+      }).catch(mapUnique('A tenant with this slug already exists'));
+      res.status(201).json({ tenant });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  router.patch('/tenants/:tenant', requirePlatformAdmin, async (req, res, next) => {
+    try {
+      const slug = slugParam(req.params.tenant);
+      const body = parseBody(tenantPatchSchema, req.body);
+      const tenant = await withPlatformAdmin(pool, async (client) => {
+        const lookup = await client.query('SELECT id, slug, name FROM tenants WHERE slug = $1', [
+          slug,
+        ]);
+        const found = lookup.rows[0];
+        if (!found) throw new HttpError(404, 'Tenant not found');
+        await client.query("SELECT set_config('app.tenant_id', $1, true)", [found.id]);
+        const { rows } = await client.query(
+          'UPDATE tenants SET name = $1 WHERE id = $2 RETURNING id, slug, name, created_at',
+          [body.name, found.id],
+        );
+        await record(client, {
+          tenantId: found.id,
+          actorSub: req.user.sub,
+          action: 'tenant.update',
+          target: slug,
+          before: { name: found.name },
+          after: { name: rows[0].name },
+        });
+        return rows[0];
+      });
+      res.json({ tenant });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // Tenant admin: graveyards.
+
+  router.get('/t/:tenant/graveyards', requireRight(pool, 'view'), async (req, res, next) => {
+    try {
+      const { rows } = await withTenant(pool, req.tenant.id, (client) =>
+        client.query('SELECT id, slug, name, sort, created_at FROM graveyards ORDER BY sort, slug'),
+      );
+      res.json({ graveyards: rows });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  router.post('/t/:tenant/graveyards', requireRight(pool, 'admin'), async (req, res, next) => {
+    try {
+      const body = parseBody(graveyardCreateSchema, req.body);
+      const graveyard = await withTenant(pool, req.tenant.id, async (client) => {
+        const { rows } = await client.query(
+          `INSERT INTO graveyards (tenant_id, slug, name, sort)
+           VALUES ($1, $2, $3, $4)
+           RETURNING id, slug, name, sort, created_at`,
+          [req.tenant.id, body.slug, body.name, body.sort],
+        );
+        const created = rows[0];
+        await record(client, {
+          tenantId: req.tenant.id,
+          graveyardId: created.id,
+          actorSub: req.user.sub,
+          action: 'graveyard.create',
+          target: created.slug,
+          after: { slug: created.slug, name: created.name, sort: created.sort },
+        });
+        return created;
+      }).catch(mapUnique('A graveyard with this slug already exists'));
+      res.status(201).json({ graveyard });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  router.patch(
+    '/t/:tenant/graveyards/:graveyard',
+    requireRight(pool, 'admin'),
+    async (req, res, next) => {
+      try {
+        const slug = slugParam(req.params.graveyard);
+        const body = parseBody(graveyardPatchSchema, req.body);
+        const graveyard = await withTenant(pool, req.tenant.id, async (client) => {
+          const before = await findGraveyard(client, slug);
+          const { rows } = await client.query(
+            `UPDATE graveyards SET name = $1, sort = $2 WHERE id = $3
+             RETURNING id, slug, name, sort, created_at`,
+            [body.name ?? before.name, body.sort ?? before.sort, before.id],
+          );
+          const after = rows[0];
+          await record(client, {
+            tenantId: req.tenant.id,
+            graveyardId: before.id,
+            actorSub: req.user.sub,
+            action: 'graveyard.update',
+            target: slug,
+            before: { name: before.name, sort: before.sort },
+            after: { name: after.name, sort: after.sort },
+          });
+          return after;
+        });
+        res.json({ graveyard });
+      } catch (err) {
+        next(err);
+      }
+    },
+  );
+
+  router.delete(
+    '/t/:tenant/graveyards/:graveyard',
+    requireRight(pool, 'admin'),
+    async (req, res, next) => {
+      try {
+        const slug = slugParam(req.params.graveyard);
+        await withTenant(pool, req.tenant.id, async (client) => {
+          const before = await findGraveyard(client, slug);
+          await client.query('DELETE FROM graveyards WHERE id = $1', [before.id]);
+          await record(client, {
+            tenantId: req.tenant.id,
+            graveyardId: before.id,
+            actorSub: req.user.sub,
+            action: 'graveyard.delete',
+            target: slug,
+            before: { name: before.name, sort: before.sort },
+          });
+        });
+        res.status(204).end();
+      } catch (err) {
+        next(err);
+      }
+    },
+  );
+
+  // Tenant admin or graveyard admin: per-graveyard grants.
+
+  const grantsGuard = requireRight(pool, 'admin', { graveyardParam: 'graveyard' });
+
+  router.get('/t/:tenant/g/:graveyard/grants', grantsGuard, async (req, res, next) => {
+    try {
+      const { rows } = await withTenant(pool, req.tenant.id, (client) =>
+        client.query(
+          `SELECT user_sub, rights, created_at FROM graveyard_grants
+            WHERE graveyard_id = $1 ORDER BY user_sub`,
+          [req.graveyard.id],
+        ),
+      );
+      res.json({ grants: rows });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  router.put('/t/:tenant/g/:graveyard/grants/:sub', grantsGuard, async (req, res, next) => {
+    try {
+      const sub = subParam(req.params.sub);
+      const body = parseBody(grantPutSchema, req.body);
+      const rights = RIGHTS.filter((right) => body.rights.includes(right));
+      const { created, grant } = await withTenant(pool, req.tenant.id, async (client) => {
+        const before = (
+          await client.query(
+            'SELECT rights FROM graveyard_grants WHERE graveyard_id = $1 AND user_sub = $2',
+            [req.graveyard.id, sub],
+          )
+        ).rows[0];
+        const { rows } = await client.query(
+          `INSERT INTO graveyard_grants (tenant_id, graveyard_id, user_sub, rights)
+           VALUES ($1, $2, $3, $4)
+           ON CONFLICT (graveyard_id, user_sub) DO UPDATE SET rights = EXCLUDED.rights
+           RETURNING user_sub, rights, created_at`,
+          [req.tenant.id, req.graveyard.id, sub, rights],
+        );
+        await record(client, {
+          tenantId: req.tenant.id,
+          graveyardId: req.graveyard.id,
+          actorSub: req.user.sub,
+          action: 'grant.upsert',
+          target: sub,
+          before: before ? { rights: before.rights } : null,
+          after: { rights },
+        });
+        return { created: !before, grant: rows[0] };
+      });
+      res.status(created ? 201 : 200).json({ grant });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  router.delete('/t/:tenant/g/:graveyard/grants/:sub', grantsGuard, async (req, res, next) => {
+    try {
+      const sub = subParam(req.params.sub);
+      await withTenant(pool, req.tenant.id, async (client) => {
+        const before = (
+          await client.query(
+            'SELECT rights FROM graveyard_grants WHERE graveyard_id = $1 AND user_sub = $2',
+            [req.graveyard.id, sub],
+          )
+        ).rows[0];
+        if (!before) throw new HttpError(404, 'Grant not found');
+        await client.query(
+          'DELETE FROM graveyard_grants WHERE graveyard_id = $1 AND user_sub = $2',
+          [req.graveyard.id, sub],
+        );
+        await record(client, {
+          tenantId: req.tenant.id,
+          graveyardId: req.graveyard.id,
+          actorSub: req.user.sub,
+          action: 'grant.delete',
+          target: sub,
+          before: { rights: before.rights },
+        });
+      });
+      res.status(204).end();
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  return router;
+}

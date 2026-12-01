@@ -147,6 +147,20 @@ export function loadConfig(env = process.env) {
     }
   }
 
+  if (oidc.issuer) {
+    let issuerOk = false;
+    try {
+      const issuerUrl = new URL(oidc.issuer);
+      issuerOk =
+        issuerUrl.protocol === 'https:' || (issuerUrl.protocol === 'http:' && !isProduction);
+    } catch {
+      issuerOk = false;
+    }
+    if (!issuerOk) {
+      problems.push('OIDC_ISSUER must be an https URL (plain http is allowed outside production)');
+    }
+  }
+
   const storageDriver = readOneOf('STORAGE_DRIVER', STORAGE_DRIVERS, 'local');
   const s3 = Object.freeze({
     endpoint: read('S3_ENDPOINT'),
