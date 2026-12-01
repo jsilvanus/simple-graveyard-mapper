@@ -21,6 +21,8 @@ export const MAX_ZOOM = 40;
 export const ZOOM_STEP = 1.25;
 const WHEEL_STEP = 1.15;
 const FIT_PADDING_RATIO = 0.1;
+/** Grave marker radius as a share of the map's larger side. */
+const GRAVE_MARKER_RATIO = 0.006;
 
 /** Constructed stylesheets per root, so mounting twice does not add copies. */
 const adopted = new WeakMap();
@@ -184,6 +186,9 @@ export async function mountMapView(container, options) {
     highlight: normalizeHighlight(options.highlight),
     loadToken: 0,
     disposed: false,
+    grave: null,
+    graveNodes: [],
+    graveRows: [],
     pointers: new Map(),
   };
   const { svg, viewport, status } = ui;
@@ -272,6 +277,69 @@ export async function mountMapView(container, options) {
     if (zoom) zoomToNodes(matches);
   };
 
+  /** Removes a grave drawing (marker, label and row highlight). */
+  const clearGraveDrawing = () => {
+    for (const node of state.graveRows) node.classList.remove('sm-hl');
+    for (const node of state.graveNodes) node.remove();
+    state.graveNodes = [];
+    state.graveRows = [];
+  };
+
+  /**
+   * Highlights the rows of a locate result and draws its point. An estimated
+   * point is marked as such. Zooms to the rows and the point when asked.
+   * @param {any} result a locate response
+   * @param {{ zoom?: boolean }} [opts]
+   */
+  const drawGrave = (result, { zoom = true } = {}) => {
+    clearGraveDrawing();
+    if (!result) return;
+    const rows = findTargets(svg, { section: String(result.section), line: String(result.line) });
+    for (const node of rows) node.classList.add('sm-hl');
+    state.graveRows = rows;
+    const nodes = [...rows];
+    if (result.point && state.base) {
+      const estimated = result.point_kind === 'estimated';
+      const r = Math.max(state.base.w, state.base.h) * GRAVE_MARKER_RATIO;
+      const marker = doc.createElementNS(SVG_NS, 'circle');
+      marker.setAttribute(
+        'class',
+        estimated ? 'sm-grave-marker sm-grave-estimated' : 'sm-grave-marker',
+      );
+      marker.setAttribute('cx', String(result.point.x));
+      marker.setAttribute('cy', String(result.point.y));
+      marker.setAttribute('r', String(r));
+      const title = doc.createElementNS(SVG_NS, 'title');
+      title.textContent = estimated ? t('search.estimated') : t('search.marker');
+      marker.appendChild(title);
+      svg.appendChild(marker);
+      state.graveNodes.push(marker);
+      nodes.push(marker);
+      if (estimated) {
+        const label = doc.createElementNS(SVG_NS, 'text');
+        label.setAttribute('class', 'sm-grave-label');
+        label.setAttribute('x', String(result.point.x + r * 1.2));
+        label.setAttribute('y', String(result.point.y));
+        label.setAttribute('font-size', String(r * 1.6));
+        label.textContent = t('search.estimated');
+        svg.appendChild(label);
+        state.graveNodes.push(label);
+      }
+    }
+    if (zoom && nodes.length > 0) zoomToNodes(nodes);
+  };
+
+  /** @param {any} result a locate response from the public API */
+  const highlightGrave = (result) => {
+    state.grave = result;
+    drawGrave(result, { zoom: true });
+  };
+
+  const clearGrave = () => {
+    state.grave = null;
+    clearGraveDrawing();
+  };
+
   const refreshSections = () => {
     const names = new Set();
     for (const node of svg.querySelectorAll('[data-section]')) {
@@ -335,6 +403,7 @@ export async function mountMapView(container, options) {
     renderBackground();
     refreshSections();
     highlight(state.highlight, { zoom: zoomHighlight });
+    drawGrave(state.grave, { zoom: false });
   };
 
   const buildLayerControls = (meta) => {
@@ -457,7 +526,7 @@ export async function mountMapView(container, options) {
     state.meta = await requestJson(`${base}/meta`, { signal: controller.signal });
   } catch (err) {
     onLoadError(err);
-    return { destroy: () => destroy() };
+    return { destroy, highlightGrave, clearGrave };
   }
   state.enabled = initialLayers(state.meta, options.layers);
   state.bgOn = Boolean(state.meta?.background?.visible_default);
@@ -476,7 +545,7 @@ export async function mountMapView(container, options) {
     container.replaceChildren();
   }
 
-  return { destroy };
+  return { destroy, highlightGrave, clearGrave };
 }
 
 /**

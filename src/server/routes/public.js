@@ -12,7 +12,10 @@ import {
   parseBackgroundParam,
   parseLayersParam,
 } from '../services/publicMaps.js';
-import { index, parse, publicView, serialize } from '../../shared/svg/index.js';
+import { index, parse, parseGraveCode, publicView, serialize } from '../../shared/svg/index.js';
+import { parseSearchQuery } from '../search/query.js';
+import { searchGraves } from '../search/search.js';
+import { locateGrave } from '../search/locate.js';
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -265,6 +268,47 @@ export function createPublicRouter({ pool, storage, corsOrigins = [] }) {
       }
       res.set('Cache-Control', 'public, max-age=300');
       res.json(feature);
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // Name search over the active, not denied graves. Names are returned here by design.
+  router.get('/:tenant/:graveyard/graves/search', async (req, res, next) => {
+    try {
+      const query = parseSearchQuery(req.query);
+      const resolved = await resolveOr404(req, res);
+      if (!resolved) return;
+      const page = await withTenant(pool, resolved.tenantId, (client) =>
+        searchGraves(client, resolved.graveyardId, query),
+      );
+      res.set('Cache-Control', 'no-store');
+      res.json(page);
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // Where a grave code is on the published map. No names; hidden, denied or
+  // unknown codes and lines that are not on the map are a plain 404.
+  router.get('/:tenant/:graveyard/locate/:code', async (req, res, next) => {
+    try {
+      const parsed = parseGraveCode(req.params.code);
+      const resolved = await resolveOr404(req, res);
+      if (!resolved) return;
+      if (!parsed.ok) {
+        res.status(404).json({ error: 'Not found' });
+        return;
+      }
+      const located = await withTenant(pool, resolved.tenantId, (client) =>
+        locateGrave(client, resolved.graveyardId, parsed.value),
+      );
+      if (!located) {
+        res.status(404).json({ error: 'Not found' });
+        return;
+      }
+      res.set('Cache-Control', 'no-store');
+      res.json(located);
     } catch (err) {
       next(err);
     }
