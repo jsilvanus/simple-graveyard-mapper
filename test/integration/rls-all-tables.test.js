@@ -63,7 +63,8 @@ const SEEDS = {
 
 /** Passes only the parameters a statement uses (Postgres rejects extra ones). */
 function params(sql, tenantId, graveyardId, tag) {
-  return sql.includes('$3') ? [tenantId, graveyardId, tag] : [tenantId, graveyardId];
+  const highest = Math.max(0, ...[...sql.matchAll(/\$(\d+)/g)].map((match) => Number(match[1])));
+  return [tenantId, graveyardId, tag].slice(0, highest);
 }
 
 /** import_rows needs a run id, so it is seeded after import_runs. */
