@@ -400,6 +400,7 @@ export async function discardRun(client, input) {
 
 /** @param {Record<string, unknown>} counts numbers only */
 function countsOnly(counts) {
-  return Object.fromEntries(Object.entries(counts).filter(([, value]) => typeof value === 'number'));
+  return Object.fromEntries(
+    Object.entries(counts).filter(([, value]) => typeof value === 'number'),
+  );
 }
-

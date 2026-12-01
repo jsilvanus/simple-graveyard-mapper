@@ -1,6 +1,11 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { defaultConfig, mapSlot, normaliseCells, readRows } from '../../../src/shared/import/hauta-prime.js';
+import {
+  defaultConfig,
+  mapSlot,
+  normaliseCells,
+  readRows,
+} from '../../../src/shared/import/hauta-prime.js';
 import { configSchema } from '../../../src/server/import/adapters/hauta-prime.js';
 
 const config = defaultConfig();
@@ -22,7 +27,10 @@ describe('Hauta-Prime slot mapping', () => {
   });
 
   it('uses a custom pattern when configured', () => {
-    const custom = { ...defaultConfig(), slot: { pattern: '^(.*?)-(\\d)$', map: { 1: 'a', 2: 'b' } } };
+    const custom = {
+      ...defaultConfig(),
+      slot: { pattern: '^(.*?)-(\\d)$', map: { 1: 'a', 2: 'b' } },
+    };
     assert.deepEqual(mapSlot('II.12.7-2', custom), { ok: true, code: 'II.12.7.b' });
     assert.deepEqual(mapSlot('II.12.7-3', custom), { ok: false, error: 'slot' });
   });
@@ -82,7 +90,10 @@ describe('Hauta-Prime file reading', () => {
   it('skips the header row when configured', () => {
     const { header, rows } = readRows('Nimi;Hauta\nA;I.1.1\nB;I.1.2\n', config);
     assert.deepEqual(header, ['Nimi', 'Hauta']);
-    assert.deepEqual(rows.map((row) => row.rowNumber), [2, 3]);
+    assert.deepEqual(
+      rows.map((row) => row.rowNumber),
+      [2, 3],
+    );
   });
 
   it('keeps the first row when there is no header', () => {

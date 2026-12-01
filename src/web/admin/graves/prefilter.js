@@ -6,19 +6,17 @@
  * server reads the upload with the same configuration.
  */
 import { writeCsv } from '../../../shared/import/csv.js';
-import {
-  cellAt,
-  isRemoved,
-  layoutWidth,
-  readRows,
-} from '../../../shared/import/hauta-prime.js';
+import { cellAt, isRemoved, layoutWidth, readRows } from '../../../shared/import/hauta-prime.js';
 
 /** Columns whose values are sent. Every other column is blank in the upload. */
 function sentColumns(config) {
   return new Set(
-    [config.columns.name, config.columns.grave_code, config.columns.birth_date, config.columns.death_date].filter(
-      (column) => column !== null,
-    ),
+    [
+      config.columns.name,
+      config.columns.grave_code,
+      config.columns.birth_date,
+      config.columns.death_date,
+    ].filter((column) => column !== null),
   );
 }
 

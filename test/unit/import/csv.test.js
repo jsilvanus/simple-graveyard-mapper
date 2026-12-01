@@ -51,7 +51,10 @@ describe('CSV reader', () => {
   });
 
   it('round-trips through the writer', () => {
-    const rows = [['Virta, "M"', 'II.1.2.a', ''], ['x;y', 'z', '']];
+    const rows = [
+      ['Virta, "M"', 'II.1.2.a', ''],
+      ['x;y', 'z', ''],
+    ];
     const { rows: back } = parseCsv(writeCsv(rows));
     assert.deepEqual(back, rows);
   });

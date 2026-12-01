@@ -1,7 +1,11 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { classify } from '../../../src/server/import/classify.js';
-import { defaultConfig, normaliseCells, isRemoved } from '../../../src/shared/import/hauta-prime.js';
+import {
+  defaultConfig,
+  normaliseCells,
+  isRemoved,
+} from '../../../src/shared/import/hauta-prime.js';
 
 const config = defaultConfig();
 const adapter = {
@@ -37,7 +41,9 @@ describe('dry-run classification', () => {
         raw(9, 'Salo', 'IV.1.1', '', ''),
       ],
       denied: new Set(['IV.1.1']),
-      graves: [{ grave_code: 'II.12.8', name: 'Korhonen', status: 'active', section: 'II', line: 12 }],
+      graves: [
+        { grave_code: 'II.12.8', name: 'Korhonen', status: 'active', section: 'II', line: 12 },
+      ],
     });
     assert.deepEqual(
       result.rows.map((r) => r.outcome),

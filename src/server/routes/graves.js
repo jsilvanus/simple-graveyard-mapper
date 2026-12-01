@@ -62,7 +62,8 @@ function adapterParam(name) {
 /** @param {string} value @returns {number} */
 function positiveIntParam(value, label) {
   if (value === undefined || value === '') return undefined;
-  if (!/^[1-9]\d{0,8}$/.test(value)) throw new HttpError(400, `${label} must be a positive integer`);
+  if (!/^[1-9]\d{0,8}$/.test(value))
+    throw new HttpError(400, `${label} must be a positive integer`);
   return Number(value);
 }
 
@@ -240,7 +241,10 @@ export function createGraveRouter({ pool }) {
     handle(async (req, res) => {
       const filters = {
         q: typeof req.query.q === 'string' ? req.query.q.trim().slice(0, 100) : undefined,
-        section: typeof req.query.section === 'string' ? req.query.section : undefined,
+        section:
+          typeof req.query.section === 'string' && req.query.section !== ''
+            ? req.query.section
+            : undefined,
         line: positiveIntParam(req.query.line, 'line'),
         status: req.query.status === undefined ? undefined : statusFilter(req.query.status),
         cursor: typeof req.query.cursor === 'string' ? req.query.cursor : undefined,
@@ -311,7 +315,7 @@ export function createGraveRouter({ pool }) {
           tenantId: req.tenant.id,
           graveyardId: req.graveyard.id,
           actorSub: req.user.sub,
-          action: 'denied_code.add',
+          action: 'deny.add',
           target: code,
           after: { hidden: added.hidden },
         });
@@ -332,7 +336,7 @@ export function createGraveRouter({ pool }) {
           tenantId: req.tenant.id,
           graveyardId: req.graveyard.id,
           actorSub: req.user.sub,
-          action: 'denied_code.remove',
+          action: 'deny.remove',
           target: code,
         });
       });
@@ -351,7 +355,10 @@ function statusFilter(value) {
 
 /** @param {unknown} value @returns {string} */
 function uuidParam(value) {
-  if (typeof value !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value)) {
+  if (
+    typeof value !== 'string' ||
+    !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value)
+  ) {
     throw new HttpError(404, 'Not found');
   }
   return value;
@@ -363,4 +370,3 @@ function removedClientHeader(value) {
   if (!/^\d{1,7}$/.test(value)) throw new HttpError(400, 'X-Sigma-Removed-Client must be a count');
   return Number(value);
 }
-

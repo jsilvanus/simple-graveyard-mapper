@@ -818,17 +818,17 @@ Open (do not block the start):
   improvising a contract change.
 - After each merge, update the status table below.
 
-| Phase | Status      | PR  |
-| ----- | ----------- | --- |
-| P1    | done        | #2  |
-| P2    | done        | #6  |
-| P3    | done        | #5  |
-| P4    | done        | #9  |
-| P5    | not started |     |
-| P6    | not started |     |
-| P7    | not started |     |
-| P8    | not started |     |
-| P9    | not started |     |
-| P10   | not started |     |
-| P11   | not started |     |
-| P12   | not started |     |
+| Phase | Status                  | PR  |
+| ----- | ----------------------- | --- |
+| P1    | done                    | #2  |
+| P2    | done                    | #6  |
+| P3    | done                    | #5  |
+| P4    | done                    | #9  |
+| P5    | not started             |     |
+| P6    | not started             |     |
+| P7    | not started             |     |
+| P8    | done (PR pending merge) |     |
+| P9    | not started             |     |
+| P10   | not started             |     |
+| P11   | not started             |     |
+| P12   | not started             |     |
