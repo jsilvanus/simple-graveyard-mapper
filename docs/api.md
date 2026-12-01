@@ -127,48 +127,50 @@ same-origin request. Upload routes are rate limited per user.
 
 Platform admin routes (`/tenants`) need the platform admin role.
 
-| Method and path                                               | Right       | Notes                                                                   |
-| ------------------------------------------------------------- | ----------- | ----------------------------------------------------------------------- |
-| `GET /me`                                                     | any session | Signed-in user and platform admin flag.                                 |
-| `GET /tenants`                                                | platform    |                                                                         |
-| `POST /tenants`                                               | platform    | Create a tenant.                                                        |
-| `PATCH /tenants/:tenant`                                      | platform    |                                                                         |
-| `GET /t/:tenant/graveyards`                                   | `view`      |                                                                         |
-| `POST /t/:tenant/graveyards`                                  | `admin`     |                                                                         |
-| `PATCH /t/:tenant/graveyards/:graveyard`                      | `admin`     |                                                                         |
-| `DELETE /t/:tenant/graveyards/:graveyard`                     | `admin`     |                                                                         |
-| `GET /t/:tenant/g/:graveyard/grants`                          | `admin`     | Per-graveyard grants.                                                   |
-| `PUT /t/:tenant/g/:graveyard/grants/:sub`                     | `admin`     | Sets the rights for one user.                                           |
-| `DELETE /t/:tenant/g/:graveyard/grants/:sub`                  | `admin`     |                                                                         |
-| `GET /t/:tenant/g/:graveyard/map/working`                     | `view`      | Working copy and lock version.                                          |
-| `PUT /t/:tenant/g/:graveyard/map/working`                     | `map`       | Save the working copy (6 MB limit). Warnings from validation.           |
-| `GET /t/:tenant/g/:graveyard/map/versions`                    | `view`      | Version list.                                                           |
-| `GET /t/:tenant/g/:graveyard/map/versions/:no`                | `view`      | One version.                                                            |
-| `GET /t/:tenant/g/:graveyard/map/diff?from=&to=`              | `view`      | Diff between two versions.                                              |
-| `POST /t/:tenant/g/:graveyard/map/publish`                    | `map`       | Validates; refuses on any violation.                                    |
-| `POST /t/:tenant/g/:graveyard/map/rollback`                   | `map`       | Copies an older version forward as a new one.                           |
-| `POST /t/:tenant/g/:graveyard/map/import-legacy`              | `map`       | Legacy SVG upload (multipart `file`). Reports stripped elements.        |
-| `POST /t/:tenant/g/:graveyard/assets`                         | `map`       | Background or photo upload (multipart `file`). Per-user limit.          |
-| `GET /t/:tenant/g/:graveyard/assets/:id`                      | `view`      |                                                                         |
-| `POST /t/:tenant/g/:graveyard/features`                       | `map`       | Create a feature.                                                       |
-| `PATCH /t/:tenant/g/:graveyard/features/:id`                  | `map`       |                                                                         |
-| `DELETE /t/:tenant/g/:graveyard/features/:id`                 | `map`       |                                                                         |
-| `POST /t/:tenant/g/:graveyard/features/:id/photos`            | `map`       | Attach an uploaded photo.                                               |
-| `PATCH /t/:tenant/g/:graveyard/features/:id/photos/:photoId`  | `map`       | Caption and `sort`.                                                     |
-| `DELETE /t/:tenant/g/:graveyard/features/:id/photos/:photoId` | `map`       |                                                                         |
-| `GET /t/:tenant/g/:graveyard/graves`                          | `view`      | Staff grave list.                                                       |
-| `GET /t/:tenant/g/:graveyard/graves/missing-lines`            | `view`      | Grave codes whose line is not on the map.                               |
-| `PATCH /t/:tenant/g/:graveyard/graves/:id`                    | `graves`    | Hide or edit a grave.                                                   |
-| `GET /t/:tenant/g/:graveyard/locate/:code`                    | `view`      | Staff locate: includes hidden state.                                    |
-| `POST /t/:tenant/g/:graveyard/imports`                        | `import`    | Dry run (multipart `file`). Returns counts and examples.                |
-| `GET /t/:tenant/g/:graveyard/imports/:id`                     | `import`    | Run status and counts.                                                  |
-| `POST /t/:tenant/g/:graveyard/imports/:id/commit`             | `import`    | Commits a dry run.                                                      |
-| `POST /t/:tenant/g/:graveyard/imports/:id/discard`            | `import`    | Drops a dry run and its rows.                                           |
-| `GET /t/:tenant/g/:graveyard/import-config/:adapter`          | `admin`     | Stored or default adapter config.                                       |
-| `PUT /t/:tenant/g/:graveyard/import-config/:adapter`          | `admin`     | Save the adapter config, checked by the adapter's schema (20 kB limit). |
-| `GET /t/:tenant/g/:graveyard/denied-codes`                    | `graves`    | Deny list.                                                              |
-| `POST /t/:tenant/g/:graveyard/denied-codes`                   | `graves`    | Add a code.                                                             |
-| `DELETE /t/:tenant/g/:graveyard/denied-codes/:code`           | `graves`    |                                                                         |
+| Method and path                                               | Right       | Notes                                                                                                                                              |
+| ------------------------------------------------------------- | ----------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /me`                                                     | any session | Signed-in user and platform admin flag.                                                                                                            |
+| `GET /tenants`                                                | platform    |                                                                                                                                                    |
+| `POST /tenants`                                               | platform    | Create a tenant.                                                                                                                                   |
+| `PATCH /tenants/:tenant`                                      | platform    |                                                                                                                                                    |
+| `GET /t/:tenant/graveyards`                                   | `view`      |                                                                                                                                                    |
+| `POST /t/:tenant/graveyards`                                  | `admin`     |                                                                                                                                                    |
+| `PATCH /t/:tenant/graveyards/:graveyard`                      | `admin`     |                                                                                                                                                    |
+| `DELETE /t/:tenant/graveyards/:graveyard`                     | `admin`     |                                                                                                                                                    |
+| `GET /t/:tenant/g/:graveyard/grants`                          | `admin`     | Per-graveyard grants.                                                                                                                              |
+| `PUT /t/:tenant/g/:graveyard/grants/:sub`                     | `admin`     | Sets the rights for one user.                                                                                                                      |
+| `DELETE /t/:tenant/g/:graveyard/grants/:sub`                  | `admin`     |                                                                                                                                                    |
+| `GET /t/:tenant/g/:graveyard/map/working`                     | `view`      | Working copy and lock version.                                                                                                                     |
+| `PUT /t/:tenant/g/:graveyard/map/working`                     | `map`       | Save the working copy (6 MB limit). Warnings from validation.                                                                                      |
+| `GET /t/:tenant/g/:graveyard/map/versions`                    | `view`      | Version list.                                                                                                                                      |
+| `GET /t/:tenant/g/:graveyard/map/versions/:no`                | `view`      | One version.                                                                                                                                       |
+| `GET /t/:tenant/g/:graveyard/map/diff?from=&to=`              | `view`      | Diff between two versions.                                                                                                                         |
+| `POST /t/:tenant/g/:graveyard/map/publish`                    | `map`       | Validates; refuses on any violation.                                                                                                               |
+| `POST /t/:tenant/g/:graveyard/map/rollback`                   | `map`       | Copies an older version forward as a new one.                                                                                                      |
+| `POST /t/:tenant/g/:graveyard/map/import-legacy`              | `map`       | Legacy SVG upload (multipart `file`). Reports stripped elements.                                                                                   |
+| `POST /t/:tenant/g/:graveyard/assets`                         | `map`       | Background or photo upload (multipart `file`). Per-user limit.                                                                                     |
+| `GET /t/:tenant/g/:graveyard/assets/:id`                      | `view`      |                                                                                                                                                    |
+| `POST /t/:tenant/g/:graveyard/features`                       | `map`       | Create a feature.                                                                                                                                  |
+| `PATCH /t/:tenant/g/:graveyard/features/:id`                  | `map`       |                                                                                                                                                    |
+| `DELETE /t/:tenant/g/:graveyard/features/:id`                 | `map`       |                                                                                                                                                    |
+| `POST /t/:tenant/g/:graveyard/features/:id/photos`            | `map`       | Attach an uploaded photo.                                                                                                                          |
+| `PATCH /t/:tenant/g/:graveyard/features/:id/photos/:photoId`  | `map`       | Caption and `sort`.                                                                                                                                |
+| `DELETE /t/:tenant/g/:graveyard/features/:id/photos/:photoId` | `map`       |                                                                                                                                                    |
+| `GET /t/:tenant/g/:graveyard/graves`                          | `view`      | Staff grave list.                                                                                                                                  |
+| `GET /t/:tenant/g/:graveyard/graves/missing-lines`            | `view`      | Grave codes whose line is not on the map.                                                                                                          |
+| `PATCH /t/:tenant/g/:graveyard/graves/:id`                    | `graves`    | Hide or edit a grave.                                                                                                                              |
+| `GET /t/:tenant/g/:graveyard/locate/:code`                    | `view`      | Staff locate: includes hidden state.                                                                                                               |
+| `POST /t/:tenant/g/:graveyard/imports`                        | `import`    | Dry run (multipart `file`). Returns counts and examples.                                                                                           |
+| `GET /t/:tenant/g/:graveyard/imports/:id`                     | `import`    | Run status and counts.                                                                                                                             |
+| `POST /t/:tenant/g/:graveyard/imports/:id/commit`             | `import`    | Commits a dry run. 409 `missing_undecided` while a missing grave has no decision; 409 `graves_changed` if the graveyard changed since the dry run. |
+| `POST /t/:tenant/g/:graveyard/imports/:id/discard`            | `import`    | Drops a dry run and its rows.                                                                                                                      |
+| `GET /t/:tenant/g/:graveyard/imports/:id/missing`             | `import`    | Missing graves of a dry run (50 per page). `?filter=undecided\|all`, `?cursor=`. Returns `{ items, next_cursor }`.                                 |
+| `POST /t/:tenant/g/:graveyard/imports/:id/missing/decisions`  | `import`    | Sets `keep`, `hide` or `remove` per grave: `{ decisions: [{ grave_id, decision }] }` (max 1000) or `{ all: true, decision, filter? }`.             |
+| `GET /t/:tenant/g/:graveyard/import-config/:adapter`          | `admin`     | Stored or default adapter config.                                                                                                                  |
+| `PUT /t/:tenant/g/:graveyard/import-config/:adapter`          | `admin`     | Save the adapter config, checked by the adapter's schema (20 kB limit).                                                                            |
+| `GET /t/:tenant/g/:graveyard/denied-codes`                    | `graves`    | Deny list.                                                                                                                                         |
+| `POST /t/:tenant/g/:graveyard/denied-codes`                   | `graves`    | Add a code.                                                                                                                                        |
+| `DELETE /t/:tenant/g/:graveyard/denied-codes/:code`           | `graves`    |                                                                                                                                                    |
 
 ### Deny list
 

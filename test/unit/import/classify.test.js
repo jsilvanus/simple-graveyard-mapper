@@ -81,21 +81,111 @@ describe('dry-run classification', () => {
     assert.equal(result.counts.to_insert, 0);
   });
 
-  it('replacing: an active grave on a file line is replaced, a hidden one stays excluded', () => {
+  it('replacing: a matched grave is kept (existing), a hidden one stays hidden', () => {
     const graves = [
-      { grave_code: 'I.1.1', name: 'A', status: 'active', section: 'I', line: 1 },
-      { grave_code: 'I.1.2', name: 'B', status: 'hidden', section: 'I', line: 1 },
-      { grave_code: 'I.2.1', name: 'C', status: 'active', section: 'I', line: 2 },
+      { id: 'g1', grave_code: 'I.1.1', name: 'A', status: 'active', section: 'I', line: 1 },
+      { id: 'g2', grave_code: 'I.1.2', name: 'B', status: 'hidden', section: 'I', line: 1 },
+      { id: 'g3', grave_code: 'I.2.1', name: 'C', status: 'active', section: 'I', line: 2 },
     ];
     const result = run({
       type: 'replacing',
       rawRows: [raw(2, 'A', 'I.1.1', '', ''), raw(3, 'B', 'I.1.2', '', '')],
       graves,
     });
-    assert.equal(result.rows.find((r) => r.rowNumber === 2).outcome, 'to_insert');
+    assert.equal(result.rows.find((r) => r.rowNumber === 2).outcome, 'existing');
     assert.equal(result.rows.find((r) => r.rowNumber === 3).outcome, 'existing');
-    assert.equal(result.counts.to_replace, 1, 'only the active grave on line 1');
+    assert.equal(result.counts.missing, 0, 'line 2 is out of scope');
     assert.deepEqual(result.lines, [['I', 1]]);
+  });
+
+  it('replacing: a grave on a file line that the file lacks is missing', () => {
+    const graves = [
+      { id: 'g1', grave_code: 'I.1.1', name: 'A', status: 'active', section: 'I', line: 1 },
+      { id: 'g2', grave_code: 'I.1.2', name: 'B', status: 'hidden', section: 'I', line: 1 },
+      { id: 'g3', grave_code: 'I.2.1', name: 'C', status: 'active', section: 'I', line: 2 },
+    ];
+    const result = run({
+      type: 'replacing',
+      rawRows: [raw(2, 'A', 'I.1.1', '', '')],
+      graves,
+    });
+    assert.deepEqual(
+      result.missing.map((m) => m.grave_id),
+      ['g2'],
+      'hidden graves count as missing; line 2 is out of scope',
+    );
+    assert.equal(result.counts.missing, 1);
+  });
+
+  it('full: every grave of the graveyard not in the file is missing', () => {
+    const graves = [
+      { id: 'g1', grave_code: 'I.1.1', name: 'A', status: 'active', section: 'I', line: 1 },
+      { id: 'g3', grave_code: 'I.2.1', name: 'C', status: 'active', section: 'I', line: 2 },
+    ];
+    const result = run({ type: 'full', rawRows: [raw(2, 'A', 'I.1.1', '', '')], graves });
+    assert.deepEqual(
+      result.missing.map((m) => m.grave_id),
+      ['g3'],
+    );
+  });
+
+  it('a removed row makes its grave missing', () => {
+    const graves = [
+      { id: 'g1', grave_code: 'I.1.1', name: 'A', status: 'active', section: 'I', line: 1 },
+    ];
+    const result = run({ type: 'full', rawRows: [raw(2, 'A', 'I.1.1', 'VANHA', '')], graves });
+    assert.equal(result.missing.length, 1);
+  });
+
+  it('detects a possible change when the file gives the code another name', () => {
+    const graves = [
+      { id: 'g1', grave_code: 'I.1.1', name: 'Vanha', status: 'active', section: 'I', line: 1 },
+    ];
+    const result = run({ type: 'full', rawRows: [raw(2, 'Uusi', 'I.1.1', '', '')], graves });
+    assert.equal(result.missing[0].possible_change_name, 'Uusi');
+    assert.equal(result.counts.possible_change, 1);
+  });
+
+  it('additive reports not_in_file and never a missing grave', () => {
+    const graves = [
+      { id: 'g1', grave_code: 'I.1.1', name: 'A', status: 'active', section: 'I', line: 1 },
+    ];
+    const result = run({ type: 'additive', rawRows: [], graves });
+    assert.equal(result.counts.not_in_file, 1);
+    assert.equal(result.counts.missing, 0);
+    assert.deepEqual(result.missing, []);
+  });
+
+  it('matched graves with a changed date are counted as to_update', () => {
+    const graves = [
+      {
+        id: 'g1',
+        grave_code: 'I.1.1',
+        name: 'A',
+        status: 'active',
+        section: 'I',
+        line: 1,
+        birth_year: 1900,
+      },
+    ];
+    const withDate = (birth_year) => ({
+      ...adapter,
+      normalise: () => ({
+        ok: true,
+        row: { grave_code: 'I.1.1', name: 'A', section: 'I', line: 1, place: 1, birth_year },
+      }),
+    });
+    const result = classify({
+      rawRows: [raw(2, 'x')],
+      adapter: withDate(1901),
+      config,
+      type: 'full',
+      denied: new Set(),
+      graves,
+      mappedLines: null,
+    });
+    assert.equal(result.counts.to_update, 1);
+    assert.equal(result.counts.missing, 0);
   });
 
   it('flags lines that are not on the published map, as a warning only', () => {

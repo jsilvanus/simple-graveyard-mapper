@@ -109,6 +109,26 @@ carry the reservation alone.
 Tenants may point `tdm-policy` at their own policy page (`tdm_policy_url`, https).
 The generated policy at `/api/public/:tenant/tdm-policy.json` stays served either way.
 
+## Grave import: modes and missing graves
+
+Three import types (the file is always a CSV from the register):
+
+| Type        | Scope                                                                       | Use it when                                                                                                            |
+| ----------- | --------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| `additive`  | Nothing is changed. New rows are inserted, existing rows are never touched. | Adding new graves from a partial list.                                                                                 |
+| `replacing` | Graves on the `(section, line)` pairs that appear in the file.              | The file covers some lines completely. A line whose graves were all removed is not in the file, so it is out of scope. |
+| `full`      | The whole graveyard.                                                        | The file is the complete register. Every grave missing from it is reported.                                            |
+
+Existing rows that match on code and name keep their id and status. Their dates are updated only when the file gives a date.
+
+Nothing is deleted or hidden automatically. A dry run lists every grave in scope that the file does not contain, including hidden graves and graves removed from the register (end of lease). Each one is shown with its code, name, dates and status. If the file gives the same code another name, the row shows "Tiedostossa: ..." as a possible change. For each grave choose:
+
+- **Säilytä (keep)**: nothing changes.
+- **Piilota (hide)**: the grave stays in the database with status `hidden`. It is excluded from search and the map, and can be shown again later.
+- **Poista (remove)**: the grave row is deleted. Its search hits and map pin go with it. This cannot be undone without a backup.
+
+Bulk buttons apply one choice to all missing graves or to the selected rows. Commit stays disabled until every missing grave has a decision. If the graveyard changes between the dry run and the commit (a grave added or removed by someone else), the commit is refused and the file must be uploaded again. Decisions and the missing list are deleted with the run, on commit, discard or after the run expires (one day). The audit log records counts only.
+
 ## Migrations
 
 Migrations are SQL files in `migrations/`, numbered and applied in filename order.
