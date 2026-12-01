@@ -861,17 +861,17 @@ Open (do not block the start):
   improvising a contract change.
 - After each merge, update the status table below.
 
-| Phase | Status                                                                                                        | PR           |
-| ----- | ------------------------------------------------------------------------------------------------------------- | ------------ |
-| P1    | done                                                                                                          | #2           |
-| P2    | done                                                                                                          | #6           |
-| P3    | done                                                                                                          | #5           |
-| P4    | done                                                                                                          | #9           |
-| P5    | done                                                                                                          | #14          |
-| P6    | done                                                                                                          | #13          |
-| P7    | done                                                                                                          | #16          |
-| P8    | done                                                                                                          | #12          |
-| P9    | done (#18)                                                                                                    |              |
-| P10   | not started                                                                                                   |              |
-| P11   | in progress: P11a done (security and limits), P11c docs in review, P11b (journey E2E, a11y, perf) not started | #20, docs PR |
-| P12   | not started                                                                                                   |              |
+| Phase | Status                                                                                                                                                                        | PR            |
+| ----- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------- |
+| P1    | done                                                                                                                                                                          | #2            |
+| P2    | done                                                                                                                                                                          | #6            |
+| P3    | done                                                                                                                                                                          | #5            |
+| P4    | done                                                                                                                                                                          | #9            |
+| P5    | done                                                                                                                                                                          | #14           |
+| P6    | done                                                                                                                                                                          | #13           |
+| P7    | done                                                                                                                                                                          | #16           |
+| P8    | done                                                                                                                                                                          | #12           |
+| P9    | done (#18)                                                                                                                                                                    |               |
+| P10   | not started                                                                                                                                                                   |               |
+| P11   | partly done: P11a (#20), P11b (#22), P11c (#21) merged. Open: keyboard-only search test, feature popup E2E, photo reorder UI, asset reference cache, highlight contrast check | #20, #21, #22 |
+| P12   | not started                                                                                                                                                                   |               |
