@@ -1,0 +1,66 @@
+/**
+ * Grave API calls for the admin pages. Paths are relative to the admin page
+ * (see brief: admin calls use ../api/admin/...), so they work under any prefix.
+ */
+import { ApiError, requestJson } from '../../shared/api.js';
+
+/**
+ * @param {{ tenant: string, graveyard: string }} ctx
+ * @returns {string}
+ */
+export function graveyardBase(ctx) {
+  return `../api/admin/t/${encodeURIComponent(ctx.tenant)}/g/${encodeURIComponent(ctx.graveyard)}`;
+}
+
+/** @param {{ tenant: string, graveyard: string }} ctx */
+export function gravesApi(ctx) {
+  const base = graveyardBase(ctx);
+  return {
+    list: (query) => requestJson(`${base}/graves?${new URLSearchParams(query)}`),
+    setStatus: (id, status) =>
+      requestJson(`${base}/graves/${encodeURIComponent(id)}`, {
+        method: 'PATCH',
+        body: { status },
+      }),
+    denied: () => requestJson(`${base}/denied-codes`),
+    addDenied: (grave_code, reason) =>
+      requestJson(`${base}/denied-codes`, { method: 'POST', body: { grave_code, reason } }),
+    removeDenied: (code) =>
+      requestJson(`${base}/denied-codes/${encodeURIComponent(code)}`, { method: 'DELETE' }),
+    getConfig: (adapter) => requestJson(`${base}/import-config/${encodeURIComponent(adapter)}`),
+    saveConfig: (adapter, config) =>
+      requestJson(`${base}/import-config/${encodeURIComponent(adapter)}`, {
+        method: 'PUT',
+        body: config,
+      }),
+    commit: (id) =>
+      requestJson(`${base}/imports/${encodeURIComponent(id)}/commit`, { method: 'POST' }),
+    discard: (id) =>
+      requestJson(`${base}/imports/${encodeURIComponent(id)}/discard`, { method: 'POST' }),
+  };
+}
+
+/**
+ * Uploads a file for a dry run. Sends the count of rows removed in the browser
+ * in X-Sigma-Removed-Client.
+ *
+ * @param {{ tenant: string, graveyard: string }} ctx
+ * @param {{ adapter: string, type: string, file: Blob, removedClient: number }} input
+ */
+export async function uploadImport(ctx, { adapter, type, file, removedClient }) {
+  const form = new FormData();
+  form.append('adapter', adapter);
+  form.append('type', type);
+  form.append('file', file, 'import.csv');
+  const response = await fetch(`${graveyardBase(ctx)}/imports`, {
+    method: 'POST',
+    body: form,
+    headers: { 'X-Sigma-Removed-Client': String(removedClient) },
+    credentials: 'same-origin',
+  });
+  const data = await response.json().catch(() => null);
+  if (!response.ok) throw new ApiError(response.status, data?.error ?? 'error');
+  return data;
+}
+
+export { ApiError };
