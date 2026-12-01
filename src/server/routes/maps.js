@@ -1,5 +1,6 @@
 import express, { Router } from 'express';
 import { uploadLimit } from '../middleware/uploadLimit.js';
+import { invalidateGraveyardMaps } from '../services/publicMapCache.js';
 import multer from 'multer';
 import { z } from 'zod';
 import { legacyImport } from '../../shared/svg/index.js';
@@ -196,6 +197,7 @@ export function createMapRouter({ pool, storage }) {
         });
         return result;
       });
+      invalidateGraveyardMaps(req.graveyard.id);
       res.status(201).json({ version: published.version, warnings: published.warnings });
     }),
   );
@@ -268,6 +270,7 @@ export function createMapRouter({ pool, storage }) {
         });
         return copied;
       });
+      invalidateGraveyardMaps(req.graveyard.id);
       res.json({ lock_version: result.lock_version, base_version_no: result.base_version_no });
     }),
   );
