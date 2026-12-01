@@ -1,6 +1,6 @@
 import { requestJson, requestText } from './api.js';
 import { renderTdmNotice } from './tdmNotice.js';
-import { strings, t } from './i18n/fi.js';
+import { hasKey, t } from './i18n/index.js';
 import { MAP_VIEW_CSS } from './mapViewStyles.js';
 import { attachFeaturePopups } from '../public/features.js';
 
@@ -676,7 +676,7 @@ function describeTarget(target) {
 /** @param {LayerMeta} layer */
 function layerLabel(layer) {
   const key = `layer.${layer.kind}`;
-  return Object.prototype.hasOwnProperty.call(strings, key) ? strings[key] : layer.name;
+  return hasKey(key) ? t(key) : layer.name;
 }
 
 /** @param {{ x: number, y: number }} a @param {{ x: number, y: number }} b */

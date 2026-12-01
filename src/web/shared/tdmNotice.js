@@ -1,3 +1,5 @@
+import { t } from './i18n/index.js';
+
 // The human-readable TDM notice (P12): the rights text, and the request
 // sentence with the rights holder's address as a mailto link. Every string is
 // set with textContent or as a text node, so tenant text is never markup.
@@ -11,7 +13,7 @@
 export function renderTdmNotice(doc, notice) {
   const aside = doc.createElement('aside');
   aside.className = 'sm-tdm';
-  aside.setAttribute('aria-label', 'Tietojen käyttö');
+  aside.setAttribute('aria-label', t('tdm.title'));
   if (notice?.text) {
     const text = doc.createElement('p');
     text.textContent = notice.text;

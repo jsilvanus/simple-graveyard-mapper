@@ -1,5 +1,5 @@
 /**
- * Finnish strings shown to users. Keys are dotted; values may contain
+ * Finnish strings shown to users (the default language). Keys are dotted; values may contain
  * {name} placeholders filled by t(). Add keys here, never inline text in
  * components.
  */
@@ -427,15 +427,3 @@ export const strings = {
   'mcp.admin.revoke': 'Peru yhteys',
   'mcp.admin.tenants': 'Seurakunnat 30 pv',
 };
-
-/**
- * @param {string} key
- * @param {Record<string, string | number>} [vars]
- * @returns {string}
- */
-export function t(key, vars) {
-  const template = Object.prototype.hasOwnProperty.call(strings, key) ? strings[key] : key;
-  return template.replace(/\{(\w+)\}/g, (match, name) =>
-    vars && Object.prototype.hasOwnProperty.call(vars, name) ? String(vars[name]) : match,
-  );
-}

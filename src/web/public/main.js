@@ -4,11 +4,15 @@
 // ?code=II.1.1 a grave (the locate result is fetched and highlighted).
 import { mountMapView } from '../shared/mapView.js';
 import { mountSearch } from '../shared/search.js';
+import { bootLang, langSwitchElement } from '../shared/langSwitch.js';
 
 const host = document.getElementById('sigma-public');
 
 if (host) {
   const { tenant, graveyard, apiBase, name } = host.dataset;
+  // The server resolved the language for this page (data-lang); the switch sits above the map.
+  bootLang({ serverLang: host.dataset.lang });
+  host.before(langSwitchElement(document));
   const params = new URLSearchParams(window.location.search);
   const section = params.get('section');
   const line = params.get('line');

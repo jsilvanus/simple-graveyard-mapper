@@ -4,7 +4,7 @@
  * apply one choice to all rows or to the selected ones. Nothing changes until
  * the import is committed.
  */
-import { t } from '../../shared/i18n/fi.js';
+import { t } from '../../shared/i18n/index.js';
 import { h } from './dom.js';
 
 const DECISIONS = ['keep', 'hide', 'remove'];

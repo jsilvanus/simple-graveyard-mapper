@@ -3,7 +3,7 @@
  * server (P12c), the grants that use this tenant, and a block per grant. Platform
  * admins also see every grant with a revoke button; the list is hidden for others.
  */
-import { t } from '../../shared/i18n/fi.js';
+import { t } from '../../shared/i18n/index.js';
 import { ApiError, requestJson } from '../../shared/api.js';
 import { clear, h } from '../graves/dom.js';
 

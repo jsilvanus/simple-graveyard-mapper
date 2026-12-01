@@ -1,6 +1,6 @@
 /** Import wizard: adapter and type, file, client pre-filter preview, dry run report, commit or discard. */
 import { renderTdmNotice } from '../../shared/tdmNotice.js';
-import { t } from '../../shared/i18n/fi.js';
+import { t } from '../../shared/i18n/index.js';
 import { defaultConfig } from '../../../shared/import/hauta-prime.js';
 import { ApiError } from '../../shared/api.js';
 import { gravesApi, uploadImport } from './api.js';

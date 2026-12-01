@@ -5,11 +5,12 @@
 
 /**
  * @param {{ baseUrl: string, tenant: string, graveyard: string, code: string,
- *   publicBaseUrl?: string | null }} input
+ *   publicBaseUrl?: string | null, lang?: string }} input
  * @returns {string}
  */
-export function buildMapLink({ baseUrl, tenant, graveyard, code, publicBaseUrl }) {
-  const query = `?code=${encodeURIComponent(code)}`;
+export function buildMapLink({ baseUrl, tenant, graveyard, code, publicBaseUrl, lang = 'fi' }) {
+  // The map page takes ?lang= (the fi default stays out of the link).
+  const query = `?code=${encodeURIComponent(code)}${lang === 'fi' ? '' : `&lang=${lang}`}`;
   if (publicBaseUrl) {
     return `${publicBaseUrl.replace(/\/+$/, '')}/m/${encodeURIComponent(graveyard)}${query}`;
   }

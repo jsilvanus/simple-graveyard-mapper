@@ -3,7 +3,7 @@
 // No I/O here, so every rule can be tested directly. The rights texts and the
 // contact come from one tenant's row (tenant_rights()); the generic defaults
 // are the Finnish strings in src/web/shared/i18n/fi.js.
-import { t } from '../../web/shared/i18n/fi.js';
+import { DEFAULT_LANG, SUPPORTED, t } from '../../web/shared/i18n/index.js';
 
 /** The value of tdm-reservation in headers, meta tags and the notice. Always on. */
 export const TDM_RESERVATION = 1;
@@ -73,16 +73,30 @@ export function fillRequestTemplate(template, { name, email }) {
 }
 
 /**
- * The request sentence: the tenant's own text (placeholders filled), or the
- * generic sentence when a name or an email is set, or null (no sentence).
- * @param {{ name: string | null, email: string | null, template: string | null }} values
+ * The tenant's own text of one kind in one language, falling back to the
+ * tenant's Finnish text, then to null (the generic default applies).
+ * Columns: grave_data_<kind> (fi), grave_data_<kind>_sv, grave_data_<kind>_en.
+ * @param {Record<string, unknown> | null | undefined} rights
+ * @param {'notice' | 'request'} kind
+ * @param {string} lang
  * @returns {string | null}
  */
-export function requestSentence({ name, email, template }) {
+export function tenantText(rights, kind, lang) {
+  const own = present(rights?.[`grave_data_${kind}${lang === DEFAULT_LANG ? '' : `_${lang}`}`]);
+  return own ?? present(rights?.[`grave_data_${kind}`]);
+}
+
+/**
+ * The request sentence in one language: the tenant's own text (placeholders
+ * filled), or the generic sentence when a name or an email is set, or null.
+ * @param {{ name: string | null, email: string | null, template: string | null, lang?: string }} values
+ * @returns {string | null}
+ */
+export function requestSentence({ name, email, template, lang = DEFAULT_LANG }) {
   if (template) return fillRequestTemplate(template, { name, email });
-  if (name && email) return t('tdm.requestDefault', { name, email });
-  if (name) return t('tdm.requestDefaultName', { name });
-  if (email) return t('tdm.requestDefaultEmail', { email });
+  if (name && email) return t('tdm.requestDefault', { name, email }, lang);
+  if (name) return t('tdm.requestDefaultName', { name }, lang);
+  if (email) return t('tdm.requestDefaultEmail', { email }, lang);
   return null;
 }
 
@@ -92,28 +106,25 @@ export function requestSentence({ name, email, template }) {
  * @param {{
  *   baseUrl: string,
  *   tenant: string,
- *   rights?: {
- *     rights_holder_name?: string | null,
- *     rights_holder_email?: string | null,
- *     tdm_policy_url?: string | null,
- *     grave_data_notice?: string | null,
- *     grave_data_request?: string | null,
- *   } | null,
+ *   rights?: Record<string, string | null | undefined> | null,
  * }} options a tenant's row, or null when the tenant has no settings
- * @returns {{ tdm_reservation: number, tdm_policy: string, text: string,
+ * @param {string} [options.lang] the language of the texts (fi, sv or en)
+ * @returns {{ tdm_reservation: number, tdm_policy: string, lang: string, text: string,
  *   request: string | null, email: string | null }}
  */
-export function resolveNotice({ baseUrl, tenant, rights }) {
+export function resolveNotice({ baseUrl, tenant, rights, lang = DEFAULT_LANG }) {
   const name = present(rights?.rights_holder_name);
   const email = present(rights?.rights_holder_email);
   return {
     tdm_reservation: TDM_RESERVATION,
     tdm_policy: policyUrl({ baseUrl, tenant, customUrl: present(rights?.tdm_policy_url) }),
-    text: present(rights?.grave_data_notice) ?? t('tdm.noticeDefault'),
+    lang,
+    text: tenantText(rights, 'notice', lang) ?? t('tdm.noticeDefault', undefined, lang),
     request: requestSentence({
       name,
       email,
-      template: present(rights?.grave_data_request),
+      template: tenantText(rights, 'request', lang),
+      lang,
     }),
     // The contact address alone, so a client can make it a mailto link.
     email,
@@ -135,6 +146,14 @@ export function buildOdrlPolicy({ baseUrl, tenant, tenantName, rights }) {
   const notice = resolveNotice({ baseUrl, tenant, rights });
   const assigner = { name: present(rights?.rights_holder_name) ?? tenantName };
   if (notice.email) assigner['vcard:hasEmail'] = `mailto:${notice.email}`;
+  // The note carries the request sentence in every supported language, once each.
+  const notes = [
+    ...new Set(
+      SUPPORTED.map((lang) => resolveNotice({ baseUrl, tenant, rights, lang }).request).filter(
+        Boolean,
+      ),
+    ),
+  ];
   const policy = {
     '@context': [ODRL_CONTEXT, { vcard: VCARD_NS }],
     '@type': 'Offer',
@@ -144,7 +163,7 @@ export function buildOdrlPolicy({ baseUrl, tenant, tenantName, rights }) {
     permission: [],
     prohibition: [{ action: 'tdm:mine', target: `${publicApiBase(baseUrl, tenant)}/` }],
   };
-  if (notice.request) policy.note = notice.request;
+  if (notes.length > 0) policy.note = notes.join('\n');
   return policy;
 }
 

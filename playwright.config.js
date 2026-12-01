@@ -21,6 +21,8 @@ export default defineConfig({
   // Traces are off unless asked for: PW_TRACE=on npm run test:e2e
   use: {
     baseURL: BASE_URL,
+    // Finnish is the default language (P12e): the browser locale is pinned so tests see it.
+    locale: 'fi-FI',
     trace: process.env.PW_TRACE === 'on' ? 'on' : 'off',
     screenshot: 'only-on-failure',
   },

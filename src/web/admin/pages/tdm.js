@@ -4,18 +4,30 @@
  * platform admins (right "admin"). Every value is plain text; blank means the
  * generic default.
  */
-import { t } from '../../shared/i18n/fi.js';
+import { t } from '../../shared/i18n/index.js';
+import { LANG_NAMES } from '../../shared/langSwitch.js';
 import { ApiError, requestJson } from '../../shared/api.js';
 import { renderTdmNotice } from '../../shared/tdmNotice.js';
 import { clear, h } from '../graves/dom.js';
 
-/** The editable fields, in form order: [API field, label key, input kind, max length]. */
+/** The languages of the notice texts; Finnish is the default and the fallback. */
+const LANGS = ['fi', 'sv', 'en'];
+
+/**
+ * The editable fields, in form order: [API field, label key, input kind, max length].
+ * The notice texts come per language: grave_data_<kind> is Finnish, _sv and _en the rest.
+ */
 const FIELDS = [
   ['rights_holder_name', 'tdm.rightsHolderName', 'input', 200],
   ['rights_holder_email', 'tdm.rightsHolderEmail', 'input', 254],
   ['tdm_policy_url', 'tdm.policyUrl', 'input', 2000],
-  ['grave_data_notice', 'tdm.noticeText', 'textarea', 1000],
-  ['grave_data_request', 'tdm.requestText', 'textarea', 1000],
+  ...LANGS.flatMap((lang) => {
+    const suffix = lang === 'fi' ? '' : `_${lang}`;
+    return [
+      [`grave_data_notice${suffix}`, 'tdm.noticeText', 'textarea', 1000, lang],
+      [`grave_data_request${suffix}`, 'tdm.requestText', 'textarea', 1000, lang],
+    ];
+  }),
 ];
 
 /**
@@ -28,19 +40,44 @@ export function mount(container, ctx) {
   const message = h('p', { role: 'status' });
   const preview = h('div', { class: 'tdm-preview' });
 
-  const fields = FIELDS.map(([name, labelKey, kind, max]) => {
+  /** @param {[string, string, string, number]} field */
+  const controlFor = ([name, labelKey, kind, max]) => {
     const control =
       kind === 'textarea'
         ? h('textarea', { name, rows: '4', maxlength: String(max) })
         : h('input', { name, type: 'text', maxlength: String(max) });
     inputs[name] = /** @type {HTMLInputElement} */ (control);
     return h('label', { class: 'tdm-field' }, [t(labelKey), control]);
+  };
+  const rightsFields = FIELDS.filter((field) => field.length === 4).map(controlFor);
+
+  // One panel per language, switched with the tabs above them.
+  const panels = LANGS.map((lang) => {
+    const panel = h('fieldset', { class: 'tdm-lang', 'data-lang': lang }, [
+      h('legend', {}, [LANG_NAMES[lang]]),
+      ...FIELDS.filter((field) => field[4] === lang).map(controlFor),
+    ]);
+    panel.hidden = lang !== 'fi';
+    return panel;
   });
+  /** @param {string} lang */
+  const showLang = (lang) => {
+    for (const panel of panels) panel.hidden = panel.dataset.lang !== lang;
+    for (const tab of tabs) tab.setAttribute('aria-pressed', String(tab.dataset.lang === lang));
+  };
+  const tabs = LANGS.map((lang) =>
+    h('button', { type: 'button', 'data-lang': lang, onclick: () => showLang(lang) }, [
+      LANG_NAMES[lang],
+    ]),
+  );
+  tabs[0].setAttribute('aria-pressed', 'true');
 
   const save = h('button', { type: 'submit' }, [t('tdm.save')]);
   const form = h('form', { class: 'tdm-form', onsubmit: (e) => submit(e) }, [
     h('p', {}, [t('tdm.settingsHint')]),
-    ...fields,
+    ...rightsFields,
+    h('div', { class: 'tdm-tabs', role: 'group' }, tabs),
+    ...panels,
     h('p', {}, [save]),
   ]);
 

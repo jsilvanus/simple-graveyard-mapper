@@ -11,6 +11,7 @@
 import { mountMapView } from '../shared/mapView.js';
 import { mountSearch } from '../shared/search.js';
 import { apiBaseFromScriptUrl, SLUG_PATTERN } from '../shared/apiBase.js';
+import { resolveLang, setLang } from '../shared/i18n/index.js';
 
 const DEFAULT_HEIGHT = 480;
 
@@ -30,6 +31,13 @@ function mountHost(host) {
     return;
   }
   host.dataset.sigmaReady = 'true';
+  // The embed has no switch: its language comes from the element's lang, else the host page's.
+  setLang(
+    resolveLang({
+      embedLang: host.getAttribute('lang') ?? document.documentElement.lang,
+      acceptLanguage: (navigator.languages ?? []).join(','),
+    }),
+  );
 
   const shadow = host.shadowRoot ?? host.attachShadow({ mode: 'open' });
   const heightValue = Number(host.getAttribute('data-sigma-height'));
