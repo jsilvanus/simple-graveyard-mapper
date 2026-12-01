@@ -210,6 +210,20 @@ export function validate(doc) {
     }
   }
 
+  // Depths of one place share one map point, so two grave points for the same
+  // (section, line, place) are a mistake: only the first one is used.
+  const pointPlaces = new Map();
+  for (const el of everything) {
+    if (attr(el, 'data-kind') !== 'grave') continue;
+    const key = `${attr(el, 'data-section')}\u0000${attr(el, 'data-line')}\u0000${attr(el, 'data-grave')}`;
+    const id = attr(el, 'id') ?? undefined;
+    if (pointPlaces.has(key)) {
+      warn('duplicate-grave-point', 'two grave points for one place: only the first is used', id);
+    } else {
+      pointPlaces.set(key, id);
+    }
+  }
+
   return { errors, warnings };
 }
 
