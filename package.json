@@ -11,7 +11,7 @@
   "scripts": {
     "dev": "node --env-file-if-exists=.env --watch src/server/index.js",
     "start": "node src/server/index.js",
-    "build": "vite build",
+    "build": "vite build && vite build --config vite.embed.config.js",
     "lint": "eslint .",
     "format": "prettier --check .",
     "format:write": "prettier --write .",

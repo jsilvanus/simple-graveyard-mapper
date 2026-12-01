@@ -1,20 +1,193 @@
 import { Router } from 'express';
 import { withTenant } from '../db/withTenant.js';
-import { resolveGraveyard } from '../auth/db.js';
+import { findTenantBySlug, resolveGraveyard } from '../auth/db.js';
 import { referencedAssetIds } from '../maps/assets.js';
+import { publicCors } from '../middleware/publicCors.js';
+import { rateLimit } from '../middleware/rateLimit.js';
 import { SLUG_PATTERN } from '../services/tenancy.js';
+import {
+  etagMatches,
+  mapEtag,
+  parseBackgroundParam,
+  parseLayersParam,
+} from '../services/publicMaps.js';
+import { index, parse, publicView, serialize } from '../../shared/svg/index.js';
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+/** Requests per client IP per minute on /api/public. */
+export const PUBLIC_RATE_LIMIT = { capacity: 120, windowMs: 60_000 };
+
+/** Public responses are read from other origins (the embed, a second site). */
+const crossOrigin = (_req, res, next) => {
+  res.set('Cross-Origin-Resource-Policy', 'cross-origin');
+  next();
+};
+
 /**
- * Public, unauthenticated routes, mounted at /api/public. Only data that the
- * latest published version shows is served. P5 adds its routes here.
+ * Public, unauthenticated, read-only routes, mounted at /api/public. Only data
+ * from the latest published version is served; the working copy never is.
+ * CORS and the rate limit apply to every route here (and only here).
  *
- * @param {{ pool: import('pg').Pool, storage: { get: Function } }} deps
+ * @param {{ pool: import('pg').Pool, storage: { get: Function }, corsOrigins?: readonly string[] }} deps
  * @returns {import('express').Router}
  */
-export function createPublicRouter({ pool, storage }) {
+export function createPublicRouter({ pool, storage, corsOrigins = [] }) {
   const router = Router();
+  // CORS first, so even a 429 or 404 carries the headers a browser needs to show it.
+  router.use(publicCors(corsOrigins));
+  router.use(crossOrigin);
+  router.use(rateLimit(PUBLIC_RATE_LIMIT));
+
+  /**
+   * Resolves tenant and graveyard slugs to ids, or sends 404 and returns null.
+   * @returns {Promise<{ tenantId: string, graveyardId: string, graveyardName: string } | null>}
+   */
+  async function resolveOr404(req, res) {
+    const { tenant, graveyard } = req.params;
+    if (!SLUG_PATTERN.test(tenant) || !SLUG_PATTERN.test(graveyard)) {
+      res.status(404).json({ error: 'Not found' });
+      return null;
+    }
+    const resolved = await resolveGraveyard(pool, tenant, graveyard);
+    if (!resolved) {
+      res.status(404).json({ error: 'Not found' });
+      return null;
+    }
+    return resolved;
+  }
+
+  /**
+   * Latest published version of a graveyard.
+   * @param {import('pg').PoolClient} client a transaction with the tenant set
+   * @param {string} graveyardId
+   */
+  async function latestVersion(client, graveyardId) {
+    const { rows } = await client.query(
+      `SELECT version_no, svg, created_at FROM map_versions
+        WHERE graveyard_id = $1 ORDER BY version_no DESC LIMIT 1`,
+      [graveyardId],
+    );
+    return rows[0] ?? null;
+  }
+
+  // Graveyards of a tenant that have something published.
+  router.get('/:tenant', async (req, res, next) => {
+    try {
+      const { tenant } = req.params;
+      if (!SLUG_PATTERN.test(tenant)) {
+        res.status(404).json({ error: 'Not found' });
+        return;
+      }
+      const found = await findTenantBySlug(pool, tenant);
+      if (!found) {
+        res.status(404).json({ error: 'Not found' });
+        return;
+      }
+      const graveyards = await withTenant(pool, found.id, async (client) => {
+        const { rows } = await client.query(
+          `SELECT g.slug, g.name FROM graveyards g
+            WHERE EXISTS (SELECT 1 FROM map_versions v WHERE v.graveyard_id = g.id)
+            ORDER BY g.sort, g.name`,
+        );
+        return rows;
+      });
+      res.set('Cache-Control', 'public, max-age=60');
+      res.json({ tenant: { slug: found.slug, name: found.name }, graveyards });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // Layer list, background placement and the version of the latest publish.
+  router.get('/:tenant/:graveyard/meta', async (req, res, next) => {
+    try {
+      const resolved = await resolveOr404(req, res);
+      if (!resolved) return;
+      const meta = await withTenant(pool, resolved.tenantId, async (client) => {
+        const version = await latestVersion(client, resolved.graveyardId);
+        if (!version) return null;
+        const entries = index(parse(version.svg)).layers;
+        const layers = entries
+          .filter((entry) => entry.layer !== 'background' && entry.layer !== 'graves')
+          .sort((a, b) => Number(a.sort) - Number(b.sort))
+          .map((entry) => ({
+            kind: entry.layer,
+            name: entry.name,
+            visible_default: entry.visibleDefault,
+          }));
+
+        let background = null;
+        const bg = entries.find((entry) => entry.layer === 'background');
+        if (bg && typeof bg.asset === 'string' && UUID_PATTERN.test(bg.asset)) {
+          const { rows } = await client.query(
+            'SELECT width, height FROM assets WHERE id = $1 AND graveyard_id = $2',
+            [bg.asset, resolved.graveyardId],
+          );
+          if (rows[0]) {
+            background = {
+              asset: bg.asset,
+              dx: bg.dx,
+              dy: bg.dy,
+              scale: bg.scale,
+              opacity: bg.opacity,
+              visible_default: bg.visibleDefault,
+              width: rows[0].width,
+              height: rows[0].height,
+            };
+          }
+        }
+        return {
+          version_no: version.version_no,
+          published_at: version.created_at,
+          layers,
+          background,
+        };
+      });
+      if (!meta) {
+        res.status(404).json({ error: 'Not published' });
+        return;
+      }
+      res.set('Cache-Control', 'public, max-age=60');
+      res.json({ name: resolved.graveyardName, ...meta });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // The published map as SVG, with only the requested layers.
+  router.get('/:tenant/:graveyard/map', async (req, res, next) => {
+    try {
+      const resolved = await resolveOr404(req, res);
+      if (!resolved) return;
+      const layersRaw = req.query.layers;
+      const layers = parseLayersParam(layersRaw);
+      const background = parseBackgroundParam(req.query.background);
+
+      const version = await withTenant(pool, resolved.tenantId, (client) =>
+        latestVersion(client, resolved.graveyardId),
+      );
+      if (!version) {
+        res.status(404).json({ error: 'Not published' });
+        return;
+      }
+      const etag = mapEtag(version.version_no, {
+        layers: typeof layersRaw === 'string' ? layersRaw : '',
+        background,
+      });
+      res.set('Cache-Control', 'public, max-age=60');
+      res.set('ETag', etag);
+      if (etagMatches(req.get('If-None-Match'), etag)) {
+        res.status(304).end();
+        return;
+      }
+      const view = publicView(parse(version.svg), { layers, includeBackground: background });
+      res.set('Content-Type', 'image/svg+xml; charset=utf-8');
+      res.send(serialize(view));
+    } catch (err) {
+      next(err);
+    }
+  });
 
   router.get('/:tenant/:graveyard/assets/:id', async (req, res, next) => {
     try {

@@ -6,6 +6,7 @@
 export const strings = {
   'app.title': 'Sigma',
   'map.loading': 'Ladataan karttaa…',
+  'map.noScript': 'Kartan näyttäminen vaatii selaimen JavaScriptin.',
   'map.label': 'Hautausmaan kartta',
   'map.notPublished': 'Karttaa ei ole vielä julkaistu.',
   'map.loadFailed': 'Karttaa ei voitu ladata.',

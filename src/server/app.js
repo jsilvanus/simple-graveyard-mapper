@@ -9,6 +9,7 @@ import { createAdminRouter } from './routes/admin.js';
 import { createHealthRouter } from './routes/health.js';
 import { createMetricsRouter } from './routes/metrics.js';
 import { createPublicRouter } from './routes/public.js';
+import { createPublicPageRouter } from './routes/publicPages.js';
 import { createStaticRouter } from './routes/static.js';
 import { createStorage } from './storage/index.js';
 
@@ -42,6 +43,9 @@ export function buildApp({
 }) {
   const app = express();
   app.disable('x-powered-by');
+  // Behind a reverse proxy, req.ip (used by the public rate limit) is the client
+  // address only when the hops the proxy adds are trusted.
+  app.set('trust proxy', config.trustProxyHops ?? 0);
 
   app.use(
     pinoHttp({
@@ -63,7 +67,8 @@ export function buildApp({
   app.use(sessionMiddleware({ config, pool }));
   app.use('/auth', createAuthRouter({ config, pool, logger }));
   app.use('/api/admin', createAdminRouter({ config, pool, storage }));
-  app.use('/api/public', createPublicRouter({ pool, storage }));
+  app.use('/api/public', createPublicRouter({ pool, storage, corsOrigins: config.corsOrigins }));
+  app.use(createPublicPageRouter({ pool, baseUrl: config.baseUrl, distDir }));
 
   app.use(notFoundHandler);
   app.use(createErrorHandler({ config, logger }));
