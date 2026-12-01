@@ -4,8 +4,7 @@
  * imported, and a visitor finds the grave on the public search page.
  *
  * Steps that need the editor's canvas (aligning the background, drawing a
- * line pair) are covered by e2e/admin/*.spec.js. The hide-request step is
- * added after P10 is on main.
+ * line pair) are covered by e2e/admin/*.spec.js.
  */
 import { readFileSync } from 'node:fs';
 import { expect, test } from '@playwright/test';
@@ -50,7 +49,7 @@ test.describe('journey: parish set-up to public search (P11)', () => {
     await seedGraveyard({ tenant: TENANT, slug: GRAVEYARD, name: 'Journey graveyard' });
     await ownerPool().query(
       `INSERT INTO graveyard_grants (tenant_id, graveyard_id, user_sub, rights)
-       SELECT g.tenant_id, g.id, 'dev:dev-admin', ARRAY['view','map','import','graves','admin']
+       SELECT g.tenant_id, g.id, 'dev:dev-admin', ARRAY['view','map','import','graves','requests','admin']
          FROM graveyards g JOIN tenants t ON t.id = g.tenant_id
         WHERE t.slug = $1 AND g.slug = $2`,
       [TENANT, GRAVEYARD],
@@ -112,5 +111,35 @@ test.describe('journey: parish set-up to public search (P11)', () => {
     for (const row of body.results) {
       expect(Object.keys(row).sort()).toEqual(['birth', 'death', 'grave_code', 'name']);
     }
+
+    // 7. A visitor asks for the grave to be hidden. Staff verify and accept it,
+    // and the grave leaves the public search.
+    const hide = await page.request.post(`/api/public/${TENANT}/${GRAVEYARD}/hide-requests`, {
+      headers: WRITE,
+      data: {
+        grave_code: 'II.12.7.a',
+        reason: 'Haluan poistaa nimen julkisesta hausta.',
+        contact_email: 'omainen@example.org',
+      },
+    });
+    expect(hide.status()).toBe(202);
+
+    const inbox = await page.request.get(`${MAP}/hide-requests?status=open`, { headers: WRITE });
+    expect(inbox.status()).toBe(200);
+    const { requests } = await inbox.json();
+    const request = requests.find((row) => row.grave_code === 'II.12.7.a');
+    expect(request, 'the hide request is in the staff inbox').toBeTruthy();
+
+    const accepted = await page.request.patch(`${MAP}/hide-requests/${request.id}`, {
+      headers: WRITE,
+      data: { decision: 'accept', verification: 'verified_by_phone' },
+    });
+    expect(accepted.status()).toBe(200);
+
+    const after = await page.request.get(
+      `/api/public/${TENANT}/${GRAVEYARD}/graves/search?name=Kuusisto`,
+    );
+    const hidden = await after.json();
+    expect(hidden.results.map((row) => row.grave_code)).not.toContain('II.12.7.a');
   });
 });
