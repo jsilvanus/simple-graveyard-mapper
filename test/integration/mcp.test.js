@@ -413,4 +413,52 @@ describe('public MCP server (P12c)', () => {
     assert.notEqual(await get(host), 404);
     assert.equal(await get('nowhere.example.test'), 404);
   });
+
+  it('lists every grant to platform admins only, and a revoke stops the access token', async () => {
+    const platform = await cookieFor(app.config, app.pool, {
+      sub: `platform-${s}`,
+      platformAdmin: true,
+    });
+    const tenantAdmin = await cookieFor(app.config, app.pool, {
+      sub: `t-admin-${s}`,
+      groupRights: { [slug]: ['admin'] },
+    });
+    const list = (cookie) =>
+      fetch(`${base}/api/admin/mcp/grants`, { headers: { cookie, origin: base } });
+
+    assert.equal((await list(tenantAdmin)).status, 403);
+    const registered = await (
+      await fetch(`${base}/oauth/register`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ redirect_uris: [REDIRECT], client_name: 'Revoke me' }),
+      })
+    ).json();
+    const fresh = await authorize(base, registered.client_id, pkcePair());
+    const listed = await (await list(platform)).json();
+    const grant = listed.grants.find((row) => row.client_name === 'Revoke me');
+    assert.ok(grant && grant.revoked_at === null, 'the new active grant is listed');
+
+    const revoked = await fetch(`${base}/api/admin/mcp/grants/${grant.grant_id}/revoke`, {
+      method: 'POST',
+      headers: { cookie: tenantAdmin, origin: base },
+    });
+    assert.equal(revoked.status, 403);
+    const done = await fetch(`${base}/api/admin/mcp/grants/${grant.grant_id}/revoke`, {
+      method: 'POST',
+      headers: { cookie: platform, origin: base },
+    });
+    assert.equal(done.status, 204);
+
+    const stale = await fetch(`${base}/mcp`, {
+      method: 'POST',
+      headers: {
+        authorization: `Bearer ${fresh.access_token}`,
+        'content-type': 'application/json',
+        accept: 'application/json, text/event-stream',
+      },
+      body: '{}',
+    });
+    assert.equal(stale.status, 401);
+  });
 });

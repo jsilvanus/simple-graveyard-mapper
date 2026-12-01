@@ -402,6 +402,30 @@ export const strings = {
   'mcp.consent.invalid': 'Virheellinen valtuutuspyyntö.',
   'mcp.consent.mustAccept': 'Hyväksy ehdot jatkaaksesi.',
   'mcp.consent.unknownClient': 'Tuntematon sovellus',
+
+  'mcp.admin.title': 'MCP-haku',
+  'mcp.admin.hint':
+    'Tekoälyavustajat voivat hakea hautoja tämän seurakunnan kartalta MCP-palvelimen kautta. Yhteyden hyväksyneet sovellukset näkyvät alla. Estämällä yhteyden se ei enää pääse tähän seurakuntaan.',
+  'mcp.admin.enabled': 'Salli MCP-haku tälle seurakunnalle',
+  'mcp.admin.publicBaseUrl': 'Oma kartan osoite (https://, valinnainen)',
+  'mcp.admin.save': 'Tallenna',
+  'mcp.admin.saved': 'Tallennettu.',
+  'mcp.admin.failed': 'Tallentaminen epäonnistui.',
+  'mcp.admin.grants': 'Hyväksytyt yhteydet',
+  'mcp.admin.none': 'Ei yhteyksiä.',
+  'mcp.admin.col.client': 'Sovellus',
+  'mcp.admin.col.accepted': 'Hyväksytty',
+  'mcp.admin.col.lastUsed': 'Viimeksi käytetty',
+  'mcp.admin.col.calls': 'Kutsut 30 pv',
+  'mcp.admin.col.state': 'Tila',
+  'mcp.admin.block': 'Estä',
+  'mcp.admin.unblock': 'Poista esto',
+  'mcp.admin.blocked': 'estetty',
+  'mcp.admin.active': 'käytössä',
+  'mcp.admin.revoked': 'peruttu',
+  'mcp.admin.platformTitle': 'Kaikki MCP-yhteydet (ylläpito)',
+  'mcp.admin.revoke': 'Peru yhteys',
+  'mcp.admin.tenants': 'Seurakunnat 30 pv',
 };
 
 /**
