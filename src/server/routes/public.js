@@ -14,7 +14,11 @@ import {
 } from '../services/publicMaps.js';
 import { index, parse, parseGraveCode, publicView, serialize } from '../../shared/svg/index.js';
 import { parseSearchQuery } from '../search/query.js';
-import { graveyardCachePrefix, publicMapCache } from '../services/publicMapCache.js';
+import {
+  assetReferenceCache,
+  graveyardCachePrefix,
+  publicMapCache,
+} from '../services/publicMapCache.js';
 import { searchGraves } from '../search/search.js';
 import { locateGrave } from '../search/locate.js';
 import { createPublicRequestRouter } from '../requests/publicRouter.js';
@@ -220,12 +224,18 @@ export function createPublicRouter({ pool, storage, corsOrigins = [], mail, base
 
       const asset = await withTenant(pool, resolved.tenantId, async (client) => {
         const { rows } = await client.query(
-          'SELECT svg FROM map_versions WHERE graveyard_id = $1 ORDER BY version_no DESC LIMIT 1',
+          'SELECT version_no, svg FROM map_versions WHERE graveyard_id = $1 ORDER BY version_no DESC LIMIT 1',
           [resolved.graveyardId],
         );
         if (!rows[0]) return null;
+        const refKey = `${graveyardCachePrefix(resolved.graveyardId)}${rows[0].version_no}`;
+        let fromSvg = assetReferenceCache.get(refKey);
+        if (!fromSvg) {
+          fromSvg = referencedAssetIds(rows[0].svg);
+          assetReferenceCache.set(refKey, fromSvg);
+        }
         const allowed =
-          referencedAssetIds(rows[0].svg).has(id) ||
+          fromSvg.has(id) ||
           (await publicPhotoAssetIds(client, resolved.graveyardId, rows[0].svg)).has(id);
         if (!allowed) return null;
         const found = await client.query(

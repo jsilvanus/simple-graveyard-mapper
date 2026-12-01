@@ -4,6 +4,7 @@ import { createLruCache } from '../../../src/server/services/lruCache.js';
 import {
   graveyardCachePrefix,
   invalidateGraveyardMaps,
+  assetReferenceCache,
   publicMapCache,
 } from '../../../src/server/services/publicMapCache.js';
 
@@ -56,5 +57,19 @@ describe('public map cache', () => {
     assert.equal(publicMapCache.get(`${graveyardCachePrefix(a)}2||false`), undefined);
     assert.equal(publicMapCache.get(`${graveyardCachePrefix(b)}1||false`), 'svg-b1');
     publicMapCache.clear();
+  });
+});
+
+describe('asset reference cache', () => {
+  it('invalidation drops one graveyard entries and leaves the others', () => {
+    assetReferenceCache.clear();
+    const a = '11111111-1111-4111-8111-111111111111';
+    const b = '22222222-2222-4222-8222-222222222222';
+    assetReferenceCache.set(`${graveyardCachePrefix(a)}1`, new Set(['x']));
+    assetReferenceCache.set(`${graveyardCachePrefix(b)}1`, new Set(['y']));
+    invalidateGraveyardMaps(a);
+    assert.equal(assetReferenceCache.get(`${graveyardCachePrefix(a)}1`), undefined);
+    assert.deepEqual([...assetReferenceCache.get(`${graveyardCachePrefix(b)}1`)], ['y']);
+    assetReferenceCache.clear();
   });
 });
