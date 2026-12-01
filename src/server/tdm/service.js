@@ -10,7 +10,9 @@
  * @param {string} tenant
  * @returns {Promise<{ tenant_slug: string, tenant_name: string, rights_holder_name: string | null,
  *   rights_holder_email: string | null, tdm_policy_url: string | null,
- *   grave_data_notice: string | null, grave_data_request: string | null } | null>}
+ *   grave_data_notice: string | null, grave_data_request: string | null,
+ *   grave_data_notice_sv: string | null, grave_data_notice_en: string | null,
+ *   grave_data_request_sv: string | null, grave_data_request_en: string | null } | null>}
  */
 export async function loadTenantRights(pool, tenant) {
   const { rows } = await pool.query('SELECT * FROM tenant_rights($1)', [tenant]);

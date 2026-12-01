@@ -1,5 +1,5 @@
 import { mountEditor } from '../editor/editor.js';
-import { t } from '../../shared/i18n/fi.js';
+import { t } from '../../shared/i18n/index.js';
 
 /** Editor page: the map of one graveyard, working copy and publishing. */
 export const editorPage = {

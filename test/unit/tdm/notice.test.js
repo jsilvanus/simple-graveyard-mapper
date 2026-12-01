@@ -23,6 +23,7 @@ describe('resolveNotice', () => {
       text: 'Hautatiedot ovat vain henkilökohtaiseen käyttöön. Kaikenlainen teksti- ja tiedonlouhinta on kielletty.',
       request: null,
       email: null,
+      lang: 'fi',
     });
   });
 
@@ -243,6 +244,10 @@ describe('settings validation', () => {
       tdm_policy_url: null,
       grave_data_notice: null,
       grave_data_request: null,
+      grave_data_notice_sv: null,
+      grave_data_notice_en: null,
+      grave_data_request_sv: null,
+      grave_data_request_en: null,
       mcp_enabled: null,
       public_base_url: null,
     });

@@ -4,7 +4,7 @@
  * with textContent. Contact data is shown here only; it is cleared 30 days after
  * the request is handled.
  */
-import { t } from '../../shared/i18n/fi.js';
+import { t } from '../../shared/i18n/index.js';
 import { ApiError } from '../../shared/api.js';
 import { clear, h } from '../graves/dom.js';
 import { requestsApi } from './api.js';

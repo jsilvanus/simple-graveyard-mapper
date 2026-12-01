@@ -2,7 +2,7 @@
 // "Ilmoita virheestä". Each opens an accessible dialog with a honeypot field.
 // The server answers 202 with no body; this module shows only a fixed text.
 import { ApiError, requestJson } from './api.js';
-import { t } from './i18n/fi.js';
+import { t } from './i18n/index.js';
 
 /**
  * Form values to a request body. Pure, so it can be tested without a DOM.

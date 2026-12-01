@@ -1,4 +1,5 @@
-import { t } from './i18n/fi.js';
+import { t } from './i18n/index.js';
+import { withLang } from './langSwitch.js';
 
 /**
  * Error from an API call. `status` is 0 when the network failed, and `error`
@@ -83,7 +84,7 @@ async function send(url, { method, body, headers, signal, accept }) {
     init.headers['Content-Type'] = 'application/json';
   }
   try {
-    return await fetch(url, init);
+    return await fetch(withLang(url), init);
   } catch (err) {
     if (err?.name === 'AbortError') throw err;
     throw new ApiError(0, t('error.network'));

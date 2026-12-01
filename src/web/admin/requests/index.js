@@ -1,4 +1,4 @@
-import { t } from '../../shared/i18n/fi.js';
+import { t } from '../../shared/i18n/index.js';
 import { mount } from './requests.js';
 
 /** Staff inbox page (P10). Needs the `requests` right on the graveyard. */

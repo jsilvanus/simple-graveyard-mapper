@@ -4,7 +4,8 @@
  */
 
 import { api, ApiError, mapPath } from './api.js';
-import { t } from '../shared/i18n/fi.js';
+import { t } from '../shared/i18n/index.js';
+import { bootLang, langSwitchElement } from '../shared/langSwitch.js';
 import { parseRoute, pageHash } from './router.js';
 import { findPageByRoute, listPages } from './pages.js';
 
@@ -15,6 +16,7 @@ let cleanup = null;
 let routeController = null;
 
 async function boot() {
+  bootLang();
   app.textContent = t('loading');
   try {
     me = await api('me');
@@ -74,7 +76,7 @@ function renderHeader() {
   title.textContent = t('appTitle');
   const who = document.createElement('span');
   who.textContent = me?.user?.name ?? '';
-  header.append(title, who);
+  header.append(title, who, langSwitchElement(document));
   return header;
 }
 

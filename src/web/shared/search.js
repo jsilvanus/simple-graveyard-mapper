@@ -3,7 +3,7 @@
 // the embed. It reports a located grave through onLocate and a cleared search
 // through onClear; the map decides how to show it (mapView.highlightGrave).
 import { requestJson } from './api.js';
-import { t } from './i18n/fi.js';
+import { t } from './i18n/index.js';
 import { openRequestDialog } from './requests.js';
 import { renderTdmNotice } from './tdmNotice.js';
 
