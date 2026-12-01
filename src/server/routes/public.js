@@ -14,6 +14,7 @@ import {
 } from '../services/publicMaps.js';
 import { index, parse, parseGraveCode, publicView, serialize } from '../../shared/svg/index.js';
 import { parseSearchQuery } from '../search/query.js';
+import { graveyardCachePrefix, publicMapCache } from '../services/publicMapCache.js';
 import { searchGraves } from '../search/search.js';
 import { locateGrave } from '../search/locate.js';
 
@@ -185,9 +186,16 @@ export function createPublicRouter({ pool, storage, corsOrigins = [] }) {
         res.status(304).end();
         return;
       }
-      const view = publicView(parse(version.svg), { layers, includeBackground: background });
+      // A published version never changes, so its body is cached by version number.
+      const cacheKey = `${graveyardCachePrefix(resolved.graveyardId)}${version.version_no}|${typeof layersRaw === 'string' ? layersRaw : ''}|${background}`;
+      let body = publicMapCache.get(cacheKey);
+      if (body === undefined) {
+        const view = publicView(parse(version.svg), { layers, includeBackground: background });
+        body = serialize(view);
+        publicMapCache.set(cacheKey, body);
+      }
       res.set('Content-Type', 'image/svg+xml; charset=utf-8');
-      res.send(serialize(view));
+      res.send(body);
     } catch (err) {
       next(err);
     }
