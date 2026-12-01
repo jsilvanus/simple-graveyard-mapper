@@ -825,7 +825,7 @@ Open (do not block the start):
 | P3    | done        | #5  |
 | P4    | done        | #9  |
 | P5    | not started |     |
-| P6    | not started |     |
+| P6    | done (PR #12, local checks)   |     |
 | P7    | not started |     |
 | P8    | not started |     |
 | P9    | not started |     |

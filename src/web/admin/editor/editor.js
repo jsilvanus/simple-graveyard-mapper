@@ -1,0 +1,1224 @@
+/**
+ * The map editor page: toolbar, layers, background alignment, section tool,
+ * precision entry, autosave, validation, publish and legacy import. Geometry
+ * changes go through `core/editOps.js` as undoable commands; the canvas only
+ * draws and forwards pointer events.
+ */
+
+import { parse, serialize } from '../../../shared/svg/index.js';
+import { attributeNames, walkElements } from '../../../shared/svg/xml.js';
+import { api, ApiError, mapPath } from '../api.js';
+import { t } from '../i18n.js';
+import { createHistory } from '../core/commands.js';
+import { createAutosave } from '../core/autosave.js';
+import { snapPoint } from '../core/snap.js';
+import {
+  convertPathToPolygonCommand,
+  createSectionCommand,
+  deleteVertexCommand,
+  formatPoints,
+  getPoints,
+  moveElementCommand,
+  moveVertexCommand,
+  removeElementCommand,
+  resolve,
+  setAttributesCommand,
+  setBackgroundCommand,
+  DEFAULT_CONVERT_TOLERANCE,
+} from '../core/editOps.js';
+import { createCanvas, parseForCanvas } from './canvas.js';
+import { toScreen } from '../core/viewport.js';
+
+const GEOMETRY_TAGS = new Set(['polygon', 'polyline', 'path', 'circle']);
+const LAYER_ORDER = [
+  'background',
+  'sections',
+  'lines',
+  'graves',
+  'buildings',
+  'trees',
+  'statues',
+  'paths',
+  'areas',
+];
+const CLOSE_RADIUS_PX = 10;
+
+/** @param {string} tag @param {Record<string, string>} [attrs] @param {(string|Node)[]} [children] */
+function el(tag, attrs = {}, children = []) {
+  const node = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (k === 'text') node.textContent = v;
+    else if (k.startsWith('on') && typeof v === 'function') node.addEventListener(k.slice(2), v);
+    else if (v !== undefined && v !== null) node.setAttribute(k, String(v));
+  }
+  for (const c of children) node.append(c);
+  return node;
+}
+
+/** Combines several commands into one undo step. */
+function composite(label, commands) {
+  return {
+    label,
+    do(doc) {
+      for (const c of commands) c.do(doc);
+    },
+    undo(doc) {
+      for (const c of [...commands].reverse()) c.undo(doc);
+    },
+  };
+}
+
+/**
+ * Mounts the editor into `container`.
+ * @param {HTMLElement} container
+ * @param {{ tenant: string, graveyard: string, rights: string[], navigate: (h: string) => void, signal: AbortSignal }} ctx
+ * @returns {() => void} cleanup
+ */
+export function mountEditor(container, ctx) {
+  const base = mapPath(ctx.tenant, ctx.graveyard);
+  const canRight = (r) => ctx.rights.includes(r) || ctx.rights.includes('admin');
+  const canWrite = canRight('map');
+
+  const history = createHistory();
+  /** @type {any} */ let doc = null;
+  let autosave = null;
+  const state = {
+    tool: 'select',
+    selection: /** @type {string | null} */ (null),
+    vertex: /** @type {number | null} */ (null),
+    draft: /** @type {{ x: number, y: number }[] | null} */ (null),
+    pointer: { x: 0, y: 0 },
+    snap: { vertices: true, edges: true, grid: false, gridSize: 1 },
+    visible: /** @type {Record<string, boolean>} */ ({}),
+    locked: /** @type {Set<string>} */ (new Set()),
+    validation: { errors: [], warnings: [] },
+    bg: /** @type {{ id: string, w: number, h: number } | null} */ (null),
+    drag: /** @type {null | { kind: string, id?: string, index?: number, last?: {x:number,y:number}, start?: any }} */ (
+      null
+    ),
+    spaceDown: false,
+    message: '',
+  };
+
+  // Layout.
+  const toolbar = el('div', { class: 'toolbar', role: 'toolbar' });
+  const left = el('aside', { class: 'panel', 'aria-label': t('layers') });
+  const stage = el('div', { class: 'stage' });
+  const right = el('aside', { class: 'panel', 'aria-label': t('selected') });
+  const status = el('div', { class: 'statusbar', role: 'status', 'aria-live': 'polite' });
+  const banner = el('div', { class: 'banner', hidden: '', role: 'status' });
+  const root = el('div', { class: 'editor' }, [
+    toolbar,
+    banner,
+    el('div', { class: 'editor-body' }, [left, stage, right]),
+    status,
+  ]);
+  container.append(root);
+
+  const canvas = createCanvas(stage, {
+    onPointerDown: onDown,
+    onPointerMove: onMove,
+    onPointerUp: onUp,
+    onViewChange: () => updateStatus(),
+  });
+
+  // Load the working copy.
+  load().catch((err) => showBanner(err.message || t('loadFailed')));
+
+  async function load() {
+    setStatus(t('loading'));
+    const data = await api(`${base}map/working`, { signal: ctx.signal });
+    doc = parse(data.svg);
+    history.clear();
+    state.validation = data.validation ?? { errors: [], warnings: [] };
+    for (const layer of LAYER_ORDER) state.visible[layer] = true;
+    for (const layer of doc.documentElement.childNodes) {
+      if (layer.nodeType === 1 && layer.getAttribute('data-layer')) {
+        const kind = layer.getAttribute('data-layer');
+        state.visible[kind] = layer.getAttribute('data-visible-default') !== 'false';
+      }
+    }
+    autosave?.dispose();
+    autosave = createAutosave({
+      lockVersion: data.lock_version,
+      save: saveWorking,
+      onChange: () => updateStatus(),
+    });
+    state.bg = null;
+    await loadBackgroundImage();
+    const vb = (doc.documentElement.getAttribute('viewBox') ?? '0 0 1000 1000')
+      .split(/\s+/)
+      .map(Number);
+    canvas.fit({ minX: vb[0], minY: vb[1], maxX: vb[0] + vb[2], maxY: vb[1] + vb[3] });
+    render();
+    renderPanels();
+    setStatus('');
+  }
+
+  async function saveWorking(lockVersion) {
+    const res = await api(`${base}map/working`, {
+      method: 'PUT',
+      body: { svg: serialize(doc), lock_version: lockVersion },
+      signal: ctx.signal,
+    });
+    state.validation = res.validation ?? { errors: [], warnings: [] };
+    renderValidation();
+    return res;
+  }
+
+  // Commands.
+
+  /** @param {any} command @param {{ rerender?: boolean, mergeSync?: string }} [opts] */
+  function commit(command, opts = {}) {
+    if (!canWrite) return;
+    history.execute(command, doc);
+    autosave.markDirty();
+    if (opts.mergeSync) syncElement(opts.mergeSync);
+    else render();
+    renderPanels();
+  }
+
+  function undo() {
+    if (history.undo(doc)) {
+      autosave.markDirty();
+      render();
+      renderPanels();
+    }
+  }
+  function redo() {
+    if (history.redo(doc)) {
+      autosave.markDirty();
+      render();
+      renderPanels();
+    }
+  }
+
+  // Rendering.
+
+  /** Full redraw of layers and overlay from the document. */
+  function render() {
+    if (!doc) return;
+    const bg = canvas.background;
+    bg.replaceChildren();
+    canvas.layers.replaceChildren();
+    const parsed = parseForCanvas(serialize(doc));
+    for (const layer of parsed.childNodes) {
+      if (layer.nodeType !== 1 || !layer.getAttribute('data-layer')) continue;
+      const kind = layer.getAttribute('data-layer');
+      if (kind === 'background') {
+        drawBackground(layer);
+        continue;
+      }
+      const g = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+      g.setAttribute('data-layer', kind);
+      if (state.visible[kind] === false) g.setAttribute('display', 'none');
+      if (state.locked.has(kind)) g.setAttribute('class', 'locked');
+      for (const child of [...layer.childNodes]) {
+        if (child.nodeType === 1) g.append(document.importNode(child, true));
+      }
+      canvas.layers.append(g);
+    }
+    markSelection();
+    renderOverlay();
+  }
+
+  /** Updates one element's attributes in place, for smooth dragging. */
+  function syncElement(id) {
+    const docEl = resolve(doc, id);
+    const shown = canvas.layers.querySelector(`[id="${CSS.escape(id)}"]`);
+    if (!docEl || !shown) return render();
+    for (const name of attributeNames(docEl)) shown.setAttribute(name, docEl.getAttribute(name));
+    renderOverlay();
+  }
+
+  function markSelection() {
+    for (const n of canvas.layers.querySelectorAll('.sel')) n.classList.remove('sel');
+    if (state.selection) {
+      canvas.layers.querySelector(`[id="${CSS.escape(state.selection)}"]`)?.classList.add('sel');
+    }
+  }
+
+  /** Background image, placed by data-dx/dy/scale and drawn at data-opacity. */
+  function drawBackground(layer) {
+    const assetId = layer.getAttribute('data-asset');
+    if (!assetId || !state.bg || state.bg.id !== assetId || state.visible.background === false)
+      return;
+    const scale = Number(layer.getAttribute('data-scale') ?? 1);
+    const img = document.createElementNS('http://www.w3.org/2000/svg', 'image');
+    img.setAttribute('href', assetUrl(assetId));
+    img.setAttribute('x', String(Number(layer.getAttribute('data-dx') ?? 0)));
+    img.setAttribute('y', String(Number(layer.getAttribute('data-dy') ?? 0)));
+    img.setAttribute('width', String(state.bg.w * scale));
+    img.setAttribute('height', String(state.bg.h * scale));
+    img.setAttribute('opacity', layer.getAttribute('data-opacity') ?? '0.6');
+    img.setAttribute('data-role', 'bg');
+    img.setAttribute('preserveAspectRatio', 'none');
+    canvas.background.append(img);
+    const corner = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+    const hx = Number(layer.getAttribute('data-dx') ?? 0) + state.bg.w * scale;
+    const hy = Number(layer.getAttribute('data-dy') ?? 0) + state.bg.h * scale;
+    corner.setAttribute('x', String(hx - 6 / canvas.viewport.zoom));
+    corner.setAttribute('y', String(hy - 6 / canvas.viewport.zoom));
+    corner.setAttribute('width', String(12 / canvas.viewport.zoom));
+    corner.setAttribute('height', String(12 / canvas.viewport.zoom));
+    corner.setAttribute('class', 'bg-handle');
+    corner.setAttribute('data-role', 'bg-scale');
+    canvas.background.append(corner);
+  }
+
+  function renderOverlay() {
+    canvas.overlay.replaceChildren();
+    const z = canvas.viewport.zoom;
+    const NS = 'http://www.w3.org/2000/svg';
+    if (state.draft && state.draft.length > 0) {
+      const pts = [...state.draft, state.pointer];
+      const line = document.createElementNS(NS, 'polyline');
+      line.setAttribute('points', formatPoints(pts));
+      line.setAttribute('class', 'draft');
+      canvas.overlay.append(line);
+      state.draft.forEach((p, i) => {
+        const c = document.createElementNS(NS, 'circle');
+        c.setAttribute('cx', String(p.x));
+        c.setAttribute('cy', String(p.y));
+        c.setAttribute('r', String(4 / z));
+        c.setAttribute('class', i === 0 ? 'handle first' : 'handle');
+        canvas.overlay.append(c);
+      });
+    }
+    const sel = state.selection ? resolve(doc, state.selection) : null;
+    if (sel && sel.nodeName === 'polygon') {
+      getPoints(sel).forEach((p, i) => {
+        const c = document.createElementNS(NS, 'circle');
+        c.setAttribute('cx', String(p.x));
+        c.setAttribute('cy', String(p.y));
+        c.setAttribute('r', String(5 / z));
+        c.setAttribute('class', i === state.vertex ? 'handle active' : 'handle');
+        c.setAttribute('data-owner', state.selection);
+        c.setAttribute('data-index', String(i));
+        canvas.overlay.append(c);
+      });
+    }
+  }
+
+  // Pointer handling.
+
+  /** @param {PointerEvent} e @param {{x:number,y:number}} v @param {Element | null} target */
+  function onDown(e, v, target) {
+    const handle = target?.closest?.('[data-index][data-owner]');
+    if (handle) {
+      state.selection = handle.getAttribute('data-owner');
+      state.vertex = Number(handle.getAttribute('data-index'));
+      state.drag = { kind: 'vertex', id: state.selection, index: state.vertex };
+      renderPanels();
+      return;
+    }
+    if (target?.getAttribute?.('data-role') === 'bg-scale') {
+      state.drag = { kind: 'bg-scale', start: v };
+      return;
+    }
+    if (target?.getAttribute?.('data-role') === 'bg') {
+      state.drag = { kind: 'bg-move', last: v };
+      return;
+    }
+    if (state.tool === 'section') {
+      addDraftPoint(v);
+      return;
+    }
+    const hit = target?.closest?.('[id]');
+    const layer = hit?.closest?.('g[data-layer]')?.getAttribute('data-layer');
+    if (hit && layer && GEOMETRY_TAGS.has(hit.nodeName) && !state.locked.has(layer)) {
+      state.selection = hit.getAttribute('id');
+      state.vertex = null;
+      state.drag = { kind: 'move', id: state.selection, last: v };
+    } else {
+      state.selection = null;
+      state.vertex = null;
+    }
+    render();
+    renderPanels();
+  }
+
+  /** @param {PointerEvent} e @param {{x:number,y:number}} v */
+  function onMove(e, v) {
+    state.pointer = v;
+    updateStatus();
+    const d = state.drag;
+    if (state.draft) renderOverlay();
+    if (!d) return;
+    if (d.kind === 'vertex' && canWrite) {
+      const scene = snapScene(d.id);
+      const p = snapPoint(v, { zoom: canvas.viewport.zoom, ...scene }, state.snap);
+      commit(moveVertexCommand(doc, d.id, d.index, p, `vtx:${d.id}:${d.index}`), {
+        mergeSync: d.id,
+      });
+    } else if (d.kind === 'move' && canWrite) {
+      const dx = v.x - d.last.x;
+      const dy = v.y - d.last.y;
+      if (dx === 0 && dy === 0) return;
+      d.last = v;
+      commit(moveElementCommand(doc, d.id, dx, dy, `mv:${d.id}`), { mergeSync: d.id });
+    } else if (d.kind === 'bg-move' && canWrite) {
+      const dx = v.x - d.last.x;
+      const dy = v.y - d.last.y;
+      d.last = v;
+      const layer = resolve(doc, { layer: 'background' });
+      commit(
+        setBackgroundCommand(doc, {
+          'data-dx': String(Number(layer.getAttribute('data-dx') ?? 0) + dx),
+          'data-dy': String(Number(layer.getAttribute('data-dy') ?? 0) + dy),
+        }),
+      );
+      renderPanels();
+    } else if (d.kind === 'bg-scale' && canWrite && state.bg) {
+      const layer = resolve(doc, { layer: 'background' });
+      const dx = Number(layer.getAttribute('data-dx') ?? 0);
+      const scale = Math.max(0.01, (v.x - dx) / state.bg.w);
+      commit(
+        setBackgroundCommand(doc, {
+          'data-scale': scale.toFixed(4).replace(/0+$/, '').replace(/\.$/, ''),
+        }),
+      );
+    }
+  }
+
+  function onUp() {
+    if (state.drag) {
+      state.drag = null;
+      render();
+      renderPanels();
+    }
+  }
+
+  function addDraftPoint(v) {
+    const scene = snapScene(null);
+    const p = snapPoint(v, { zoom: canvas.viewport.zoom, ...scene }, state.snap);
+    if (!state.draft) state.draft = [];
+    if (state.draft.length >= 3) {
+      const first = state.draft[0];
+      const screenDist = Math.hypot(
+        toScreen(canvas.viewport, first.x, first.y).x - toScreen(canvas.viewport, p.x, p.y).x,
+        toScreen(canvas.viewport, first.x, first.y).y - toScreen(canvas.viewport, p.x, p.y).y,
+      );
+      if (screenDist <= CLOSE_RADIUS_PX) {
+        closeDraft();
+        return;
+      }
+    }
+    state.draft.push({ x: p.x, y: p.y });
+    renderOverlay();
+    renderPanels();
+  }
+
+  function closeDraft() {
+    if (!state.draft || state.draft.length < 3) return;
+    renderPanels(); // shows the label form
+  }
+
+  /** Snap targets from visible, unlocked polygons and polylines. */
+  function snapScene(excludeId) {
+    const vertices = [];
+    const segments = [];
+    if (!doc) return { vertices, segments };
+    for (const node of walkElements(doc.documentElement)) {
+      const layer = nearestLayer(node);
+      if (!layer || state.locked.has(layer) || state.visible[layer] === false) continue;
+      if (node.getAttribute('id') === excludeId) continue;
+      if (node.nodeName !== 'polygon' && node.nodeName !== 'polyline') continue;
+      const pts = getPoints(node);
+      vertices.push(...pts);
+      for (let i = 0; i < pts.length; i++) {
+        segments.push({ a: pts[i], b: pts[(i + 1) % pts.length] });
+      }
+    }
+    return { vertices, segments };
+  }
+
+  function nearestLayer(node) {
+    let n = node;
+    while (n && n.nodeType === 1) {
+      if (n.getAttribute('data-layer')) return n.getAttribute('data-layer');
+      n = n.parentNode;
+    }
+    return null;
+  }
+
+  // Keyboard.
+
+  /** @param {KeyboardEvent} e */
+  function onKey(e) {
+    if (e.target instanceof HTMLElement && /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName))
+      return;
+    const mod = e.ctrlKey || e.metaKey;
+    const key = e.key;
+    if (mod && key.toLowerCase() === 'z' && !e.shiftKey) {
+      e.preventDefault();
+      undo();
+      return;
+    }
+    if (mod && (key.toLowerCase() === 'y' || (key.toLowerCase() === 'z' && e.shiftKey))) {
+      e.preventDefault();
+      redo();
+      return;
+    }
+    if (key === ' ') {
+      state.spaceDown = true;
+      canvas.setSpacePan(true);
+      e.preventDefault();
+      return;
+    }
+    if (key === 'Escape') {
+      if (state.draft) {
+        state.draft = null;
+        renderOverlay();
+        renderPanels();
+      } else {
+        state.selection = null;
+        state.vertex = null;
+        render();
+        renderPanels();
+      }
+      return;
+    }
+    if (key === 'Enter' && state.draft) {
+      closeDraft();
+      return;
+    }
+    if (key === 'Delete' || key === 'Backspace') {
+      e.preventDefault();
+      deleteSelection();
+      return;
+    }
+    if (key === '+' || key === '=') {
+      canvas.setZoom(canvas.viewport.zoom * 1.25);
+      e.preventDefault();
+      return;
+    }
+    if (key === '-' || key === '_') {
+      canvas.setZoom(canvas.viewport.zoom / 1.25);
+      e.preventDefault();
+      return;
+    }
+    if (!mod && (key === 'v' || key === 'V')) {
+      setTool('select');
+      return;
+    }
+    if (!mod && (key === 's' || key === 'S')) {
+      setTool('section');
+      return;
+    }
+    if (key.startsWith('Arrow') && state.selection) {
+      e.preventDefault();
+      const step = e.shiftKey ? 10 : e.altKey ? 0.1 : 1;
+      const d = {
+        ArrowLeft: [-step, 0],
+        ArrowRight: [step, 0],
+        ArrowUp: [0, -step],
+        ArrowDown: [0, step],
+      }[key];
+      nudge(d[0], d[1]);
+    }
+  }
+  function onKeyUp(e) {
+    if (e.key === ' ') {
+      state.spaceDown = false;
+      canvas.setSpacePan(false);
+    }
+  }
+
+  function nudge(dx, dy) {
+    if (!canWrite) return;
+    if (state.vertex !== null) {
+      const pts = getPoints(resolve(doc, state.selection));
+      const p = pts[state.vertex];
+      commit(
+        moveVertexCommand(
+          doc,
+          state.selection,
+          state.vertex,
+          { x: p.x + dx, y: p.y + dy },
+          `nudge-v:${state.selection}:${state.vertex}`,
+        ),
+        { mergeSync: state.selection },
+      );
+    } else {
+      commit(moveElementCommand(doc, state.selection, dx, dy, `nudge-e:${state.selection}`), {
+        mergeSync: state.selection,
+      });
+    }
+  }
+
+  function deleteSelection() {
+    if (!canWrite || !state.selection) return;
+    const node = resolve(doc, state.selection);
+    if (state.vertex !== null && node?.nodeName === 'polygon') {
+      try {
+        commit(deleteVertexCommand(doc, state.selection, state.vertex));
+        state.vertex = null;
+      } catch (err) {
+        showBanner(err.message);
+      }
+      return;
+    }
+    commit(removeElementCommand(doc, state.selection));
+    state.selection = null;
+    state.vertex = null;
+    render();
+  }
+
+  function setTool(tool) {
+    state.tool = tool;
+    state.draft = null;
+    renderPanels();
+    renderOverlay();
+    toolbar
+      .querySelectorAll('[data-tool]')
+      .forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.tool === tool)));
+  }
+
+  // Panels.
+
+  function renderPanels() {
+    renderToolbar();
+    renderLayers();
+    renderRight();
+    updateStatus();
+  }
+
+  function renderToolbar() {
+    toolbar.replaceChildren(
+      el('button', {
+        type: 'button',
+        'data-tool': 'select',
+        'aria-pressed': String(state.tool === 'select'),
+        text: t('toolSelect'),
+        onclick: () => setTool('select'),
+      }),
+      el('button', {
+        type: 'button',
+        'data-tool': 'section',
+        'aria-pressed': String(state.tool === 'section'),
+        text: t('toolSection'),
+        disabled: canWrite ? undefined : '',
+        onclick: () => setTool('section'),
+      }),
+      el('button', {
+        type: 'button',
+        text: '−',
+        'aria-label': t('zoomOut'),
+        onclick: () => canvas.setZoom(canvas.viewport.zoom / 1.25),
+      }),
+      el('button', {
+        type: 'button',
+        text: '+',
+        'aria-label': t('zoomIn'),
+        onclick: () => canvas.setZoom(canvas.viewport.zoom * 1.25),
+      }),
+      el('button', { type: 'button', text: t('zoomFit'), onclick: () => fitAll() }),
+      el('button', {
+        type: 'button',
+        text: t('undo'),
+        disabled: history.canUndo() ? undefined : '',
+        onclick: undo,
+      }),
+      el('button', {
+        type: 'button',
+        text: t('redo'),
+        disabled: history.canRedo() ? undefined : '',
+        onclick: redo,
+      }),
+      snapToggle('vertices', t('snapVertex')),
+      snapToggle('edges', t('snapEdge')),
+      snapToggle('grid', t('snapGrid')),
+      el('label', {}, [
+        t('gridSize') + ' ',
+        el('input', {
+          type: 'number',
+          min: '0.1',
+          step: '0.1',
+          value: String(state.snap.gridSize),
+          onchange: (e) => {
+            state.snap.gridSize = Number(e.target.value) || 1;
+          },
+        }),
+      ]),
+      el('span', { class: 'spacer' }),
+      el('button', {
+        type: 'button',
+        text: t('importLegacy'),
+        disabled: canWrite ? undefined : '',
+        onclick: () => importInput.click(),
+      }),
+      el('button', {
+        type: 'button',
+        class: 'primary',
+        text: t('publish'),
+        disabled: canWrite ? undefined : '',
+        onclick: openPublish,
+      }),
+    );
+    toolbar.append(importInput);
+  }
+
+  function snapToggle(key, label) {
+    return el('label', { class: 'toggle' }, [
+      el('input', {
+        type: 'checkbox',
+        checked: state.snap[key] ? '' : undefined,
+        onchange: (e) => {
+          state.snap[key] = e.target.checked;
+        },
+      }),
+      ' ' + label,
+    ]);
+  }
+
+  const importInput = el('input', {
+    type: 'file',
+    accept: '.svg,image/svg+xml',
+    hidden: '',
+    onchange: onImportPicked,
+  });
+
+  function fitAll() {
+    const vb = (doc?.documentElement.getAttribute('viewBox') ?? '0 0 1000 1000')
+      .split(/\s+/)
+      .map(Number);
+    canvas.fit({ minX: vb[0], minY: vb[1], maxX: vb[0] + vb[2], maxY: vb[1] + vb[3] });
+  }
+
+  function renderLayers() {
+    const items = [];
+    for (const layer of doc.documentElement.childNodes) {
+      if (layer.nodeType !== 1 || !layer.getAttribute('data-layer')) continue;
+      const kind = layer.getAttribute('data-layer');
+      items.push(
+        el('li', { class: 'layer-row' }, [
+          el('label', {}, [
+            el('input', {
+              type: 'checkbox',
+              checked: state.visible[kind] ? '' : undefined,
+              onchange: (e) => {
+                state.visible[kind] = e.target.checked;
+                render();
+              },
+            }),
+            ' ' + (layer.getAttribute('data-name') || kind),
+          ]),
+          el('label', { class: 'toggle' }, [
+            el('input', {
+              type: 'checkbox',
+              checked: state.locked.has(kind) ? '' : undefined,
+              'aria-label': t('layerLocked'),
+              onchange: (e) => {
+                e.target.checked ? state.locked.add(kind) : state.locked.delete(kind);
+                renderLayers();
+              },
+            }),
+            t('layerLocked'),
+          ]),
+          el('button', {
+            type: 'button',
+            'aria-label': t('layerUp'),
+            disabled: canWrite ? undefined : '',
+            text: '▲',
+            onclick: () => moveLayer(kind, -1),
+          }),
+          el('button', {
+            type: 'button',
+            'aria-label': t('layerDown'),
+            disabled: canWrite ? undefined : '',
+            text: '▼',
+            onclick: () => moveLayer(kind, 1),
+          }),
+        ]),
+      );
+    }
+    const bgField = (name, label, value) =>
+      el('label', {}, [
+        label,
+        el('input', {
+          type: 'number',
+          step: '0.5',
+          value,
+          disabled: canWrite ? undefined : '',
+          onchange: (e) =>
+            commit(setBackgroundCommand(doc, { [name]: String(Number(e.target.value)) })),
+        }),
+      ]);
+    const bgLayer = resolve(doc, { layer: 'background' });
+    left.replaceChildren(
+      el('h2', { text: t('layers') }),
+      el('ul', { class: 'layers' }, items),
+      el('h2', { text: t('background') }),
+      el('label', { class: 'button' }, [
+        t('uploadBackground'),
+        el('input', {
+          type: 'file',
+          accept: 'image/png,image/jpeg,image/webp',
+          hidden: '',
+          disabled: canWrite ? undefined : '',
+          onchange: onBackgroundPicked,
+        }),
+      ]),
+      el('label', {}, [
+        t('backgroundOpacity'),
+        el('input', {
+          type: 'range',
+          min: '0',
+          max: '1',
+          step: '0.05',
+          value: bgLayer.getAttribute('data-opacity') ?? '0.6',
+          oninput: (e) => {
+            bgLayer.setAttribute('data-opacity', e.target.value);
+            render();
+          },
+          onchange: (e) => commit(setBackgroundCommand(doc, { 'data-opacity': e.target.value })),
+        }),
+      ]),
+      bgField('data-dx', t('alignDx'), bgLayer.getAttribute('data-dx') ?? '0'),
+      bgField('data-dy', t('alignDy'), bgLayer.getAttribute('data-dy') ?? '0'),
+      bgField('data-scale', t('alignScale'), bgLayer.getAttribute('data-scale') ?? '1'),
+      el('p', { class: 'hint', text: t('alignHint') }),
+    );
+  }
+
+  function moveLayer(kind, delta) {
+    const layers = [...doc.documentElement.childNodes].filter(
+      (n) => n.nodeType === 1 && n.getAttribute('data-layer'),
+    );
+    const a = layers.find((n) => n.getAttribute('data-layer') === kind);
+    const sorted = layers
+      .slice()
+      .sort(
+        (x, y) =>
+          Number(x.getAttribute('data-sort') ?? 0) - Number(y.getAttribute('data-sort') ?? 0),
+      );
+    const i = sorted.indexOf(a);
+    const j = i + delta;
+    if (j < 0 || j >= sorted.length) return;
+    const b = sorted[j];
+    const sa = a.getAttribute('data-sort') ?? String(i);
+    const sb = b.getAttribute('data-sort') ?? String(j);
+    commit(
+      composite(t('layerUp'), [
+        setAttributesCommand(
+          doc,
+          { layer: a.getAttribute('data-layer') },
+          { 'data-sort': sb },
+          'sort',
+        ),
+        setAttributesCommand(
+          doc,
+          { layer: b.getAttribute('data-layer') },
+          { 'data-sort': sa },
+          'sort',
+        ),
+      ]),
+    );
+  }
+
+  function renderRight() {
+    const children = [el('h2', { text: t('selected') })];
+    if (state.draft) {
+      children.push(sectionLabelForm());
+    } else if (state.selection && resolve(doc, state.selection)) {
+      const node = resolve(doc, state.selection);
+      children.push(el('p', { text: `${node.nodeName} #${state.selection}` }));
+      if (node.nodeName === 'polygon' && node.getAttribute('data-kind') === 'section') {
+        children.push(relabelForm(node));
+      }
+      if (node.nodeName === 'path' && canWrite) {
+        children.push(convertForm());
+      }
+      if (node.nodeName === 'polygon' && state.vertex !== null) {
+        const p = getPoints(node)[state.vertex];
+        children.push(
+          el('div', { class: 'precision' }, [
+            el('label', {}, [
+              t('vertexX'),
+              el('input', {
+                type: 'number',
+                step: '0.01',
+                value: String(p.x),
+                disabled: canWrite ? undefined : '',
+                onchange: (e) =>
+                  commit(
+                    moveVertexCommand(doc, state.selection, state.vertex, {
+                      x: Number(e.target.value),
+                      y: p.y,
+                    }),
+                  ),
+              }),
+            ]),
+            el('label', {}, [
+              t('vertexY'),
+              el('input', {
+                type: 'number',
+                step: '0.01',
+                value: String(p.y),
+                disabled: canWrite ? undefined : '',
+                onchange: (e) =>
+                  commit(
+                    moveVertexCommand(doc, state.selection, state.vertex, {
+                      x: p.x,
+                      y: Number(e.target.value),
+                    }),
+                  ),
+              }),
+            ]),
+            el('button', {
+              type: 'button',
+              text: t('deleteSelected') + ' (kärki)',
+              disabled: canWrite && getPoints(node).length > 3 ? undefined : '',
+              onclick: () => deleteSelection(),
+            }),
+          ]),
+        );
+      }
+      children.push(
+        el('button', {
+          type: 'button',
+          text: t('deleteSelected'),
+          disabled: canWrite ? undefined : '',
+          onclick: () => deleteSelection(),
+        }),
+      );
+    } else {
+      children.push(el('p', { text: t('selectSomething') }));
+    }
+    children.push(el('h2', { text: t('validation') }), validationBox());
+    right.replaceChildren(...children);
+  }
+
+  function sectionLabelForm() {
+    const input = el('input', {
+      type: 'text',
+      maxlength: '40',
+      'aria-label': t('sectionLabelPrompt'),
+    });
+    const msg = el('p', { class: 'error' });
+    const form = el(
+      'form',
+      {
+        onsubmit: (e) => {
+          e.preventDefault();
+          const label = input.value.trim();
+          if (!label) {
+            msg.textContent = t('sectionLabelRequired');
+            return;
+          }
+          try {
+            const points = state.draft;
+            commit(createSectionCommand(doc, { label, points }));
+            state.selection = resolveNewId(label);
+            state.draft = null;
+            setTool('select');
+            render();
+          } catch (err) {
+            msg.textContent = err.message;
+          }
+        },
+      },
+      [
+        el('label', {}, [t('sectionLabelPrompt'), input]),
+        el('button', { type: 'submit', class: 'primary', text: t('addSection') }),
+        el('button', {
+          type: 'button',
+          text: t('cancel'),
+          onclick: () => {
+            state.draft = null;
+            setTool('select');
+          },
+        }),
+        msg,
+      ],
+    );
+    setTimeout(() => input.focus(), 0);
+    return form;
+  }
+
+  function resolveNewId(label) {
+    const exact = `s-${label}`;
+    if (resolve(doc, exact)) return exact;
+    for (let n = 2; n < 1000; n++) if (resolve(doc, `${exact}-${n}`)) return `${exact}-${n}`;
+    return null;
+  }
+
+  function relabelForm(node) {
+    const input = el('input', {
+      type: 'text',
+      value: node.getAttribute('data-section') ?? '',
+      maxlength: '40',
+      'aria-label': t('sectionLabelPrompt'),
+    });
+    return el(
+      'form',
+      {
+        onsubmit: (e) => {
+          e.preventDefault();
+          const v = input.value.trim();
+          if (v) commit(setAttributesCommand(doc, state.selection, { 'data-section': v }, 'Nimeä'));
+        },
+      },
+      [
+        el('label', {}, [t('sectionLabelPrompt'), input]),
+        el('button', { type: 'submit', text: 'Tallenna nimi' }),
+      ],
+    );
+  }
+
+  function convertForm() {
+    const tol = el('input', {
+      type: 'number',
+      step: '0.1',
+      min: '0.01',
+      value: String(DEFAULT_CONVERT_TOLERANCE),
+    });
+    return el(
+      'form',
+      {
+        onsubmit: (e) => {
+          e.preventDefault();
+          try {
+            const cmd = convertPathToPolygonCommand(doc, state.selection, Number(tol.value));
+            commit(cmd);
+            if (cmd.approximate) showBanner(t('convertApprox'));
+          } catch (err) {
+            showBanner(err.message);
+          }
+        },
+      },
+      [
+        el('label', {}, [t('convertTolerance'), tol]),
+        el('button', { type: 'submit', text: t('convertToPolygon') }),
+      ],
+    );
+  }
+
+  function validationBox() {
+    const { errors = [], warnings = [] } = state.validation;
+    if (errors.length + warnings.length === 0) return el('p', { text: t('validationNone') });
+    const item = (issue, kind) =>
+      el('li', { class: kind }, [
+        el('button', {
+          type: 'button',
+          class: 'linkish',
+          text: `${kind === 'error' ? '⛔' : '⚠'} ${issue.message}`,
+          onclick: () => selectById(issue.id),
+        }),
+      ]);
+    return el('ul', { class: 'issues' }, [
+      ...errors.map((i) => item(i, 'error')),
+      ...warnings.map((i) => item(i, 'warning')),
+    ]);
+  }
+
+  function selectById(id) {
+    if (!id || !resolve(doc, id)) return;
+    state.selection = id;
+    state.vertex = null;
+    render();
+    renderPanels();
+  }
+
+  function renderValidation() {
+    renderRight();
+  }
+
+  function updateStatus() {
+    const vp = canvas.viewport;
+    const unsaved = autosave?.hasUnsaved ? t('unsaved') : '';
+    const saveState = autosave
+      ? ({
+          clean: t('saved'),
+          dirty: unsaved,
+          saving: t('saving'),
+          conflict: t('conflictTitle'),
+          error: t('saveError'),
+        }[autosave.status] ?? '')
+      : '';
+    status.textContent = `x ${state.pointer.x.toFixed(2)} · y ${state.pointer.y.toFixed(2)} · ${t('zoomLabel')} ${Math.round(vp.zoom * 100)} % · ${saveState}${state.message ? ' · ' + state.message : ''}`;
+    if (autosave?.status === 'conflict') showConflict();
+    else if (banner.dataset.kind === 'conflict') hideBanner();
+  }
+
+  function setStatus(text) {
+    state.message = text;
+    updateStatus();
+  }
+
+  function showBanner(text) {
+    banner.hidden = false;
+    banner.dataset.kind = 'message';
+    banner.replaceChildren(
+      el('span', { text }),
+      el('button', { type: 'button', text: '×', onclick: hideBanner }),
+    );
+  }
+  function hideBanner() {
+    banner.hidden = true;
+    banner.replaceChildren();
+    banner.dataset.kind = '';
+  }
+
+  function showConflict() {
+    if (banner.dataset.kind === 'conflict') return;
+    banner.hidden = false;
+    banner.dataset.kind = 'conflict';
+    banner.replaceChildren(
+      el('span', { text: t('conflictTitle') + ' ' }),
+      el('button', { type: 'button', text: t('conflictReload'), onclick: reloadFromServer }),
+      el('button', { type: 'button', text: t('conflictKeep'), onclick: keepMine }),
+    );
+  }
+
+  async function reloadFromServer() {
+    const data = await api(`${base}map/working`, { signal: ctx.signal });
+    doc = parse(data.svg);
+    history.clear();
+    autosave.acceptServerVersion(data.lock_version);
+    state.validation = data.validation ?? state.validation;
+    hideBanner();
+    render();
+    renderPanels();
+  }
+
+  async function keepMine() {
+    if (!confirm(t('conflictKeepConfirm'))) return;
+    const data = await api(`${base}map/working`, { signal: ctx.signal });
+    hideBanner();
+    await autosave.keepMine(data.lock_version);
+  }
+
+  // Background upload and legacy import.
+
+  function assetUrl(id) {
+    return new URL(`../api/admin/${base}assets/${id}`, location.href).href;
+  }
+
+  async function loadBackgroundImage() {
+    const layer = resolve(doc, { layer: 'background' });
+    const id = layer?.getAttribute('data-asset');
+    if (!id) return;
+    await new Promise((resolve) => {
+      const img = new Image();
+      img.onload = () => {
+        state.bg = { id, w: img.naturalWidth, h: img.naturalHeight };
+        resolve();
+      };
+      img.onerror = () => resolve();
+      img.src = assetUrl(id);
+    });
+  }
+
+  async function onBackgroundPicked(e) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const form = new FormData();
+    form.append('file', file);
+    form.append('kind', 'background');
+    try {
+      const { asset } = await api(`${base}assets`, { method: 'POST', form, signal: ctx.signal });
+      state.bg = { id: asset.id, w: asset.width, h: asset.height };
+      commit(
+        setBackgroundCommand(doc, {
+          'data-asset': asset.id,
+          'data-dx': '0',
+          'data-dy': '0',
+          'data-scale': '1',
+          'data-opacity': '0.6',
+          'data-visible-default': 'true',
+        }),
+      );
+      render();
+    } catch (err) {
+      showBanner(err.message);
+    }
+  }
+
+  async function onImportPicked(e) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const form = new FormData();
+    form.append('file', file);
+    try {
+      const res = await api(`${base}map/import-legacy`, {
+        method: 'POST',
+        form,
+        signal: ctx.signal,
+      });
+      autosave.acceptServerVersion(res.lock_version);
+      const reportText = Object.entries(res.report ?? {})
+        .map(([k, v]) => `${k}: ${Array.isArray(v) ? v.length : v}`)
+        .join(', ');
+      await reloadFromServer();
+      showBanner(`${t('importDone')} ${reportText}`);
+    } catch (err) {
+      showBanner(err.message);
+    }
+    importInput.value = '';
+  }
+
+  // Publish dialog.
+
+  async function openPublish() {
+    const note = el('textarea', { rows: '3', maxlength: '500', 'aria-label': t('publishNote') });
+    const errorsBox = el('ul', { class: 'issues' });
+    const dialog = el('dialog', {}, [
+      el('h2', { text: t('publishTitle') }),
+      el('label', {}, [t('publishNote'), note]),
+      errorsBox,
+      el('menu', { class: 'dialog-actions' }, [
+        el('button', { type: 'button', text: t('cancel'), onclick: () => dialog.close() }),
+        el('button', {
+          type: 'button',
+          class: 'primary',
+          text: t('publishConfirm'),
+          onclick: async () => {
+            errorsBox.replaceChildren();
+            try {
+              await autosave.flushNow();
+              if (autosave.status === 'conflict') throw new Error(t('conflictTitle'));
+              const res = await api(`${base}map/publish`, {
+                method: 'POST',
+                body: { note: note.value },
+                signal: ctx.signal,
+              });
+              dialog.close();
+              showBanner(`${t('publishDone')} v${res.version.version_no}`);
+            } catch (err) {
+              if (err instanceof ApiError && err.status === 422) {
+                const errs = err.details?.errors ?? [];
+                errorsBox.append(
+                  el('li', { text: t('publishBlocked') }),
+                  ...errs.map((i) => el('li', { class: 'error', text: i.message })),
+                );
+              } else {
+                errorsBox.append(el('li', { class: 'error', text: err.message }));
+              }
+            }
+          },
+        }),
+      ]),
+    ]);
+    root.append(dialog);
+    dialog.addEventListener('close', () => dialog.remove());
+    dialog.showModal();
+  }
+
+  // Wire up.
+  const keydown = (e) => onKey(e);
+  const keyup = (e) => onKeyUp(e);
+  window.addEventListener('keydown', keydown, { signal: ctx.signal });
+  window.addEventListener('keyup', keyup, { signal: ctx.signal });
+
+  // Initial panels before data arrives.
+  renderToolbar();
+  setStatus(t('loading'));
+
+  return () => {
+    autosave?.dispose();
+    canvas.destroy();
+    root.remove();
+  };
+}

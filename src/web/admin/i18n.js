@@ -46,6 +46,7 @@ export const fi = {
   alignScale: 'Mittakaava',
   alignHint: 'Vedä kuvaa siirtääksesi. Kulmasta vetämällä skaalaat.',
   sectionLabelPrompt: 'Osa-alueen nimi (esim. II)',
+  addSection: 'Lisää',
   sectionLabelRequired: 'Nimi on pakollinen.',
   selected: 'Valittu',
   vertexX: 'x',
@@ -89,6 +90,8 @@ export const fi = {
   readOnly: 'Lukutila',
   empty: 'Ei vielä versioita.',
   error: 'Virhe',
+  viewVersion: 'Näytä',
+  versionDiff: 'Muutokset',
 };
 
 /**
