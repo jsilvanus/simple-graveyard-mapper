@@ -12,6 +12,8 @@
  *                   hidden (hidden graves survive a replacing import)
  *   to_insert       the row will be inserted
  */
+import { isDenied } from '../graves/denied.js';
+
 export const OUTCOMES = Object.freeze(['to_insert', 'existing', 'denied', 'duplicate', 'invalid']);
 
 /** @param {string} code @param {string} name */
@@ -80,7 +82,7 @@ export function classify({ rawRows, adapter, config, type, denied, graves, mappe
     fileLines.set(lineKey(data.section, data.line), [data.section, data.line]);
 
     const base = { rowNumber: raw.rowNumber, ...data };
-    if (denied.has(data.grave_code)) {
+    if (isDenied(denied, data.grave_code)) {
       counts.denied += 1;
       rows.push({ rowNumber: raw.rowNumber, outcome: 'denied', row: base });
       continue;

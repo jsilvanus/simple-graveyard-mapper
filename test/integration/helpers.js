@@ -20,17 +20,19 @@ export function ownerPool() {
 }
 
 /**
- * Pool whose every connection runs as APP_ROLE.
+ * Pool whose every connection runs as APP_ROLE. The role is a startup
+ * parameter of the connection (`-c role=...`), so it is in force before the
+ * first query is sent and there is no window in which a query runs as the
+ * owner. Call `prepareDatabase` first: the role must exist when the first
+ * connection opens.
  * @returns {pg.Pool}
  */
 export function appPool() {
-  const pool = new pg.Pool({ connectionString: databaseUrl(), max: 4 });
-  pool.on('connect', (client) => {
-    client.query(`SET ROLE ${APP_ROLE}`).catch((err) => {
-      console.error(`Could not switch to ${APP_ROLE}: ${err.message}`);
-    });
+  return new pg.Pool({
+    connectionString: databaseUrl(),
+    max: 4,
+    options: `-c role=${APP_ROLE}`,
   });
-  return pool;
 }
 
 /**

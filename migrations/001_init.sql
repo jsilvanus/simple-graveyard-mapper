@@ -38,8 +38,10 @@ DROP POLICY IF EXISTS tenants_select ON tenants;
 CREATE POLICY tenants_select ON tenants FOR SELECT
   USING (id = app_tenant_id() OR slug = app_lookup_slug());
 
--- Creating a tenant is a platform operation (CLI or platform admin). Its
--- RETURNING clause is still checked by tenants_select via the lookup slug.
+-- Creating a tenant is a platform operation (CLI or platform admin). The policy
+-- is WITH CHECK (true) on purpose: only the app limits creation to platform
+-- admins (requirePlatformAdmin); the database cannot tell who is platform admin.
+-- The RETURNING clause is still checked by tenants_select via the lookup slug.
 DROP POLICY IF EXISTS tenants_insert ON tenants;
 CREATE POLICY tenants_insert ON tenants FOR INSERT
   WITH CHECK (true);

@@ -4,6 +4,7 @@
  */
 import { HttpError } from '../middleware/errors.js';
 import { formatGraveCode, parseGraveCode } from '../../shared/svg/graveCode.js';
+import { codesCoveredBy, denyKeysFor } from './denied.js';
 
 export const PAGE_SIZE = 50;
 
@@ -98,8 +99,8 @@ export async function setGraveStatus(client, graveyardId, graveId, status) {
   if (!before) throw new HttpError(404, 'Grave not found');
   if (status === 'active') {
     const denied = await client.query(
-      'SELECT 1 FROM denied_codes WHERE graveyard_id = $1 AND grave_code = $2',
-      [graveyardId, before.grave_code],
+      'SELECT 1 FROM denied_codes WHERE graveyard_id = $1 AND grave_code = ANY($2::text[])',
+      [graveyardId, denyKeysFor(before.grave_code)],
     );
     if (denied.rowCount > 0) {
       throw new HttpError(409, 'This grave code is on the deny list');
@@ -136,7 +137,7 @@ export function canonicalCode(input) {
 
 /**
  * Adds a code to the deny list and hides its active graves in the same
- * transaction.
+ * transaction. A code without a slot also hides the graves of its a and b slots.
  *
  * @param {import('pg').PoolClient} client
  * @param {{ tenantId: string, graveyardId: string, code: string, reason: string, userSub: string }} input
@@ -152,8 +153,8 @@ export async function addDeniedCode(client, input) {
   if (inserted.rowCount === 0) throw new HttpError(409, 'This code is already on the deny list');
   const hidden = await client.query(
     `UPDATE graves SET status = 'hidden'
-      WHERE graveyard_id = $1 AND grave_code = $2 AND status = 'active'`,
-    [input.graveyardId, input.code],
+      WHERE graveyard_id = $1 AND grave_code = ANY($2::text[]) AND status = 'active'`,
+    [input.graveyardId, codesCoveredBy(input.code)],
   );
   return { denied: inserted.rows[0], hidden: hidden.rowCount };
 }
