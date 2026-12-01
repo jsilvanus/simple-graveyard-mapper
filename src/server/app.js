@@ -6,6 +6,7 @@ import { createErrorHandler, notFoundHandler } from './middleware/errors.js';
 import { createAuthRouter } from './auth/router.js';
 import { sessionMiddleware } from './auth/session.js';
 import { createAdminRouter } from './routes/admin.js';
+import { createAdminWebRouter } from './routes/adminWeb.js';
 import { createHealthRouter } from './routes/health.js';
 import { createMetricsRouter } from './routes/metrics.js';
 import { createPublicRouter } from './routes/public.js';
@@ -69,6 +70,7 @@ export function buildApp({
   app.use('/api/admin', createAdminRouter({ config, pool, storage }));
   app.use('/api/public', createPublicRouter({ pool, storage, corsOrigins: config.corsOrigins }));
   app.use(createPublicPageRouter({ pool, baseUrl: config.baseUrl, distDir }));
+  app.use(createAdminWebRouter({ distDir }));
 
   app.use(notFoundHandler);
   app.use(createErrorHandler({ config, logger }));
