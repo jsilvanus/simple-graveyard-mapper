@@ -904,3 +904,4 @@ Open (do not block the start):
 | P11   | partly done: P11a (#20), P11b (#22), P11c (#21) merged. Open: keyboard-only search test, feature popup E2E, photo reorder UI, asset reference cache, highlight contrast check | #20, #21, #22 |
 | P12   | not started (TDM notices)                                                                                                                                                     |               |
 | P13   | not started (Docker image, release)                                                                                                                                           |               |
+| P12b  | done: deny-list wildcards (`II.*`, `II.12.*`, `II.12.7.*`), local tests | this PR       |

@@ -127,6 +127,21 @@ export const strings = {
   'graves.denyReason': 'Syy',
   'graves.denyRemove': 'Poista',
   'graves.denyHidden': 'Piilotettu: {hidden}',
+  'graves.denyHelp':
+    'Koodi (esim. II.12.7 tai II.12.7.a) tai jokerimerkki *: II.12.* kattaa koko rivin 12 osastossa II, II.* koko osaston II. Jokerimerkki on vain koodin lopussa.',
+  'graves.denyStoredAs': 'Tallennetaan muodossa {code}.',
+  'graves.denyErr.not_a_string': 'Koodi puuttuu.',
+  'graves.denyErr.format': 'Koodin muoto on osasto.rivi.paikka tai osasto.rivi.paikka.osa.',
+  'graves.denyErr.section': 'Osaston tunnus on virheellinen.',
+  'graves.denyErr.line': 'Rivin numero on virheellinen.',
+  'graves.denyErr.place': 'Paikan numero on virheellinen.',
+  'graves.denyErr.slot': 'Osan tunnus on a tai b.',
+  'graves.denyErr.wildcard':
+    'Jokerimerkki * voi olla vain viimeisenä, osaston tunnuksen jälkeen (esim. II.* tai II.12.*).',
+  'graves.denyCovers': 'Kattaa',
+  'graves.denyCount': '{count} hautaa',
+  'graves.denyRemoveNote':
+    'Poistaminen ei palauta piilotettuja hautoja. Ne pysyvät piilossa, kunnes ne asetetaan takaisin näkyviin.',
   'graves.configSave': 'Tallenna',
   'graves.configSaved': 'Asetukset tallennettu.',
   'graves.forbidden': 'Sinulla ei ole oikeutta tähän.',

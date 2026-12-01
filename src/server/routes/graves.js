@@ -16,7 +16,6 @@ import {
 } from '../import/importer.js';
 import {
   addDeniedCode,
-  canonicalCode,
   listDeniedCodes,
   listGraves,
   removeDeniedCode,
@@ -24,6 +23,7 @@ import {
 } from '../graves/service.js';
 import { locateGrave, missingLines } from '../search/locate.js';
 import { parseGraveCode } from '../../shared/svg/index.js';
+import { parseDenyEntry } from '../graves/denied.js';
 
 /** Largest source file accepted for an import. */
 export const IMPORT_FILE_LIMIT = 5 * 1024 * 1024;
@@ -37,6 +37,18 @@ const importFieldsSchema = z.object({
   adapter: z.string().regex(/^[a-z0-9-]{1,40}$/),
   type: z.enum(['additive', 'replacing']),
 });
+
+/**
+ * Normalised deny-list entry (a grave code or a wildcard), or 400.
+ *
+ * @param {unknown} input
+ * @returns {string}
+ */
+function denyEntryOrThrow(input) {
+  const parsed = parseDenyEntry(input);
+  if (!parsed.ok) throw new HttpError(400, `grave_code: ${parsed.message}`);
+  return parsed.value;
+}
 
 /**
  * @template T
@@ -320,8 +332,9 @@ export function createGraveRouter({ pool }) {
     `${base}/denied-codes`,
     view,
     handle(async (req, res) => {
+      const withCounts = req.query.with_counts === '1';
       const codes = await withTenant(pool, req.tenant.id, (client) =>
-        listDeniedCodes(client, req.graveyard.id),
+        listDeniedCodes(client, req.graveyard.id, { withCounts }),
       );
       res.json({ denied_codes: codes });
     }),
@@ -333,7 +346,7 @@ export function createGraveRouter({ pool }) {
     express.json({ limit: '4kb' }),
     handle(async (req, res) => {
       const body = parseBody(deniedSchema, req.body);
-      const code = canonicalCode(body.grave_code);
+      const code = denyEntryOrThrow(body.grave_code);
       const result = await withTenant(pool, req.tenant.id, async (client) => {
         const added = await addDeniedCode(client, {
           tenantId: req.tenant.id,
@@ -360,7 +373,7 @@ export function createGraveRouter({ pool }) {
     `${base}/denied-codes/:code`,
     graves,
     handle(async (req, res) => {
-      const code = canonicalCode(req.params.code);
+      const code = denyEntryOrThrow(req.params.code);
       await withTenant(pool, req.tenant.id, async (client) => {
         await removeDeniedCode(client, req.graveyard.id, code);
         await record(client, {
