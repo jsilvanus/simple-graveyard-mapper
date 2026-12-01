@@ -67,6 +67,14 @@ await page.goto(`${ADMIN}/map`);
 await settle();
 await shot('05-admin-editor');
 
+// Zoom to section: pick the first section in the editor and fit the view to it.
+const zoomButton = page.locator('[data-zoom-section]').first();
+if (await zoomButton.count()) {
+  await zoomButton.click();
+  await settle();
+  await shot('05b-editor-zoom-to-section');
+}
+
 await page.goto(`${ADMIN}/import`);
 await page.reload();
 await settle();
