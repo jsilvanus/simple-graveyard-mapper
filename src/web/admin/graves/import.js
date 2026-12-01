@@ -1,4 +1,5 @@
 /** Import wizard: adapter and type, file, client pre-filter preview, dry run report, commit or discard. */
+import { renderTdmNotice } from '../../shared/tdmNotice.js';
 import { t } from '../../shared/i18n/fi.js';
 import { defaultConfig } from '../../../shared/import/hauta-prime.js';
 import { ApiError } from '../../shared/api.js';
@@ -15,6 +16,14 @@ const ADAPTERS = ['hauta-prime'];
  */
 export function mount(container, ctx) {
   const api = gravesApi(ctx);
+  /** @type {object | null} */
+  let staffNotice = null;
+  api
+    .tdmNotice()
+    .then((body) => {
+      staffNotice = body.notice;
+    })
+    .catch(() => {});
   const state = { adapter: ADAPTERS[0], type: 'additive', file: null, config: null, pre: null };
 
   const adapterSelect = h(
@@ -76,6 +85,7 @@ export function mount(container, ctx) {
       preview.replaceChildren(
         h('p', {}, [t('graves.previewRemoved', { count: result.removedCount })]),
         h('p', {}, [`${result.keptCount}`]),
+        ...(staffNotice ? [renderTdmNotice(document, staffNotice)] : []),
       );
     } catch (err) {
       report.textContent = messageFor(err);

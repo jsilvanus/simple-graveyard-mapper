@@ -2,6 +2,7 @@
 import { t } from '../../shared/i18n/fi.js';
 import { ApiError } from '../../shared/api.js';
 import { mountMapView } from '../../shared/mapView.js';
+import { renderTdmNotice } from '../../shared/tdmNotice.js';
 import { gravesApi } from './api.js';
 import { clear, h } from './dom.js';
 
@@ -19,6 +20,12 @@ export function mount(container, ctx) {
     t('graves.more'),
   ]);
   const mapBox = h('div', { class: 'sm-admin-map' });
+  // The staff copy of the TDM notice (same text as the public one).
+  const noticeBox = h('div', { class: 'graves-notice' });
+  api
+    .tdmNotice()
+    .then((body) => noticeBox.replaceChildren(renderTdmNotice(document, body.notice)))
+    .catch(() => {});
   const mapNote = h('p', { role: 'status' });
   const missingList = h('ul');
   const missingNote = h('p', { role: 'status' });
@@ -52,6 +59,7 @@ export function mount(container, ctx) {
   container.replaceChildren(
     h('section', {}, [
       h('h2', {}, [t('graves.list')]),
+      noticeBox,
       h('p', {}, [
         input('q', t('graves.search')),
         ' ',

@@ -22,6 +22,8 @@ import {
 import { searchGraves } from '../search/search.js';
 import { locateGrave } from '../search/locate.js';
 import { createPublicRequestRouter } from '../requests/publicRouter.js';
+import { buildOdrlPolicy, resolveNotice } from '../tdm/notice.js';
+import { loadTenantRights } from '../tdm/service.js';
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -50,6 +52,14 @@ export function createPublicRouter({ pool, storage, corsOrigins = [], mail, base
   router.use(publicCors(corsOrigins));
   router.use(crossOrigin);
   router.use(rateLimit(PUBLIC_RATE_LIMIT));
+
+  /**
+   * The TDM notice of a tenant (tenant texts, or the generic defaults).
+   * @param {string} tenant
+   */
+  async function noticeFor(tenant) {
+    return resolveNotice({ baseUrl, tenant, rights: await loadTenantRights(pool, tenant) });
+  }
 
   /**
    * Resolves tenant and graveyard slugs to ids, or sends 404 and returns null.
@@ -82,6 +92,33 @@ export function createPublicRouter({ pool, storage, corsOrigins = [], mail, base
     );
     return rows[0] ?? null;
   }
+
+  // The tenant's TDM policy (ODRL, TDMRep profile). Always served, even when the
+  // tenant points its tdm-policy header at its own URL.
+  router.get('/:tenant/tdm-policy.json', async (req, res, next) => {
+    try {
+      const { tenant } = req.params;
+      if (!SLUG_PATTERN.test(tenant)) {
+        res.status(404).json({ error: 'Not found' });
+        return;
+      }
+      const rights = await loadTenantRights(pool, tenant);
+      if (!rights) {
+        res.status(404).json({ error: 'Not found' });
+        return;
+      }
+      const policy = buildOdrlPolicy({
+        baseUrl,
+        tenant,
+        tenantName: rights.tenant_name,
+        rights,
+      });
+      res.set('Cache-Control', 'public, max-age=3600');
+      res.type('application/ld+json').send(JSON.stringify(policy));
+    } catch (err) {
+      next(err);
+    }
+  });
 
   // Graveyards of a tenant that have something published.
   router.get('/:tenant', async (req, res, next) => {
@@ -161,7 +198,11 @@ export function createPublicRouter({ pool, storage, corsOrigins = [], mail, base
         return;
       }
       res.set('Cache-Control', 'public, max-age=60');
-      res.json({ name: resolved.graveyardName, ...meta });
+      res.json({
+        name: resolved.graveyardName,
+        ...meta,
+        notice: await noticeFor(req.params.tenant),
+      });
     } catch (err) {
       next(err);
     }
@@ -288,7 +329,7 @@ export function createPublicRouter({ pool, storage, corsOrigins = [], mail, base
         return;
       }
       res.set('Cache-Control', 'public, max-age=300');
-      res.json(feature);
+      res.json({ ...feature, notice: await noticeFor(tenant) });
     } catch (err) {
       next(err);
     }
@@ -304,7 +345,7 @@ export function createPublicRouter({ pool, storage, corsOrigins = [], mail, base
         searchGraves(client, resolved.graveyardId, query),
       );
       res.set('Cache-Control', 'no-store');
-      res.json(page);
+      res.json({ ...page, notice: await noticeFor(req.params.tenant) });
     } catch (err) {
       next(err);
     }
@@ -329,7 +370,7 @@ export function createPublicRouter({ pool, storage, corsOrigins = [], mail, base
         return;
       }
       res.set('Cache-Control', 'no-store');
-      res.json(located);
+      res.json({ ...located, notice: await noticeFor(req.params.tenant) });
     } catch (err) {
       next(err);
     }

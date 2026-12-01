@@ -2,6 +2,8 @@ import { Router } from 'express';
 import { resolveGraveyard } from '../auth/db.js';
 import { SLUG_PATTERN } from '../services/tenancy.js';
 import { entryAssets, readViteManifest } from '../web/manifest.js';
+import { policyUrl, TDM_RESERVATION } from '../tdm/notice.js';
+import { loadTenantRights } from '../tdm/service.js';
 import { strings } from '../../web/shared/i18n/fi.js';
 
 /** Content-Security-Policy for the public page: same-origin resources only, framable anywhere. */
@@ -32,10 +34,18 @@ export function escapeHtml(value) {
  * bundle from the data attributes; there is no inline script or style.
  *
  * @param {{ baseUrl: string, tenant: string, graveyard: string, name: string,
- *   entry: { file: string, css: string[] }, search?: boolean }} page
+ *   entry: { file: string, css: string[] }, search?: boolean, tdmPolicy: string }} page
  * @returns {string}
  */
-export function renderPublicPage({ baseUrl, tenant, graveyard, name, entry, search = false }) {
+export function renderPublicPage({
+  baseUrl,
+  tenant,
+  graveyard,
+  name,
+  entry,
+  search = false,
+  tdmPolicy,
+}) {
   const assets = `${baseUrl}/assets`;
   const prefix = search ? 's' : 'm';
   const pageUrl = `${baseUrl}/${prefix}/${encodeURIComponent(tenant)}/${encodeURIComponent(graveyard)}`;
@@ -54,6 +64,8 @@ export function renderPublicPage({ baseUrl, tenant, graveyard, name, entry, sear
     `    <meta property="og:title" content="${escapeHtml(name)}">`,
     '    <meta property="og:type" content="website">',
     `    <meta property="og:url" content="${escapeHtml(pageUrl)}">`,
+    `    <meta name="tdm-reservation" content="${TDM_RESERVATION}">`,
+    `    <meta name="tdm-policy" content="${escapeHtml(tdmPolicy)}">`,
     ...styles,
     '  </head>',
     '  <body>',
@@ -94,6 +106,7 @@ export function createPublicPageRouter({ pool, baseUrl, distDir }) {
         res.status(503).type('text/plain').send('The public bundle is not built (npm run build).');
         return;
       }
+      const rights = await loadTenantRights(pool, tenant);
       const html = renderPublicPage({
         baseUrl: baseUrl ?? '',
         tenant,
@@ -101,6 +114,11 @@ export function createPublicPageRouter({ pool, baseUrl, distDir }) {
         name: resolved.graveyardName,
         entry,
         search,
+        tdmPolicy: policyUrl({
+          baseUrl: baseUrl ?? '',
+          tenant,
+          customUrl: rights?.tdm_policy_url,
+        }),
       });
       res.set('Content-Security-Policy', PUBLIC_PAGE_CSP);
       res.set('Cache-Control', 'public, max-age=60');

@@ -17,6 +17,13 @@ import { createMapRouter } from './maps.js';
 import { createGraveRouter } from './graves.js';
 import { createFeatureRouter } from './features.js';
 import { createRequestRouter } from './requests.js';
+import { resolveNotice } from '../tdm/notice.js';
+import {
+  pickSettings,
+  readSettings,
+  SETTING_FIELDS,
+  tdmSettingsPatchSchema,
+} from '../tdm/settings.js';
 
 const slugSchema = z
   .string()
@@ -57,6 +64,28 @@ function parseBody(schema, body) {
     throw new HttpError(400, message);
   }
   return result.data;
+}
+
+/**
+ * Like requireRight, but a platform admin passes for any tenant. For the TDM
+ * settings (P12), which the brief opens to the tenant admin and the platform admin.
+ * @param {import('pg').Pool} pool
+ * @param {string} right
+ */
+function requireRightOrPlatform(pool, right) {
+  const byRight = requireRight(pool, right);
+  return async function rightOrPlatformGuard(req, res, next) {
+    if (!req.user?.platformAdmin) return byRight(req, res, next);
+    try {
+      const found = await findTenantBySlug(pool, slugParam(req.params.tenant));
+      if (!found) throw new HttpError(404, 'Tenant not found');
+      req.tenant = { id: found.id, slug: found.slug, name: found.name };
+      req.rights = [right];
+      next();
+    } catch (err) {
+      next(err);
+    }
+  };
 }
 
 /** Maps a unique-constraint violation to 409, passing other errors through. */
@@ -245,6 +274,101 @@ export function createAdminRouter({ config, pool, storage = createStorage(config
       next(err);
     }
   });
+
+  // Tenant admin: TDM notice settings (P12). Texts and contact are tenant
+  // configuration; a platform admin passes requireRight too.
+
+  router.get(
+    '/t/:tenant/tdm-notice',
+    requireRightOrPlatform(pool, 'view'),
+    async (req, res, next) => {
+      try {
+        const settings = await readSettings(pool, req.tenant.id);
+        res.json({
+          notice: resolveNotice({
+            baseUrl: config.baseUrl,
+            tenant: req.tenant.slug,
+            rights: settings,
+          }),
+        });
+      } catch (err) {
+        next(err);
+      }
+    },
+  );
+
+  router.get(
+    '/t/:tenant/settings',
+    requireRightOrPlatform(pool, 'admin'),
+    async (req, res, next) => {
+      try {
+        const settings = await readSettings(pool, req.tenant.id);
+        res.json({
+          settings,
+          notice: resolveNotice({
+            baseUrl: config.baseUrl,
+            tenant: req.tenant.slug,
+            rights: settings,
+          }),
+        });
+      } catch (err) {
+        next(err);
+      }
+    },
+  );
+
+  router.patch(
+    '/t/:tenant/settings',
+    requireRightOrPlatform(pool, 'admin'),
+    async (req, res, next) => {
+      try {
+        const body = parseBody(tdmSettingsPatchSchema, req.body);
+        const settings = await withTenant(pool, req.tenant.id, async (client) => {
+          const { rows } = await client.query(
+            `SELECT ${SETTING_FIELDS.join(', ')} FROM tenants WHERE id = $1`,
+            [req.tenant.id],
+          );
+          const before = pickSettings(rows[0]);
+          const merged = { ...before };
+          for (const field of SETTING_FIELDS) {
+            if (body[field] !== undefined) merged[field] = body[field];
+          }
+          const assignments = SETTING_FIELDS.map((field, i) => field + ' = $' + (i + 2));
+          const { rows: updated } = await client.query(
+            'UPDATE tenants SET ' +
+              assignments.join(', ') +
+              ' WHERE id = $1 RETURNING ' +
+              SETTING_FIELDS.join(', '),
+            [req.tenant.id, ...SETTING_FIELDS.map((field) => merged[field])],
+          );
+          const after = pickSettings(updated[0]);
+          // The audit event names the fields that changed, never their values
+          // (the contact is personal data).
+          const changed = SETTING_FIELDS.filter((field) => before[field] !== after[field]);
+          if (changed.length > 0) {
+            await record(client, {
+              tenantId: req.tenant.id,
+              actorSub: req.user.sub,
+              action: 'tenant.settings_update',
+              target: req.tenant.slug,
+              after: { changed },
+            });
+          }
+          return after;
+        });
+        res.json({
+          settings,
+          notice: resolveNotice({
+            baseUrl: config.baseUrl,
+            tenant: req.tenant.slug,
+            rights: settings,
+          }),
+        });
+      } catch (err) {
+        next(err);
+      }
+    },
+  );
 
   // Tenant admin: graveyards.
 

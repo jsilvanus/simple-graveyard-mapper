@@ -5,6 +5,14 @@ and lets the public find a deceased person's grave line on an embeddable map.
 
 The build order and contracts live in [docs/implementation-plan.md](docs/implementation-plan.md).
 
+## Terms of use (Käyttöehdot)
+
+The data on a Sigma map is for personal use only. Text and data mining of grave
+data is reserved and forbidden. The reservation is machine-readable (W3C TDMRep,
+`/.well-known/tdmrep.json`, `tdm-reservation` headers) and shown to people next to
+the data. Grave data is available on request from the rights holder, whose name and
+contact each tenant sets in its settings. See `docs/operations.md`, "TDM reservation".
+
 ## Documentation
 
 - [Architecture](docs/architecture.md): components, request flow, tenancy and row-level security, SVG as source of truth
