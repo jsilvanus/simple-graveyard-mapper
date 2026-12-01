@@ -218,8 +218,8 @@ pair is highlighted.
 - Split pair without ranges: centre line is `data-midline`, count is side
   `a`'s, else side `b`'s; missing count or midline gives no point (reason
   `no_count` / `no_midline`).
-- Manual points match on section, line and place; a requested slot wins,
-  otherwise the first match.
+- Manual points match on section, line and place only; the slot (burial depth)
+  is ignored, so all depths of one place share one point. First match wins.
 - `splitPolygon`: the half left of the long axis is `a`, the right half `b`;
   the midline runs from the lower to the higher end of that axis.
 - `publicView` keeps `data-grave-count` (a count, not personal data).
@@ -232,8 +232,8 @@ pair is highlighted.
 
 Canonical form `section.line.place[.slot]`, for example `II.12.7.a`. Section:
 Roman numeral or the imported legacy label (`[A-Za-z0-9]+`). Line, place:
-positive integers. Slot: `a` (upper) or `b` (lower) place in a multi-burial
-grave. How the source system writes the slot is not known yet, so each import
+positive integers. Slot (depth letter): `a` (upper) or `b` (lower) grave in the
+same place. It is burial depth, not a side. How the source system writes the slot is not known yet, so each import
 adapter maps its own slot notation to `a`/`b` through adapter config (for
 example a suffix pattern); the core only sees the canonical form. Codes come
 from an external system: Sigma parses and displays them, never edits or

@@ -124,7 +124,8 @@ Applied on save (as warnings) and on publish (publish refuses on any violation).
   the child's `data-grave-count`, else the length of the range.
 - Split pair without ranges: centre line `data-midline`, count from side `a`,
   else side `b`.
-- Manual points match on section, line and place. A requested slot wins;
+- Manual points match on section, line and place only. The slot is ignored:
+  all depths of one place share one point;
   otherwise the first match.
 - `splitPolygon`: the half left of the long axis is `a`, the right half is `b`.
   The midline runs from the lower to the higher end of that axis.
@@ -140,7 +141,8 @@ Canonical form: `section.line.place[.slot]`, for example `II.12.7.a`.
 
 - Section: a Roman numeral, or the imported legacy label (`[A-Za-z0-9]+`).
 - Line and place: positive integers.
-- Slot: `a` (upper) or `b` (lower) place in a multi-burial grave.
+- Slot (depth letter): `a` (upper) or `b` (lower) grave in the same place. It is
+  burial depth, not a side, and does not change the map point.
 
 The source system's own slot notation is not known in advance. Each import
 adapter maps it to `a` and `b` through its config (for example a suffix

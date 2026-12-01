@@ -58,8 +58,8 @@ export function centreLine(points, startEdge, endEdge) {
  * `{ pair: true, section, line, a, b }`.
  *
  * - A manual grave point for the same section, line and place always wins.
- *   When `slot` is given the matching slot is preferred, otherwise the first
- *   manual point in list order is used.
+ *   The slot (burial depth) is ignored: all depths of one place share one
+ *   position, so the first manual point in list order is used.
  * - Otherwise, with count `n` and `t = (p - 1) / (n - 1)` (`t = 0.5` when
  *   `n = 1`), the point is `lerp(startMid, endMid, t)`.
  * - `p > n` or `p < 1` gives no point, reason `out_of_range`.
@@ -72,14 +72,14 @@ export function centreLine(points, startEdge, endEdge) {
  *
  * @param {any} row
  * @param {number} place
- * @param {{ manualPoints?: Array<{ section: string, line: number, place: number, slot: string | null, x: number, y: number }>, slot?: string | null }} [options]
+ * @param {{ manualPoints?: Array<{ section: string, line: number, place: number, slot: string | null, x: number, y: number }> }} [options]
  * @returns {{ kind: 'manual' | 'estimated' | null, point: Point | null, reason: string | null }}
  */
-export function estimatePlace(row, place, { manualPoints = [], slot = null } = {}) {
+export function estimatePlace(row, place, { manualPoints = [] } = {}) {
   if (!row) return miss('no_row');
   if (!Number.isInteger(place) || place < 1) return miss('out_of_range');
 
-  const manual = pickManual(manualPoints, row.section, row.line, place, slot);
+  const manual = pickManual(manualPoints, row.section, row.line, place);
   if (manual) {
     return { kind: 'manual', point: { x: manual.x, y: manual.y }, reason: null };
   }
@@ -87,16 +87,10 @@ export function estimatePlace(row, place, { manualPoints = [], slot = null } = {
   return estimateRow(row, place);
 }
 
-function pickManual(manualPoints, section, line, place, slot) {
-  const matches = manualPoints.filter(
-    (m) => m.section === section && m.line === line && m.place === place,
+function pickManual(manualPoints, section, line, place) {
+  return (
+    manualPoints.find((m) => m.section === section && m.line === line && m.place === place) ?? null
   );
-  if (matches.length === 0) return null;
-  if (slot !== null) {
-    const exact = matches.find((m) => m.slot === slot);
-    if (exact) return exact;
-  }
-  return matches[0];
 }
 
 function estimatePair(pair, place) {
