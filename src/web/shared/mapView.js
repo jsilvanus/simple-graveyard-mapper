@@ -1,0 +1,596 @@
+import { requestJson, requestText } from './api.js';
+import { strings, t } from './i18n/fi.js';
+import { MAP_VIEW_CSS } from './mapViewStyles.js';
+
+/**
+ * The public map viewer: fetches the meta and the SVG of a published map,
+ * draws it, and handles pan, zoom, layer toggles, section highlighting and
+ * deep links. Used by the public page and by the embed widget (inside a
+ * Shadow DOM root).
+ *
+ * The SVG is parsed with DOMParser and its nodes are imported, never set with
+ * innerHTML.
+ */
+
+const SVG_NS = 'http://www.w3.org/2000/svg';
+/** Zoom limits relative to the full map: 10 % and 4000 %. */
+export const MIN_ZOOM = 0.1;
+export const MAX_ZOOM = 40;
+/** One +/- button press, or one wheel notch, scales by this factor. */
+export const ZOOM_STEP = 1.25;
+const WHEEL_STEP = 1.15;
+const FIT_PADDING_RATIO = 0.1;
+
+/** Constructed stylesheets per root, so mounting twice does not add copies. */
+const adopted = new WeakMap();
+
+/**
+ * @typedef {{ x: number, y: number, w: number, h: number }} View
+ * @typedef {{ kind: string, name: string, visible_default: boolean }} LayerMeta
+ * @typedef {{ asset: string, dx: number, dy: number, scale: number, opacity: number,
+ *   visible_default: boolean, width: number, height: number }} BackgroundMeta
+ * @typedef {{ name: string, version_no: number, published_at: string,
+ *   layers: LayerMeta[], background: BackgroundMeta | null }} MapMeta
+ * @typedef {{ section: string, line?: string }} Highlight
+ * @typedef {{ apiBase: string, tenant: string, graveyard: string, layers?: string[],
+ *   highlight?: Highlight | null, height?: string, title?: string }} MapViewOptions
+ */
+
+/**
+ * Parses a viewBox attribute. Anything unusable falls back to a 1000 × 1000 box.
+ * @param {string | null | undefined} value
+ * @returns {View}
+ */
+export function parseViewBox(value) {
+  const parts = String(value ?? '')
+    .trim()
+    .split(/[\s,]+/)
+    .map(Number);
+  if (parts.length === 4 && parts.every(Number.isFinite) && parts[2] > 0 && parts[3] > 0) {
+    return { x: parts[0], y: parts[1], w: parts[2], h: parts[3] };
+  }
+  return { x: 0, y: 0, w: 1000, h: 1000 };
+}
+
+/**
+ * Keeps a view inside the zoom limits (relative to the full map `base`) and
+ * keeps the map's aspect ratio. The centre of the view is preserved.
+ *
+ * @param {View} view
+ * @param {View} base the full map
+ * @returns {View}
+ */
+export function clampView(view, base) {
+  const minW = base.w / MAX_ZOOM;
+  const maxW = base.w / MIN_ZOOM;
+  const w = Math.min(maxW, Math.max(minW, view.w));
+  const h = w * (base.h / base.w);
+  return { x: view.x + (view.w - w) / 2, y: view.y + (view.h - h) / 2, w, h };
+}
+
+/**
+ * The view that shows `box` with padding, at the viewport's aspect ratio.
+ * @param {{ x: number, y: number, width: number, height: number }} box
+ * @param {number} aspect viewport width / height
+ * @param {number} padding in map units
+ * @returns {View}
+ */
+export function viewForBox(box, aspect, padding) {
+  const ratio = Number.isFinite(aspect) && aspect > 0 ? aspect : 1;
+  const w = Math.max(box.width + 2 * padding, (box.height + 2 * padding) * ratio);
+  const h = w / ratio;
+  return {
+    x: box.x + box.width / 2 - w / 2,
+    y: box.y + box.height / 2 - h / 2,
+    w,
+    h,
+  };
+}
+
+/**
+ * Zoom by `factor` around the point (cx, cy) in map units; the point stays put.
+ * @param {View} view
+ * @param {number} factor greater than 1 zooms in
+ * @param {number} cx
+ * @param {number} cy
+ * @returns {View} not yet clamped
+ */
+export function zoomedAt(view, factor, cx, cy) {
+  return {
+    x: cx - (cx - view.x) / factor,
+    y: cy - (cy - view.y) / factor,
+    w: view.w / factor,
+    h: view.h / factor,
+  };
+}
+
+/**
+ * Which layers to draw first: the ones requested by the caller (in meta
+ * order), or the ones that are visible by default.
+ *
+ * @param {MapMeta} meta
+ * @param {string[] | undefined} requested
+ * @returns {string[]}
+ */
+export function initialLayers(meta, requested) {
+  const known = meta.layers.map((layer) => layer.kind);
+  if (Array.isArray(requested)) return known.filter((kind) => requested.includes(kind));
+  return meta.layers.filter((layer) => layer.visible_default).map((layer) => layer.kind);
+}
+
+/**
+ * A highlight from a deep link or the section picker. A line needs a section.
+ * @param {{ section?: unknown, line?: unknown } | null | undefined} value
+ * @returns {Highlight | null}
+ */
+export function normalizeHighlight(value) {
+  const section = typeof value?.section === 'string' ? value.section.trim() : '';
+  if (!section) return null;
+  const line = value?.line === undefined || value.line === null ? '' : String(value.line).trim();
+  return line ? { section, line } : { section };
+}
+
+/**
+ * Elements that a highlight selects. A section alone selects the section
+ * shapes; a section and a line select every row of that pair (both sides).
+ *
+ * @param {Element} svg
+ * @param {Highlight} target
+ * @returns {Element[]}
+ */
+export function findTargets(svg, target) {
+  const named = Array.from(svg.querySelectorAll('[data-section]')).filter(
+    (node) => node.getAttribute('data-section') === target.section,
+  );
+  if (target.line !== undefined) {
+    return named.filter((node) => node.getAttribute('data-line') === target.line);
+  }
+  const shapes = named.filter((node) => node.getAttribute('data-kind') === 'section');
+  return shapes.length > 0 ? shapes : named;
+}
+
+/**
+ * Mounts the viewer into `container` (an element, or a shadow root). Returns
+ * a handle with destroy(). A failed load is shown in the viewer's status line
+ * rather than thrown.
+ *
+ * @param {Element | ShadowRoot} container
+ * @param {MapViewOptions} options
+ * @returns {Promise<{ destroy: () => void }>}
+ */
+export async function mountMapView(container, options) {
+  const root = container.getRootNode();
+  const doc = /** @type {Document} */ (container.ownerDocument ?? root);
+  adoptStyles(root);
+
+  const base = `${options.apiBase}/${encodeURIComponent(options.tenant)}/${encodeURIComponent(options.graveyard)}`;
+  const controller = new AbortController();
+  const collator = new Intl.Collator('fi', { numeric: true, sensitivity: 'base' });
+
+  const ui = buildUi(doc, options);
+  container.replaceChildren(ui.wrap);
+
+  /** @type {{ meta: MapMeta | null, base: View | null, view: View | null, enabled: string[],
+   *   bgOn: boolean, bgEl: Element | null, highlight: Highlight | null, loadToken: number,
+   *   disposed: boolean, pointers: Map<number, { x: number, y: number }> }} */
+  const state = {
+    meta: null,
+    base: null,
+    view: null,
+    enabled: [],
+    bgOn: false,
+    bgEl: null,
+    highlight: normalizeHighlight(options.highlight),
+    loadToken: 0,
+    disposed: false,
+    pointers: new Map(),
+  };
+  const { svg, viewport, status } = ui;
+
+  /** @param {string} text @param {'error' | ''} [tone] */
+  const setStatus = (text, tone = '') => {
+    status.textContent = text;
+    status.dataset.tone = tone;
+  };
+
+  /** @param {View} view */
+  const applyView = (view) => {
+    if (!state.base) return;
+    const next = clampView(view, state.base);
+    state.view = next;
+    svg.setAttribute('viewBox', `${next.x} ${next.y} ${next.w} ${next.h}`);
+  };
+
+  const fit = () => state.base && applyView(state.base);
+
+  /** @param {number} factor @param {number} cx @param {number} cy */
+  const zoomAt = (factor, cx, cy) => state.view && applyView(zoomedAt(state.view, factor, cx, cy));
+
+  /** @param {number} clientX @param {number} clientY @returns {{ x: number, y: number } | null} */
+  const toMap = (clientX, clientY) => {
+    const matrix = typeof svg.getScreenCTM === 'function' ? svg.getScreenCTM() : null;
+    if (!matrix) return null;
+    const point = svg.createSVGPoint();
+    point.x = clientX;
+    point.y = clientY;
+    const mapped = point.matrixTransform(matrix.inverse());
+    return { x: mapped.x, y: mapped.y };
+  };
+
+  const zoomCentre = (factor) => {
+    if (!state.view) return;
+    zoomAt(factor, state.view.x + state.view.w / 2, state.view.y + state.view.h / 2);
+  };
+
+  const pan = (dx, dy) => {
+    if (!state.view) return;
+    applyView({ x: state.view.x + dx, y: state.view.y + dy, w: state.view.w, h: state.view.h });
+  };
+
+  /** @param {Element[]} nodes */
+  const zoomToNodes = (nodes) => {
+    let box = null;
+    for (const node of nodes) {
+      if (typeof (/** @type {SVGGraphicsElement} */ (node).getBBox) !== 'function') continue;
+      const bbox = /** @type {SVGGraphicsElement} */ (node).getBBox();
+      if (bbox.width === 0 && bbox.height === 0) continue;
+      box = box ? unionBox(box, bbox) : bbox;
+    }
+    if (!box || !state.base) return;
+    const padding = Math.max(box.width, box.height) * FIT_PADDING_RATIO + 2;
+    const aspect =
+      viewport.clientWidth > 0 && viewport.clientHeight > 0
+        ? viewport.clientWidth / viewport.clientHeight
+        : 1;
+    applyView(viewForBox(box, aspect, padding));
+  };
+
+  /** @param {Highlight | null} target @param {{ zoom?: boolean }} [opts] */
+  const highlight = (target, { zoom = true } = {}) => {
+    state.highlight = target;
+    for (const node of svg.querySelectorAll('.sm-hl')) node.classList.remove('sm-hl');
+    ui.sectionSelect.value = target ? target.section : '';
+    if (!target) {
+      setStatus('');
+      return;
+    }
+    const label = describeTarget(target);
+    const matches = findTargets(svg, target);
+    if (matches.length === 0) {
+      setStatus(t('map.notFound', { target: label }), 'error');
+      return;
+    }
+    for (const node of matches) node.classList.add('sm-hl');
+    setStatus(t('map.highlighted', { target: label }));
+    if (zoom) zoomToNodes(matches);
+  };
+
+  const refreshSections = () => {
+    const names = new Set();
+    for (const node of svg.querySelectorAll('[data-section]')) {
+      const name = node.getAttribute('data-section');
+      if (name) names.add(name);
+    }
+    const sorted = [...names].sort(collator.compare);
+    const options = [ui.make('option', { value: '', text: t('map.sectionsPlaceholder') })];
+    for (const name of sorted) options.push(ui.make('option', { value: name, text: name }));
+    ui.sectionSelect.replaceChildren(...options);
+  };
+
+  const renderBackground = () => {
+    state.bgEl?.remove();
+    state.bgEl = null;
+    const bg = state.meta?.background;
+    if (!bg || !state.bgOn) return;
+    const image = doc.createElementNS(SVG_NS, 'image');
+    image.setAttribute('class', 'sm-background');
+    image.setAttribute('x', '0');
+    image.setAttribute('y', '0');
+    image.setAttribute('width', String(bg.width));
+    image.setAttribute('height', String(bg.height));
+    image.setAttribute('href', `${base}/assets/${encodeURIComponent(bg.asset)}`);
+    image.setAttribute('transform', `translate(${bg.dx} ${bg.dy}) scale(${bg.scale})`);
+    image.setAttribute('opacity', String(bg.opacity));
+    svg.insertBefore(image, svg.firstChild);
+    state.bgEl = image;
+  };
+
+  /**
+   * Fetches the SVG for the enabled layers and draws it. The newest request
+   * wins, so a quick sequence of toggles cannot leave an older map on screen.
+   * @param {{ firstLoad?: boolean, zoomHighlight?: boolean }} [opts]
+   */
+  const loadMap = async ({ firstLoad = false, zoomHighlight = false } = {}) => {
+    const token = ++state.loadToken;
+    const params = new URLSearchParams({ layers: state.enabled.join(',') });
+    if (state.bgOn) params.set('background', '1');
+    const text = await requestText(`${base}/map?${params}`, {
+      accept: 'image/svg+xml',
+      signal: controller.signal,
+    });
+    if (state.disposed || token !== state.loadToken) return;
+
+    const parsed = new DOMParser().parseFromString(text, 'image/svg+xml');
+    if (parsed.getElementsByTagName('parsererror').length > 0) {
+      throw new Error('The map is not valid SVG');
+    }
+    const source = parsed.documentElement;
+    svg.replaceChildren();
+    for (const child of Array.from(source.childNodes)) {
+      if (child.nodeType === 1) svg.appendChild(doc.importNode(child, true));
+    }
+    if (firstLoad || !state.base) {
+      state.base = parseViewBox(source.getAttribute('viewBox'));
+      applyView(state.base);
+    } else {
+      applyView(state.view ?? state.base);
+    }
+    renderBackground();
+    refreshSections();
+    highlight(state.highlight, { zoom: zoomHighlight });
+  };
+
+  const buildLayerControls = (meta) => {
+    const boxes = [];
+    for (const layer of meta.layers) {
+      const input = ui.make('input', { type: 'checkbox', value: layer.kind });
+      input.checked = state.enabled.includes(layer.kind);
+      input.addEventListener('change', () => {
+        state.enabled = meta.layers
+          .map((item) => item.kind)
+          .filter((kind) => (kind === layer.kind ? input.checked : state.enabled.includes(kind)));
+        loadMap().catch(onLoadError);
+      });
+      boxes.push(ui.make('label', {}, [input, layerLabel(layer)]));
+    }
+    if (meta.background) {
+      const input = ui.make('input', { type: 'checkbox', value: 'background' });
+      input.checked = state.bgOn;
+      input.addEventListener('change', () => {
+        state.bgOn = input.checked;
+        renderBackground();
+      });
+      boxes.push(ui.make('label', {}, [input, t('map.background')]));
+    }
+    ui.layerBox.replaceChildren(...boxes);
+  };
+
+  const onLoadError = (err) => {
+    if (state.disposed || err?.name === 'AbortError') return;
+    if (err?.status === 404) setStatus(t('map.notPublished'), 'error');
+    else if (err?.status === 0) setStatus(t('error.network'), 'error');
+    else setStatus(t('map.loadFailed'), 'error');
+  };
+
+  // Pointer handling: one pointer pans, two pinch-zoom around their midpoint.
+  svg.addEventListener('pointerdown', (event) => {
+    if (!state.base) return;
+    svg.setPointerCapture(event.pointerId);
+    state.pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+    svg.classList.add('sm-dragging');
+  });
+  svg.addEventListener('pointermove', (event) => {
+    const previous = state.pointers.get(event.pointerId);
+    if (!previous) return;
+    const current = { x: event.clientX, y: event.clientY };
+    const others = [...state.pointers.entries()]
+      .filter(([id]) => id !== event.pointerId)
+      .map(([, point]) => point);
+    if (others.length === 0) {
+      const from = toMap(previous.x, previous.y);
+      const to = toMap(current.x, current.y);
+      if (from && to) pan(from.x - to.x, from.y - to.y);
+    } else {
+      const other = others[0];
+      const before = distance(previous, other);
+      const after = distance(current, other);
+      const mid = toMap((current.x + other.x) / 2, (current.y + other.y) / 2);
+      if (before > 0 && after > 0 && mid) zoomAt(after / before, mid.x, mid.y);
+    }
+    state.pointers.set(event.pointerId, current);
+  });
+  const endPointer = (event) => {
+    state.pointers.delete(event.pointerId);
+    if (state.pointers.size === 0) svg.classList.remove('sm-dragging');
+  };
+  svg.addEventListener('pointerup', endPointer);
+  svg.addEventListener('pointercancel', endPointer);
+  svg.addEventListener(
+    'wheel',
+    (event) => {
+      event.preventDefault();
+      const point = toMap(event.clientX, event.clientY);
+      if (point) zoomAt(event.deltaY < 0 ? WHEEL_STEP : 1 / WHEEL_STEP, point.x, point.y);
+    },
+    { passive: false },
+  );
+  viewport.addEventListener('keydown', (event) => {
+    if (!state.view) return;
+    const step = state.view.w * 0.1;
+    switch (event.key) {
+      case 'ArrowLeft':
+        pan(-step, 0);
+        break;
+      case 'ArrowRight':
+        pan(step, 0);
+        break;
+      case 'ArrowUp':
+        pan(0, -step);
+        break;
+      case 'ArrowDown':
+        pan(0, step);
+        break;
+      case '+':
+      case '=':
+        zoomCentre(ZOOM_STEP);
+        break;
+      case '-':
+      case '_':
+        zoomCentre(1 / ZOOM_STEP);
+        break;
+      case '0':
+        fit();
+        break;
+      default:
+        return;
+    }
+    event.preventDefault();
+  });
+
+  ui.zoomIn.addEventListener('click', () => zoomCentre(ZOOM_STEP));
+  ui.zoomOut.addEventListener('click', () => zoomCentre(1 / ZOOM_STEP));
+  ui.fit.addEventListener('click', fit);
+  ui.sectionSelect.addEventListener('change', () => {
+    const section = ui.sectionSelect.value;
+    highlight(section ? { section } : null);
+  });
+
+  setStatus(t('map.loading'));
+  try {
+    state.meta = await requestJson(`${base}/meta`, { signal: controller.signal });
+  } catch (err) {
+    onLoadError(err);
+    return { destroy: () => destroy() };
+  }
+  state.enabled = initialLayers(state.meta, options.layers);
+  state.bgOn = Boolean(state.meta?.background?.visible_default);
+  buildLayerControls(state.meta);
+  try {
+    await loadMap({ firstLoad: true, zoomHighlight: Boolean(state.highlight) });
+    if (!state.highlight) setStatus('');
+  } catch (err) {
+    onLoadError(err);
+  }
+
+  /** Stops requests and removes the viewer from the container. */
+  function destroy() {
+    state.disposed = true;
+    controller.abort();
+    container.replaceChildren();
+  }
+
+  return { destroy };
+}
+
+/**
+ * Builds the viewer's DOM. Every node is created with the DOM API.
+ * @param {Document} doc
+ * @param {MapViewOptions} options
+ */
+function buildUi(doc, options) {
+  /**
+   * @param {string} tag
+   * @param {Record<string, string | number | boolean | undefined>} [attrs]
+   * @param {Array<Node | string>} [children]
+   */
+  const make = (tag, attrs = {}, children = []) => {
+    const node = doc.createElement(tag);
+    for (const [name, value] of Object.entries(attrs)) {
+      if (value === undefined || value === false) continue;
+      if (name === 'text') node.textContent = String(value);
+      else node.setAttribute(name, value === true ? '' : String(value));
+    }
+    node.append(...children);
+    return node;
+  };
+
+  const wrap = make('div', { class: 'sm-root' });
+  if (options.title) wrap.append(make('h1', { text: options.title }));
+
+  const zoomIn = make('button', {
+    type: 'button',
+    class: 'sm-btn',
+    text: '+',
+    'aria-label': t('map.zoomIn'),
+    title: t('map.zoomIn'),
+  });
+  const zoomOut = make('button', {
+    type: 'button',
+    class: 'sm-btn',
+    text: '−',
+    'aria-label': t('map.zoomOut'),
+    title: t('map.zoomOut'),
+  });
+  const fit = make('button', { type: 'button', class: 'sm-btn', text: t('map.fit') });
+  const sectionSelect = make('select', { class: 'sm-select', 'aria-label': t('map.sections') });
+  const sectionLabel = make('label', { class: 'sm-select-label' }, [
+    make('span', { text: t('map.sections') }),
+    sectionSelect,
+  ]);
+  const layerBox = make('div', {
+    class: 'sm-layers',
+    role: 'group',
+    'aria-label': t('map.layers'),
+  });
+  const toolbar = make(
+    'div',
+    { class: 'sm-toolbar', role: 'toolbar', 'aria-label': t('map.label') },
+    [zoomIn, zoomOut, fit, sectionLabel, layerBox],
+  );
+
+  const svg = /** @type {SVGSVGElement} */ (doc.createElementNS(SVG_NS, 'svg'));
+  svg.setAttribute('class', 'sm-svg');
+  svg.setAttribute('role', 'img');
+  svg.setAttribute('aria-label', t('map.label'));
+  svg.setAttribute('preserveAspectRatio', 'xMidYMid meet');
+
+  const viewport = make(
+    'div',
+    { class: 'sm-viewport', tabindex: '0', role: 'application', 'aria-label': t('map.label') },
+    [svg],
+  );
+  if (options.height) /** @type {HTMLElement} */ (viewport).style.height = options.height;
+  const status = make('div', { class: 'sm-status', role: 'status', 'aria-live': 'polite' });
+
+  wrap.append(toolbar, viewport, status);
+  return {
+    wrap,
+    svg,
+    viewport: /** @type {HTMLElement} */ (viewport),
+    status: /** @type {HTMLElement} */ (status),
+    zoomIn: /** @type {HTMLElement} */ (zoomIn),
+    zoomOut: /** @type {HTMLElement} */ (zoomOut),
+    fit: /** @type {HTMLElement} */ (fit),
+    sectionSelect: /** @type {HTMLSelectElement} */ (sectionSelect),
+    layerBox,
+    make,
+  };
+}
+
+/** @param {Highlight} target */
+function describeTarget(target) {
+  if (target.line !== undefined) {
+    return t('map.sectionLine', { section: target.section, line: target.line });
+  }
+  return t('map.section', { section: target.section });
+}
+
+/** @param {LayerMeta} layer */
+function layerLabel(layer) {
+  const key = `layer.${layer.kind}`;
+  return Object.prototype.hasOwnProperty.call(strings, key) ? strings[key] : layer.name;
+}
+
+/** @param {{ x: number, y: number }} a @param {{ x: number, y: number }} b */
+function distance(a, b) {
+  return Math.hypot(a.x - b.x, a.y - b.y);
+}
+
+/** @param {{ x: number, y: number, width: number, height: number }} a @param {{ x: number, y: number, width: number, height: number }} b */
+function unionBox(a, b) {
+  const x = Math.min(a.x, b.x);
+  const y = Math.min(a.y, b.y);
+  const right = Math.max(a.x + a.width, b.x + b.width);
+  const bottom = Math.max(a.y + a.height, b.y + b.height);
+  return { x, y, width: right - x, height: bottom - y };
+}
+
+/** @param {Document | ShadowRoot | Node} root */
+function adoptStyles(root) {
+  if (adopted.has(root) || typeof CSSStyleSheet === 'undefined') return;
+  const sheet = new CSSStyleSheet();
+  sheet.replaceSync(MAP_VIEW_CSS);
+  const target = /** @type {Document | ShadowRoot} */ (root);
+  target.adoptedStyleSheets = [...target.adoptedStyleSheets, sheet];
+  adopted.set(root, sheet);
+}

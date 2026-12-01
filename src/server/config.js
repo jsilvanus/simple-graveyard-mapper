@@ -203,6 +203,10 @@ export function loadConfig(env = process.env) {
 
   const contactRetentionDays = readInt('CONTACT_RETENTION_DAYS', 30, { min: 1, max: 3650 });
 
+  // Number of reverse proxies in front of the app (Traefik, nginx). The rate limit
+  // and req.ip use the client address the proxy passed on. 0 trusts no header.
+  const trustProxyHops = readInt('TRUST_PROXY_HOPS', 0, { min: 0, max: 10 });
+
   const mailRelayUrl = readUrl('MAIL_RELAY_URL');
   const mailRelayToken = read('MAIL_RELAY_TOKEN');
   if (Boolean(mailRelayUrl) !== Boolean(mailRelayToken)) {
@@ -232,6 +236,7 @@ export function loadConfig(env = process.env) {
     corsOrigins: Object.freeze(corsOrigins),
     metricsBearerToken,
     contactRetentionDays,
+    trustProxyHops,
     mail: Object.freeze({
       relayUrl: mailRelayUrl,
       relayToken: mailRelayToken,

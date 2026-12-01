@@ -1,2 +1,60 @@
-// Embed widget entry point. Becomes an IIFE bundle in P5.
-document.getElementById('sigma-embed').dataset.ready = 'true';
+// Embed widget. Built as one IIFE file (vite.embed.config.js) and served at
+// /embed/v1.js and /embed.js. It finds every [data-sigma-map="tenant/graveyard"]
+// element and draws the map inside the element's Shadow DOM, so no page CSS
+// reaches the map and the map's CSS does not reach the page.
+//
+// Options (attributes on the element):
+//   data-sigma-map     required, "tenant/graveyard"
+//   data-sigma-layers  optional, comma-separated layer kinds (default: visible ones)
+//   data-sigma-height  optional, pixels (default 480)
+//   data-sigma-search  reserved for the search UI (P9); not rendered yet
+import { mountMapView } from '../shared/mapView.js';
+import { apiBaseFromScriptUrl, SLUG_PATTERN } from '../shared/apiBase.js';
+
+const DEFAULT_HEIGHT = 480;
+
+const script = document.currentScript ?? document.querySelector('script[src*="/embed"]');
+const apiBase = script?.src ? apiBaseFromScriptUrl(script.src) : null;
+
+/** @param {Element} host */
+function mountHost(host) {
+  if (host.dataset.sigmaReady === 'true') return;
+  const [tenant, graveyard, extra] = (host.getAttribute('data-sigma-map') ?? '').split('/');
+  if (!tenant || !graveyard || extra !== undefined) {
+    console.warn('sigma: data-sigma-map must be "tenant/graveyard"');
+    return;
+  }
+  if (!SLUG_PATTERN.test(tenant) || !SLUG_PATTERN.test(graveyard)) {
+    console.warn('sigma: invalid tenant or graveyard slug');
+    return;
+  }
+  host.dataset.sigmaReady = 'true';
+
+  const shadow = host.shadowRoot ?? host.attachShadow({ mode: 'open' });
+  const heightValue = Number(host.getAttribute('data-sigma-height'));
+  const height = `${Number.isFinite(heightValue) && heightValue > 0 ? heightValue : DEFAULT_HEIGHT}px`;
+  const layersAttr = host.getAttribute('data-sigma-layers');
+  const layers =
+    layersAttr === null
+      ? undefined
+      : layersAttr
+          .split(',')
+          .map((value) => value.trim())
+          .filter((value) => value.length > 0);
+
+  mountMapView(shadow, { apiBase, tenant, graveyard, layers, height }).catch(() => {});
+}
+
+function start() {
+  if (!apiBase) {
+    console.warn('sigma: could not find the embed script URL');
+    return;
+  }
+  for (const host of document.querySelectorAll('[data-sigma-map]')) mountHost(host);
+}
+
+if (document.readyState === 'loading') {
+  document.addEventListener('DOMContentLoaded', start, { once: true });
+} else {
+  start();
+}

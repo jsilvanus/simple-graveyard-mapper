@@ -31,6 +31,7 @@ npm run dev                   # http://localhost:3000/healthz
 | `npm run dev`              | Starts the server with reload, reading `.env` if present                      |
 | `npm start`                | Starts the server without reload                                              |
 | `npm run build`            | Builds the three frontend entries (admin, public, embed) into `dist/`         |
+| `npm run test:e2e`         | Playwright end-to-end tests (starts the app; needs Chromium, see CI)          |
 | `npm run lint`             | ESLint (flat config)                                                          |
 | `npm run format`           | Prettier check (`format:write` to fix)                                        |
 | `npm test`                 | Unit tests (`node:test`, no database needed)                                  |
@@ -52,6 +53,32 @@ missing, and it refuses `AUTH_MODE=dev`.
   Returns 404 in production when the token is not configured.
 
 Errors are JSON: `{ "error": "..." }`.
+
+## Public map API, page and embed (P5)
+
+Public, read-only routes under `/api/public` serve only the latest published version of a map.
+Working copies are never served.
+
+- `GET /api/public/:tenant`: graveyards with a published map.
+- `GET /api/public/:tenant/:graveyard/meta`: name, version, layers and background placement.
+- `GET /api/public/:tenant/:graveyard/map?layers=a,b&background=1`: SVG with the requested layers.
+  Graves are never included. Responses carry an ETag and `Cache-Control: public, max-age=60`.
+- `GET /m/:tenant/:graveyard`: the public page (pan, zoom, layers, sections, `?section=II&line=12`).
+- `GET /embed/v1.js` (immutable) and `GET /embed.js` (latest): the embed widget.
+
+Embed on another site:
+
+```html
+<div data-sigma-map="parish/main" data-sigma-height="480" data-sigma-layers="sections,lines"></div>
+<script src="https://maps.example.org/embed/v1.js"></script>
+```
+
+The widget draws the map in a Shadow DOM. Its options are `data-sigma-map` (required),
+`data-sigma-layers` and `data-sigma-height`.
+
+CORS applies to `/api/public` only, and only to the exact origins in `CORS_ORIGINS`
+(comma-separated, for example `https://www.example.org`). Admin routes never send CORS headers.
+The public API allows 120 requests per minute per client IP.
 
 ## Authentication and admin API (P3)
 

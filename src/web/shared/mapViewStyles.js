@@ -1,0 +1,63 @@
+/**
+ * Styles of the map viewer. They are adopted as a constructed stylesheet on the
+ * root the viewer is mounted in (the document, or a Shadow DOM root for the
+ * embed). Constructed stylesheets are not blocked by the page's CSP, and no
+ * global CSS leaks into or out of an embed.
+ */
+export const MAP_VIEW_CSS = `
+:host, .sm-root {
+  display: block;
+  font: 16px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  color: #1d1d1b;
+}
+.sm-root { display: flex; flex-direction: column; gap: 0.5rem; }
+.sm-toolbar { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; }
+.sm-btn, .sm-select {
+  min-height: 44px;
+  min-width: 44px;
+  padding: 0 0.75rem;
+  border: 1px solid #6b6b66;
+  border-radius: 6px;
+  background: #fff;
+  color: inherit;
+  font: inherit;
+}
+.sm-btn { cursor: pointer; }
+.sm-layers { display: flex; flex-wrap: wrap; gap: 0 0.75rem; margin: 0; padding: 0; border: 0; }
+.sm-layers label { display: inline-flex; align-items: center; gap: 0.35rem; min-height: 44px; }
+.sm-toolbar label.sm-select-label { display: inline-flex; align-items: center; gap: 0.35rem; }
+.sm-btn:focus-visible, .sm-select:focus-visible, .sm-layers input:focus-visible,
+.sm-viewport:focus-visible {
+  outline: 3px solid #1a5fb4;
+  outline-offset: 2px;
+}
+.sm-viewport {
+  box-sizing: border-box;
+  position: relative;
+  height: 480px;
+  min-height: 240px;
+  overflow: hidden;
+  background: #f4f3ef;
+  border: 1px solid #c9c8c2;
+  border-radius: 6px;
+  touch-action: none;
+}
+.sm-svg { display: block; width: 100%; height: 100%; cursor: grab; user-select: none; }
+.sm-svg.sm-dragging { cursor: grabbing; }
+.sm-svg polygon, .sm-svg polyline, .sm-svg path, .sm-svg circle {
+  fill: none;
+  stroke: #55554f;
+  stroke-width: 1;
+  vector-effect: non-scaling-stroke;
+}
+.sm-svg [data-kind="section"] { fill: rgba(0, 0, 0, 0.03); stroke: #8a8a84; }
+.sm-svg [data-kind="line"] { fill: rgba(26, 95, 180, 0.05); stroke: #5b7f9e; }
+.sm-svg .sm-hl {
+  fill: rgba(192, 57, 43, 0.22) !important;
+  stroke: #c0392b !important;
+  stroke-width: 3px !important;
+}
+.sm-svg .sm-background { pointer-events: none; }
+.sm-status { min-height: 1.5rem; font-size: 0.95rem; }
+.sm-status[data-tone="error"] { color: #8b1e12; }
+`;
