@@ -81,10 +81,10 @@ describe('OIDC sign-in against a stub issuer', () => {
     assert.equal(target.searchParams.get('redirect_uri'), `${app.base}/auth/callback`);
   });
 
-  it('completes the callback, creates a session and redirects home', async () => {
+  it('completes the callback, creates a session and redirects to admin', async () => {
     const { callback } = await signIn();
     assert.equal(callback.status, 302);
-    assert.equal(callback.headers.get('location'), `${app.base}/`);
+    assert.equal(callback.headers.get('location'), `${app.base}/admin/`);
     const sessionCookie = cookieFrom(callback, 'sigma_sid');
     assert.ok(sessionCookie, 'callback sets the session cookie');
     assert.match(callback.headers.getSetCookie().join(' '), /HttpOnly/);

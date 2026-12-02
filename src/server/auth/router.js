@@ -78,6 +78,7 @@ export function createAuthRouter({
   const client = usesOidc ? (oidc ?? createOidcClient({ config })) : null;
   const sameOrigin = requireSameOrigin(config.baseUrl);
   const home = `${config.baseUrl}/`;
+  const adminHome = `${config.baseUrl}/admin/`;
   const { groupPrefix, platformAdminGroup } = config.auth.oidc;
   const loginLimit = rateLimit(LOGIN_RATE_LIMIT);
 
@@ -133,7 +134,7 @@ export function createAuthRouter({
           idToken: result.idToken,
         });
         startSession(res, session.id);
-        res.redirect(302, home);
+        res.redirect(302, adminHome);
       } catch (err) {
         if (err instanceof HttpError) return next(err);
         logger.warn({ err: err?.message }, 'oidc callback failed');
@@ -191,7 +192,7 @@ export function createAuthRouter({
           graveyardGroupRights: parseGraveyardGroupRights(groups, groupPrefix),
         });
         startSession(res, session.id);
-        res.redirect(302, home);
+        res.redirect(302, adminHome);
       } catch (err) {
         next(err);
       }
