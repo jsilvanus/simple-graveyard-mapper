@@ -7,9 +7,9 @@ import express from 'express';
 import { createAdminWebRouter } from '../../../src/server/routes/adminWeb.js';
 
 /** Starts an app with the admin router on an ephemeral port. */
-async function start(distDir) {
+async function start(distDir, baseUrl) {
   const app = express();
-  app.use(createAdminWebRouter({ distDir }));
+  app.use(createAdminWebRouter({ distDir, baseUrl }));
   const server = await new Promise((resolve) => {
     const s = app.listen(0, '127.0.0.1', () => resolve(s));
   });
@@ -42,6 +42,29 @@ test('/admin/ answers 503 when the build is missing', async () => {
   try {
     const res = await fetch(`${srv.base}/admin/`);
     assert.equal(res.status, 503);
+  } finally {
+    await srv.close();
+  }
+});
+
+test('/ redirects to the admin page under the BASE_URL prefix', async () => {
+  const dist = mkdtempSync(join(tmpdir(), 'sigma-root-'));
+  const srv = await start(dist, 'https://kehitys.example.fi/sigma');
+  try {
+    const res = await fetch(`${srv.base}/`, { redirect: 'manual' });
+    assert.equal(res.status, 302);
+    assert.equal(res.headers.get('location'), '/sigma/admin/');
+  } finally {
+    await srv.close();
+  }
+});
+
+test('/ redirects to /admin/ at the host root', async () => {
+  const dist = mkdtempSync(join(tmpdir(), 'sigma-root2-'));
+  const srv = await start(dist, 'https://example.fi');
+  try {
+    const res = await fetch(`${srv.base}/`, { redirect: 'manual' });
+    assert.equal(res.headers.get('location'), '/admin/');
   } finally {
     await srv.close();
   }
