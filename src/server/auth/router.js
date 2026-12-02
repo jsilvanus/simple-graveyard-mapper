@@ -6,7 +6,7 @@ import { rateLimit } from '../middleware/rateLimit.js';
 import { requireSameOrigin } from './middleware.js';
 import { createLoginGuard, verifyPassword } from './local.js';
 import { createOidcClient } from './oidc.js';
-import { isPlatformAdmin, parseGroupRights } from './rights.js';
+import { isPlatformAdmin, parseGraveyardGroupRights, parseGroupRights } from './rights.js';
 import {
   ABSOLUTE_TIMEOUT_MS,
   cookieOptions,
@@ -129,6 +129,7 @@ export function createAuthRouter({
           authMethod: 'oidc',
           platformAdmin: isPlatformAdmin(result.groups, platformAdminGroup),
           groupRights: parseGroupRights(result.groups, groupPrefix),
+          graveyardGroupRights: parseGraveyardGroupRights(result.groups, groupPrefix),
           idToken: result.idToken,
         });
         startSession(res, session.id);
@@ -187,6 +188,7 @@ export function createAuthRouter({
           authMethod: 'dev',
           platformAdmin: user.platformAdmin === true || isPlatformAdmin(groups, platformAdminGroup),
           groupRights: parseGroupRights(groups, groupPrefix),
+          graveyardGroupRights: parseGraveyardGroupRights(groups, groupPrefix),
         });
         startSession(res, session.id);
         res.redirect(302, home);

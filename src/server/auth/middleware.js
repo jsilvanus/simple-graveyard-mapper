@@ -68,11 +68,17 @@ export function requireRight(pool, right, { tenantParam = 'tenant', graveyardPar
 
       let tenant;
       let graveyard = null;
+      let graveyardSlug = null;
       if (graveyardParam) {
-        const resolved = await resolveGraveyard(pool, tenantSlug, req.params[graveyardParam]);
+        graveyardSlug = req.params[graveyardParam];
+        const resolved = await resolveGraveyard(pool, tenantSlug, graveyardSlug);
         if (!resolved) throw new HttpError(404, 'Graveyard not found');
         tenant = { id: resolved.tenantId, slug: tenantSlug };
-        graveyard = { id: resolved.graveyardId, name: resolved.graveyardName };
+        graveyard = {
+          id: resolved.graveyardId,
+          slug: graveyardSlug,
+          name: resolved.graveyardName,
+        };
       } else {
         const found = await findTenantBySlug(pool, tenantSlug);
         if (!found) throw new HttpError(404, 'Tenant not found');
@@ -82,8 +88,16 @@ export function requireRight(pool, right, { tenantParam = 'tenant', graveyardPar
       const groupRights = Object.hasOwn(req.user.groupRights, tenantSlug)
         ? req.user.groupRights[tenantSlug]
         : [];
+      const tenantGraveyardGroups =
+        graveyardSlug && req.user.graveyardGroupRights && Object.hasOwn(req.user.graveyardGroupRights, tenantSlug)
+          ? req.user.graveyardGroupRights[tenantSlug]
+          : null;
+      const graveyardGroupRights =
+        tenantGraveyardGroups && Object.hasOwn(tenantGraveyardGroups, graveyardSlug)
+          ? tenantGraveyardGroups[graveyardSlug]
+          : [];
       const grantRights = graveyard ? await grantRightsFor(pool, req.user.sub, graveyard.id) : [];
-      const rights = effectiveRights({ groupRights, grantRights });
+      const rights = effectiveRights({ groupRights, graveyardGroupRights, grantRights });
       if (!rights.includes(right)) throw new HttpError(403, 'Forbidden');
 
       req.tenant = tenant;

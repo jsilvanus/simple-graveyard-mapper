@@ -5,9 +5,19 @@
     "groups": ["parish/example/sigma-admin"]
   },
   {
+    "id": "dev-mapper",
+    "name": "Dev mapper (tenant example)",
+    "groups": ["parish/example/sigma-view", "parish/example/sigma-map"]
+  },
+  {
     "id": "dev-viewer",
     "name": "Dev viewer (tenant example)",
     "groups": ["parish/example/sigma-view"]
+  },
+  {
+    "id": "dev-graveyard-mapper",
+    "name": "Dev graveyard mapper (example/vanha)",
+    "groups": ["parish/example/sigma-vanha:view", "parish/example/sigma-vanha:map"]
   },
   {
     "id": "dev-platform",

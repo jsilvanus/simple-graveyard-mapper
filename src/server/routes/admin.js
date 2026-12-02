@@ -130,7 +130,11 @@ async function loadVisibleTenants(pool, user) {
 
   /** @type {Map<string, { id: string, slug: string, name: string }>} */
   const tenants = new Map();
-  for (const slug of Object.keys(user.groupRights)) {
+  const tenantSlugs = new Set([
+    ...Object.keys(user.groupRights ?? {}),
+    ...Object.keys(user.graveyardGroupRights ?? {}),
+  ]);
+  for (const slug of tenantSlugs) {
     const tenant = await findTenantBySlug(pool, slug);
     if (tenant) tenants.set(tenant.slug, tenant);
   }
@@ -143,18 +147,27 @@ async function loadVisibleTenants(pool, user) {
 
   const views = [];
   for (const tenant of tenants.values()) {
-    const groupRights = Object.hasOwn(user.groupRights, tenant.slug)
-      ? user.groupRights[tenant.slug]
-      : [];
+    const groupRights =
+      user.groupRights && Object.hasOwn(user.groupRights, tenant.slug)
+        ? user.groupRights[tenant.slug]
+        : [];
+    const tenantGraveyardGroups =
+      user.graveyardGroupRights && Object.hasOwn(user.graveyardGroupRights, tenant.slug)
+        ? user.graveyardGroupRights[tenant.slug]
+        : {};
     const { rows: graveyards } = await withTenant(pool, tenant.id, (client) =>
-      client.query('SELECT id, slug, name FROM graveyards ORDER BY sort, slug'),
+      client.query('SELECT id, slug, name, sort FROM graveyards ORDER BY sort, slug'),
     );
     const visible = graveyards
       .map((graveyard) => ({
         slug: graveyard.slug,
         name: graveyard.name,
+        sort: graveyard.sort,
         rights: effectiveRights({
           groupRights,
+          graveyardGroupRights: Object.hasOwn(tenantGraveyardGroups, graveyard.slug)
+            ? tenantGraveyardGroups[graveyard.slug]
+            : [],
           grantRights: grantsByGraveyard.get(graveyard.id) ?? [],
         }),
       }))
@@ -200,6 +213,7 @@ export function createAdminRouter({ config, pool, storage = createStorage(config
       res.json({
         user: { sub: req.user.sub, name: req.user.name, authMethod: req.user.authMethod },
         platformAdmin: req.user.platformAdmin,
+        oidcPrefix: config.auth.oidc.groupPrefix,
         tenants,
       });
     } catch (err) {

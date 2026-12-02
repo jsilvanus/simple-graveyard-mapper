@@ -115,6 +115,7 @@ export function cookieOptions(config) {
  *   authMethod: 'oidc' | 'local' | 'dev',
  *   platformAdmin: boolean,
  *   groupRights: Record<string, string[]>,
+ *   graveyardGroupRights?: Record<string, Record<string, string[]>>,
  *   idToken?: string | null,
  *   now?: Date,
  * }} input
@@ -127,8 +128,8 @@ export async function createSession(pool, input) {
   await pool.query(
     `INSERT INTO sessions
        (id_hash, user_sub, user_name, auth_method, platform_admin, group_rights,
-        id_token, created_at, last_seen_at, expires_at)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $8, $9)`,
+        graveyard_group_rights, id_token, created_at, last_seen_at, expires_at)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $9, $10)`,
     [
       hashSessionId(id),
       input.userSub,
@@ -136,6 +137,7 @@ export async function createSession(pool, input) {
       input.authMethod,
       input.platformAdmin,
       JSON.stringify(input.groupRights),
+      JSON.stringify(input.graveyardGroupRights ?? {}),
       input.idToken ?? null,
       now,
       expiresAt,
@@ -168,8 +170,8 @@ export async function loadSession(pool, secret, cookieHeader) {
   const id = openValue(secret, 'session', raw ?? '');
   if (!id) return null;
   const { rows } = await pool.query(
-    `SELECT user_sub, user_name, auth_method, platform_admin, group_rights, id_token,
-            last_seen_at
+    `SELECT user_sub, user_name, auth_method, platform_admin, group_rights,
+            graveyard_group_rights, id_token, last_seen_at
        FROM sessions
       WHERE id_hash = $1
         AND expires_at > now()
@@ -191,6 +193,7 @@ export async function loadSession(pool, secret, cookieHeader) {
       authMethod: row.auth_method,
       platformAdmin: row.platform_admin,
       groupRights: row.group_rights ?? {},
+      graveyardGroupRights: row.graveyard_group_rights ?? {},
       idToken: row.id_token ?? null,
     },
   };
@@ -203,6 +206,7 @@ export async function loadSession(pool, secret, cookieHeader) {
  *   authMethod: 'oidc' | 'local' | 'dev',
  *   platformAdmin: boolean,
  *   groupRights: Record<string, string[]>,
+ *   graveyardGroupRights: Record<string, Record<string, string[]>>,
  *   idToken: string | null,
  * }} SessionUser
  */

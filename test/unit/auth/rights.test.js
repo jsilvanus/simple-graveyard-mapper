@@ -4,6 +4,7 @@ import {
   effectiveRights,
   expandRights,
   isPlatformAdmin,
+  parseGraveyardGroupRights,
   parseGroupRights,
 } from '../../../src/server/auth/rights.js';
 
@@ -75,6 +76,53 @@ describe('parseGroupRights', () => {
   it('uses the configured prefix', () => {
     assert.deepEqual(parseGroupRights(['kirkko/a/sigma-map'], 'kirkko/'), { a: ['map'] });
   });
+
+  it('ignores per-graveyard colon-scoped groups', () => {
+    assert.deepEqual(parseGroupRights(['parish/riihimaki/sigma-vanha:view'], 'parish/'), {});
+  });
+});
+
+describe('parseGraveyardGroupRights', () => {
+  const table = [
+    {
+      name: 'a single per-graveyard view group',
+      groups: ['parish/riihimaki/sigma-vanha:view'],
+      expected: { riihimaki: { vanha: ['view'] } },
+    },
+    {
+      name: 'several rights on one graveyard are merged',
+      groups: ['parish/riihimaki/sigma-vanha:view', 'parish/riihimaki/sigma-vanha:map'],
+      expected: { riihimaki: { vanha: ['view', 'map'] } },
+    },
+    {
+      name: 'graveyard admin implies every right on that graveyard',
+      groups: ['parish/riihimaki/sigma-vanha:admin'],
+      expected: {
+        riihimaki: { vanha: ['view', 'map', 'import', 'graves', 'requests', 'admin'] },
+      },
+    },
+    {
+      name: 'tenant-wide groups are ignored',
+      groups: ['parish/riihimaki/sigma-map', 'parish/riihimaki/sigma-vanha:map'],
+      expected: { riihimaki: { vanha: ['map'] } },
+    },
+    {
+      name: 'invalid graveyard slugs or rights are ignored',
+      groups: [
+        'parish/riihimaki/sigma-:view',
+        'parish/riihimaki/sigma-Bad:view',
+        'parish/riihimaki/sigma-vanha:fly',
+        'other/riihimaki/sigma-vanha:view',
+      ],
+      expected: {},
+    },
+  ];
+
+  for (const row of table) {
+    it(row.name, () => {
+      assert.deepEqual(parseGraveyardGroupRights(row.groups, 'parish/'), row.expected);
+    });
+  }
 });
 
 describe('expandRights', () => {
@@ -108,6 +156,17 @@ describe('effectiveRights', () => {
       'view',
       'graves',
     ]);
+  });
+
+  it('merges tenant group rights, per-graveyard group rights, and grants additively', () => {
+    assert.deepEqual(
+      effectiveRights({
+        groupRights: ['view'],
+        graveyardGroupRights: ['map'],
+        grantRights: ['graves'],
+      }),
+      ['view', 'map', 'graves'],
+    );
   });
 
   it('a grant of admin gives every right on that graveyard', () => {

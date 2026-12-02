@@ -12,6 +12,7 @@ import { gravePages } from './pages/graves.js';
 import { requestsPage } from './requests/index.js';
 import { tdmPage } from './pages/tdm.js';
 import { mcpPage } from './pages/mcp.js';
+import { rightsPage } from './pages/rights.js';
 
 /**
  * @typedef {{
@@ -58,3 +59,4 @@ for (const page of gravePages) registerPage(page);
 registerPage(requestsPage);
 registerPage(tdmPage);
 registerPage(mcpPage);
+registerPage(rightsPage);
