@@ -62,7 +62,7 @@ describe('security headers', () => {
 
     it('admin page: CSP without unsafe-inline and frame-ancestors none', async () => {
       const res = await fetch(`${app.base}/admin/`);
-      assert.equal(res.status, 200);
+      assert.equal(res.status, 401);
       const csp = res.headers.get('content-security-policy');
       assert.match(csp, /script-src 'self'(;|$)/);
       assert.match(csp, /style-src 'self'(;|$)/);

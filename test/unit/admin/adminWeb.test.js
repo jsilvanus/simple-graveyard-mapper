@@ -7,9 +7,15 @@ import express from 'express';
 import { createAdminWebRouter } from '../../../src/server/routes/adminWeb.js';
 
 /** Starts an app with the admin router on an ephemeral port. */
-async function start(distDir, baseUrl) {
+async function start(distDir, baseUrl, authMode, user) {
   const app = express();
-  app.use(createAdminWebRouter({ distDir, baseUrl }));
+  if (user) {
+    app.use((req, _res, next) => {
+      req.user = user;
+      next();
+    });
+  }
+  app.use(createAdminWebRouter({ distDir, baseUrl, authMode }));
   const server = await new Promise((resolve) => {
     const s = app.listen(0, '127.0.0.1', () => resolve(s));
   });
@@ -47,24 +53,47 @@ test('/admin/ answers 503 when the build is missing', async () => {
   }
 });
 
-test('/ redirects to the admin page under the BASE_URL prefix', async () => {
-  const dist = mkdtempSync(join(tmpdir(), 'sigma-root-'));
+test('/ serves the public search page and 503 when missing', async () => {
+  const dist = mkdtempSync(join(tmpdir(), 'sigma-home-'));
   const srv = await start(dist, 'https://kehitys.example.fi/sigma');
   try {
-    const res = await fetch(`${srv.base}/`, { redirect: 'manual' });
-    assert.equal(res.status, 302);
-    assert.equal(res.headers.get('location'), '/sigma/admin/');
+    const missing = await fetch(`${srv.base}/`);
+    assert.equal(missing.status, 503);
+
+    mkdirSync(join(dist, 'home'));
+    writeFileSync(join(dist, 'home', 'index.html'), '<!doctype html><p>public-home</p>');
+    const ok = await fetch(`${srv.base}/`);
+    assert.equal(ok.status, 200);
+    assert.equal(ok.headers.get('cache-control'), 'no-store');
+    assert.match(await ok.text(), /public-home/);
   } finally {
     await srv.close();
   }
 });
 
-test('/ redirects to /admin/ at the host root', async () => {
-  const dist = mkdtempSync(join(tmpdir(), 'sigma-root2-'));
-  const srv = await start(dist, 'https://example.fi');
+test('/admin/ redirects to OIDC login when unauthenticated in oidc mode', async () => {
+  const dist = mkdtempSync(join(tmpdir(), 'sigma-gated-'));
+  mkdirSync(join(dist, 'admin'));
+  writeFileSync(join(dist, 'admin', 'index.html'), '<!doctype html><p>admin-shell</p>');
+  const srv = await start(dist, 'https://kehitys.example.fi/sigma', 'oidc');
   try {
-    const res = await fetch(`${srv.base}/`, { redirect: 'manual' });
-    assert.equal(res.headers.get('location'), '/admin/');
+    const res = await fetch(`${srv.base}/admin/`, { redirect: 'manual' });
+    assert.equal(res.status, 302);
+    assert.equal(res.headers.get('location'), '/sigma/auth/login');
+  } finally {
+    await srv.close();
+  }
+});
+
+test('/admin/ serves the built page when authenticated', async () => {
+  const dist = mkdtempSync(join(tmpdir(), 'sigma-authed-'));
+  mkdirSync(join(dist, 'admin'));
+  writeFileSync(join(dist, 'admin', 'index.html'), '<!doctype html><p>admin-shell</p>');
+  const srv = await start(dist, 'https://kehitys.example.fi/sigma', 'oidc', { sub: 'u1' });
+  try {
+    const res = await fetch(`${srv.base}/admin/`);
+    assert.equal(res.status, 200);
+    assert.match(await res.text(), /admin-shell/);
   } finally {
     await srv.close();
   }

@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { withTenant } from '../db/withTenant.js';
-import { findTenantBySlug, resolveGraveyard } from '../auth/db.js';
+import { findTenantBySlug, resolveGraveyard, withPlatformAdmin } from '../auth/db.js';
 import { referencedAssetIds } from '../maps/assets.js';
 import { publicFeature, publicPhotoAssetIds } from '../features/service.js';
 import { publicCors } from '../middleware/publicCors.js';
@@ -122,6 +122,32 @@ export function createPublicRouter({ pool, storage, corsOrigins = [], mail, base
       });
       res.set('Cache-Control', 'public, max-age=3600');
       res.type('application/ld+json').send(JSON.stringify(policy));
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // Public catalog of tenants and their graveyards that have a published map.
+  router.get('/catalog', async (_req, res, next) => {
+    try {
+      const { rows: allTenants } = await withPlatformAdmin(pool, (client) =>
+        client.query('SELECT id, slug, name FROM tenants ORDER BY name, slug'),
+      );
+      const tenants = [];
+      for (const tenant of allTenants) {
+        const { rows: graveyards } = await withTenant(pool, tenant.id, (client) =>
+          client.query(
+            `SELECT g.slug, g.name FROM graveyards g
+              WHERE EXISTS (SELECT 1 FROM map_versions v WHERE v.graveyard_id = g.id)
+              ORDER BY g.sort, g.name`,
+          ),
+        );
+        if (graveyards.length > 0) {
+          tenants.push({ slug: tenant.slug, name: tenant.name, graveyards });
+        }
+      }
+      res.set('Cache-Control', 'public, max-age=60');
+      res.json({ tenants });
     } catch (err) {
       next(err);
     }

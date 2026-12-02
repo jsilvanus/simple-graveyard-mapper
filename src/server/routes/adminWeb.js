@@ -3,27 +3,54 @@ import { join } from 'node:path';
 import { Router } from 'express';
 import { basePath } from '../tdm/notice.js';
 
+function localSignInHtml(prefix) {
+  return [
+    '<!doctype html>',
+    '<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">',
+    '<title>Sign in</title></head><body>',
+    '<main><h1>Sign in</h1>',
+    `<form method="post" action="${prefix}/auth/local">`,
+    '<label>Admin password <input type="password" name="password" required></label> ',
+    '<button type="submit">Sign in</button>',
+    '</form></main></body></html>',
+  ].join('');
+}
+
+function devSignInHtml(prefix) {
+  return [
+    '<!doctype html>',
+    '<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">',
+    '<title>Dev sign in</title></head><body>',
+    '<main><h1>Dev sign in</h1><ul>',
+    `<li><a href="${prefix}/auth/dev?user=dev-platform">Superuser (dev-platform)</a></li>`,
+    `<li><a href="${prefix}/auth/dev?user=dev-admin">Tenant Admin (dev-admin)</a></li>`,
+    `<li><a href="${prefix}/auth/dev?user=dev-mapper">Mapper (dev-mapper)</a></li>`,
+    `<li><a href="${prefix}/auth/dev?user=dev-viewer">Viewer (dev-viewer)</a></li>`,
+    '</ul></main></body></html>',
+  ].join('');
+}
+
 /**
- * Serves the admin single-page app. `/admin` redirects to `/admin/`, and
- * `/admin/` returns the built `admin/index.html` with `no-store`, so a new
- * build is picked up at once. Asset URLs in that page are relative, so the
- * app works under any path prefix.
+ * Serves the public root search app (`/`) and the gated admin app (`/admin/`).
  *
- * `/` redirects to the admin page. Behind a proxy that strips a path prefix the
- * app sees `/`, so the redirect target is built from the path part of BASE_URL
- * (absolute, because a relative `admin/` would resolve against the host root).
- *
- * @param {{ distDir: string, baseUrl?: string }} options distDir: build output
- *   (`dist/`); baseUrl: public BASE_URL, whose path is the prefix (optional)
+ * @param {{ distDir: string, baseUrl?: string, authMode?: string }} options
  * @returns {import('express').Router}
  */
-export function createAdminWebRouter({ distDir, baseUrl = 'http://localhost' }) {
+export function createAdminWebRouter({ distDir, baseUrl = 'http://localhost', authMode }) {
   const router = Router();
-  const indexFile = join(distDir, 'admin', 'index.html');
-  const adminHome = `${basePath(baseUrl)}/admin/`;
+  const homeIndex = join(distDir, 'home', 'index.html');
+  const adminIndex = join(distDir, 'admin', 'index.html');
+  const prefix = basePath(baseUrl);
 
-  router.get('/', (_req, res) => {
-    res.redirect(302, adminHome);
+  router.get('/', (_req, res, next) => {
+    if (!existsSync(homeIndex)) {
+      res.status(503).type('text/plain').send('Public search build is missing. Run npm run build.');
+      return;
+    }
+    res.set('Cache-Control', 'no-store');
+    res.sendFile(homeIndex, (err) => {
+      if (err) next(err);
+    });
   });
 
   // Non-strict matching: '/admin' also matches '/admin/', so the redirect
@@ -36,13 +63,27 @@ export function createAdminWebRouter({ distDir, baseUrl = 'http://localhost' }) 
     res.redirect(302, 'admin/');
   });
 
-  router.get('/admin', (_req, res, next) => {
-    if (!existsSync(indexFile)) {
+  router.get('/admin', (req, res, next) => {
+    if (authMode && !req.user) {
+      if (authMode === 'oidc' || authMode === 'both') {
+        res.redirect(302, `${prefix}/auth/login`);
+        return;
+      }
+      if (authMode === 'local') {
+        res.status(401).type('text/html; charset=utf-8').send(localSignInHtml(prefix));
+        return;
+      }
+      if (authMode === 'dev') {
+        res.status(401).type('text/html; charset=utf-8').send(devSignInHtml(prefix));
+        return;
+      }
+    }
+    if (!existsSync(adminIndex)) {
       res.status(503).type('text/plain').send('Admin build is missing. Run npm run build.');
       return;
     }
     res.set('Cache-Control', 'no-store');
-    res.sendFile(indexFile, (err) => {
+    res.sendFile(adminIndex, (err) => {
       if (err) next(err);
     });
   });

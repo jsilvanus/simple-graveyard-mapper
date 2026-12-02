@@ -484,4 +484,11 @@ export const strings = {
   'rights.right.graves': 'graves (redigera gravuppgifter)',
   'rights.right.requests': 'requests (hantera begäranden)',
   'rights.right.admin': 'admin (full administration och rättigheter)',
+
+  // Root public home
+  'home.subtitle': 'Sök gravplats efter namn eller gravkod.',
+  'home.selectGraveyard': 'Begravningsplats',
+  'home.openMap': 'Öppna karta',
+  'home.noPublished': 'Inga publicerade begravningsplatskartor finns ännu.',
+  'home.adminLink': 'Personalens inloggning',
 };

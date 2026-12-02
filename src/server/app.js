@@ -88,7 +88,7 @@ export function buildApp({
     }),
   );
   app.use(createPublicPageRouter({ pool, baseUrl: config.baseUrl, distDir }));
-  app.use(createAdminWebRouter({ distDir, baseUrl: config.baseUrl }));
+  app.use(createAdminWebRouter({ distDir, baseUrl: config.baseUrl, authMode: config.auth?.mode }));
 
   app.use(notFoundHandler);
   app.use(createErrorHandler({ config, logger }));

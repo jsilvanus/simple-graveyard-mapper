@@ -1,5 +1,6 @@
 import js from '@eslint/js';
 import globals from 'globals';
+import reactPlugin from 'eslint-plugin-react';
 
 export default [
   {
@@ -7,7 +8,7 @@ export default [
   },
   js.configs.recommended,
   {
-    files: ['**/*.js'],
+    files: ['**/*.{js,jsx}'],
     languageOptions: {
       ecmaVersion: 'latest',
       sourceType: 'module',
@@ -18,9 +19,19 @@ export default [
     },
   },
   {
-    files: ['src/web/**/*.js'],
+    files: ['src/web/**/*.{js,jsx}'],
+    plugins: { react: reactPlugin },
     languageOptions: {
       globals: { ...globals.browser },
+      parserOptions: {
+        ecmaFeatures: { jsx: true },
+      },
+    },
+    settings: {
+      react: { version: 'detect' },
+    },
+    rules: {
+      'react/jsx-uses-vars': 'error',
     },
   },
 ];

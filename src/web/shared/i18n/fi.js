@@ -483,4 +483,11 @@ export const strings = {
   'rights.right.graves': 'graves (hautatietojen muokkaus)',
   'rights.right.requests': 'requests (ilmoitusten ja pyyntöjen käsittely)',
   'rights.right.admin': 'admin (täydet ylläpito- ja oikeusasetukset)',
+
+  // Root public home
+  'home.subtitle': 'Etsi hautapaikkaa nimellä tai haudan koodilla.',
+  'home.selectGraveyard': 'Hautausmaa',
+  'home.openMap': 'Avaa kartta',
+  'home.noPublished': 'Julkaistuja hautausmaakarttoja ei ole vielä saatavilla.',
+  'home.adminLink': 'Henkilökunnan kirjautuminen',
 };

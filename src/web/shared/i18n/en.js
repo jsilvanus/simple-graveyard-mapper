@@ -485,4 +485,11 @@ export const strings = {
   'rights.right.graves': 'graves (edit grave records)',
   'rights.right.requests': 'requests (handle public requests)',
   'rights.right.admin': 'admin (full admin & rights)',
+
+  // Root public home
+  'home.subtitle': 'Find a grave by name or grave code.',
+  'home.selectGraveyard': 'Graveyard',
+  'home.openMap': 'Open map',
+  'home.noPublished': 'No published graveyard maps available yet.',
+  'home.adminLink': 'Staff sign in',
 };
