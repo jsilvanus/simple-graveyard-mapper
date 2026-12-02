@@ -61,11 +61,17 @@ test('/ serves the public search page and 503 when missing', async () => {
     assert.equal(missing.status, 503);
 
     mkdirSync(join(dist, 'home'));
-    writeFileSync(join(dist, 'home', 'index.html'), '<!doctype html><p>public-home</p>');
+    writeFileSync(
+      join(dist, 'home', 'index.html'),
+      '<!doctype html><head></head><script src="../assets/home.js"></script><p>public-home</p>',
+    );
     const ok = await fetch(`${srv.base}/`);
     assert.equal(ok.status, 200);
     assert.equal(ok.headers.get('cache-control'), 'no-store');
-    assert.match(await ok.text(), /public-home/);
+    const body = await ok.text();
+    assert.match(body, /public-home/);
+    assert.match(body, /<base href="\/sigma\/">/);
+    assert.match(body, /src="\/sigma\/assets\/home\.js"/);
   } finally {
     await srv.close();
   }

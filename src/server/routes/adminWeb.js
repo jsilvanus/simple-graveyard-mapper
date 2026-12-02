@@ -1,4 +1,4 @@
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { Router } from 'express';
 import { basePath } from '../tdm/notice.js';
@@ -42,15 +42,16 @@ export function createAdminWebRouter({ distDir, baseUrl = 'http://localhost', au
   const adminIndex = join(distDir, 'admin', 'index.html');
   const prefix = basePath(baseUrl);
 
-  router.get('/', (_req, res, next) => {
+  router.get('/', (_req, res) => {
     if (!existsSync(homeIndex)) {
       res.status(503).type('text/plain').send('Public search build is missing. Run npm run build.');
       return;
     }
+    const html = readFileSync(homeIndex, 'utf8')
+      .replace('<head>', `<head>\n    <base href="${prefix}/">`)
+      .replaceAll('../assets/', `${prefix}/assets/`);
     res.set('Cache-Control', 'no-store');
-    res.sendFile(homeIndex, (err) => {
-      if (err) next(err);
-    });
+    res.type('text/html; charset=utf-8').send(html);
   });
 
   // Non-strict matching: '/admin' also matches '/admin/', so the redirect
