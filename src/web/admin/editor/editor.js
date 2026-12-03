@@ -438,14 +438,6 @@ export function mountEditor(container, ctx) {
       state.drag = { kind: 'bg-move', last: v };
       return;
     }
-    if (state.tool === 'line' || state.tool === 'pair') {
-      if (canWrite) addDraftPoint(v);
-      return;
-    }
-    if (state.tool === 'feature' && !isPointKind(state.featureKind)) {
-      if (canWrite) addDraftPoint(v);
-      return;
-    }
     if (state.tool === 'feature' || state.tool === 'grave') {
       if (canWrite) {
         const p = snapPoint(v, { zoom: canvas.viewport.zoom, ...snapScene(null) }, state.snap);
