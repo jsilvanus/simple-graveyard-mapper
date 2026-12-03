@@ -101,6 +101,7 @@ export function mountEditor(container, ctx) {
     spaceDown: false,
     message: '',
     featureKind: 'building',
+    draftClosed: false,
     pendingPoint: /** @type {{ x: number, y: number } | null} */ (null),
     pendingGrave: /** @type {{ x: number, y: number } | null} */ (null),
     features: /** @type {any[]} */ ([]),
@@ -133,6 +134,7 @@ export function mountEditor(container, ctx) {
   function afterChange({ selection, clearDraft } = {}) {
     if (clearDraft) {
       state.draft = null;
+      state.draftClosed = false;
       state.pendingPoint = null;
       state.pendingGrave = null;
     }
@@ -347,11 +349,13 @@ export function mountEditor(container, ctx) {
       canvas.overlay.append(mark);
     }
     if (state.draft && state.draft.length > 0) {
-      const pts = [...state.draft, state.pointer];
-      const line = document.createElementNS(NS, 'polyline');
-      line.setAttribute('points', formatPoints(pts));
-      line.setAttribute('class', 'draft');
-      canvas.overlay.append(line);
+      const isClosedPoly =
+        state.draftClosed && !(state.tool === 'feature' && state.featureKind === 'path');
+      const pts = state.draftClosed ? state.draft : [...state.draft, state.pointer];
+      const shape = document.createElementNS(NS, isClosedPoly ? 'polygon' : 'polyline');
+      shape.setAttribute('points', formatPoints(pts));
+      shape.setAttribute('class', 'draft');
+      canvas.overlay.append(shape);
       state.draft.forEach((p, i) => {
         const c = document.createElementNS(NS, 'circle');
         c.setAttribute('cx', String(p.x));
@@ -500,10 +504,15 @@ export function mountEditor(container, ctx) {
   }
 
   function addDraftPoint(v) {
+    if (state.draftClosed) return;
     const scene = snapScene(null);
     const p = snapPoint(v, { zoom: canvas.viewport.zoom, ...scene }, state.snap);
-    if (!state.draft) state.draft = [];
-    if (state.draft.length >= 3 && state.tool !== 'feature') {
+    if (!state.draft) {
+      state.draft = [];
+      state.draftClosed = false;
+    }
+    const isPoly = !(state.tool === 'feature' && state.featureKind === 'path');
+    if (isPoly && state.draft.length >= 3) {
       const first = state.draft[0];
       const screenDist = Math.hypot(
         toScreen(canvas.viewport, first.x, first.y).x - toScreen(canvas.viewport, p.x, p.y).x,
@@ -521,6 +530,8 @@ export function mountEditor(container, ctx) {
 
   function closeDraft() {
     if (!state.draft || state.draft.length < minDraftPoints()) return;
+    state.draftClosed = true;
+    renderOverlay();
     renderPanels(); // shows the label form
   }
 
@@ -579,6 +590,7 @@ export function mountEditor(container, ctx) {
     if (key === 'Escape') {
       if (state.draft || state.pendingPoint || state.pendingGrave) {
         state.draft = null;
+        state.draftClosed = false;
         state.pendingPoint = null;
         state.pendingGrave = null;
         renderOverlay();
@@ -1109,6 +1121,7 @@ export function mountEditor(container, ctx) {
             commit(createSectionCommand(doc, { label, points }));
             state.selection = resolveNewId(label);
             state.draft = null;
+            state.draftClosed = false;
             setTool('select');
             render();
           } catch (err) {
@@ -1124,13 +1137,14 @@ export function mountEditor(container, ctx) {
           text: t('cancel'),
           onclick: () => {
             state.draft = null;
+            state.draftClosed = false;
             setTool('select');
           },
         }),
         msg,
       ],
     );
-    setTimeout(() => input.focus(), 0);
+    if (state.draftClosed) setTimeout(() => input.focus(), 0);
     return form;
   }
 
@@ -1317,6 +1331,7 @@ export function mountEditor(container, ctx) {
     try {
       const { asset } = await api(`${base}assets`, { method: 'POST', form, signal: ctx.signal });
       state.bg = { id: asset.id, w: asset.width, h: asset.height };
+      state.visible.background = true;
       commit(
         setBackgroundCommand(doc, {
           'data-asset': asset.id,
@@ -1327,6 +1342,7 @@ export function mountEditor(container, ctx) {
           'data-visible-default': 'true',
         }),
       );
+      canvas.fit({ minX: 0, minY: 0, maxX: asset.width, maxY: asset.height });
       render();
     } catch (err) {
       showBanner(err.message);
