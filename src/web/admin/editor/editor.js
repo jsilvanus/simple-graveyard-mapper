@@ -415,16 +415,27 @@ export function mountEditor(container, ctx) {
       renderPanels();
       return;
     }
-    if (target?.getAttribute?.('data-role') === 'bg-scale') {
+    // Drawing tools must receive clicks on top of the background image.
+    // Background manipulation is reserved for Select mode so the image can
+    // remain a tracing reference while sections and other geometry are drawn.
+    if (state.tool === 'section') {
+      addDraftPoint(v);
+      return;
+    }
+    if (state.tool === 'line' || state.tool === 'pair') {
+      if (canWrite) addDraftPoint(v);
+      return;
+    }
+    if (state.tool === 'feature' && !isPointKind(state.featureKind)) {
+      if (canWrite) addDraftPoint(v);
+      return;
+    }
+    if (target?.getAttribute?.('data-role') === 'bg-scale' && state.tool === 'select') {
       state.drag = { kind: 'bg-scale', start: v };
       return;
     }
-    if (target?.getAttribute?.('data-role') === 'bg') {
+    if (target?.getAttribute?.('data-role') === 'bg' && state.tool === 'select') {
       state.drag = { kind: 'bg-move', last: v };
-      return;
-    }
-    if (state.tool === 'section') {
-      addDraftPoint(v);
       return;
     }
     if (state.tool === 'line' || state.tool === 'pair') {
