@@ -352,13 +352,17 @@ export function createOAuthRouter({
   return router;
 }
 
-/** Discovery routes for the MCP resource and the authorization server. */
-export function createDiscoveryRouter({ baseUrl }) {
+/** Discovery routes for the MCP resource and (in local OAuth mode) the authorization server. */
+export function createDiscoveryRouter({ baseUrl, oauthIssuer }) {
   const router = Router();
-  const docs = discoveryDocuments(baseUrl);
+  const docs = discoveryDocuments(baseUrl, {
+    authorizationServers: [oauthIssuer ?? baseUrl],
+  });
   const send = (doc) => (_req, res) => res.set('Cache-Control', 'public, max-age=3600').json(doc);
   router.get('/.well-known/oauth-protected-resource', send(docs.protectedResource));
   router.get('/.well-known/oauth-protected-resource/mcp', send(docs.protectedResource));
-  router.get('/.well-known/oauth-authorization-server', send(docs.authorizationServer));
+  if (!oauthIssuer) {
+    router.get('/.well-known/oauth-authorization-server', send(docs.authorizationServer));
+  }
   return router;
 }

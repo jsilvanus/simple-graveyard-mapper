@@ -491,4 +491,22 @@ export const strings = {
   'home.openMap': 'Öppna karta',
   'home.noPublished': 'Inga publicerade begravningsplatskartor finns ännu.',
   'home.adminLink': 'Personalens inloggning',
+
+  // Multi-row & row-side editor controls
+  rowCountSplit: 'Antal rader',
+  rowGravesPerRow: 'Gravar per rad (valfritt)',
+  rowSide: 'Sida',
+  rowSideSingle: 'single (egen rad)',
+  rowSideA: 'a (parsida A)',
+  rowSideB: 'b (parsida B)',
+  rowRotateEdges: 'Rotera start-/slutsida',
+  overlapTitle: 'Överlappningar och hörnjustering',
+  overlapSummary: 'Överlappar: {sections} avdelningar, {lines} rader',
+  snapThreshold: 'Justeringsavstånd',
+  snapSections: 'Justera avdelningshörn',
+  snapRows: 'Justera radhörn',
+  snapDone: 'Justerade {n} polygoner.',
+  snapNone: 'Inga hörn inom avståndet.',
+  previewWorking: 'Förhandsgranska arbetskopia',
+  previewTitle: 'Förhandsgranskning av arbetskopia (ej publicerad)',
 };

@@ -4,11 +4,14 @@ import {
   bbox,
   centreLine,
   estimatePlace,
+  findOverlaps,
   index,
   pairRows,
   parse,
   pathBounds,
   pointInPolygon,
+  polygonsOverlap,
+  slicePolygon,
   splitPolygon,
 } from '../../../src/shared/svg/index.js';
 
@@ -355,4 +358,60 @@ test('index exposes line rows that estimatePlace can use', () => {
   assert.equal(pair.pair, true);
   assert.equal(estimatePlace(pair, 2).kind, 'estimated');
   assert.equal(pairRows(lines, 'Z', 1), null);
+});
+
+test('slicePolygon divides a rectangle into N equal-width strips', () => {
+  const strips = slicePolygon(
+    [
+      { x: 0, y: 0 },
+      { x: 40, y: 0 },
+      { x: 40, y: 12 },
+      { x: 0, y: 12 },
+    ],
+    3,
+  );
+  assert.equal(strips.length, 3);
+  const ys = strips.map((s) => bbox(s));
+  close(ys[0].minY, 0);
+  close(ys[0].maxY, 4);
+  close(ys[1].minY, 4);
+  close(ys[1].maxY, 8);
+  close(ys[2].minY, 8);
+  close(ys[2].maxY, 12);
+});
+
+test('polygonsOverlap & findOverlaps detect true overlaps but ignore shared edges', () => {
+  const a = [
+    { x: 0, y: 0 },
+    { x: 10, y: 0 },
+    { x: 10, y: 10 },
+    { x: 0, y: 10 },
+  ];
+  const touching = [
+    { x: 10, y: 0 },
+    { x: 20, y: 0 },
+    { x: 20, y: 10 },
+    { x: 10, y: 10 },
+  ];
+  const overlapping = [
+    { x: 8, y: 2 },
+    { x: 18, y: 2 },
+    { x: 18, y: 12 },
+    { x: 8, y: 12 },
+  ];
+  assert.equal(polygonsOverlap(a, touching), false);
+  assert.equal(polygonsOverlap(a, overlapping), true);
+
+  const doc = parse(`<svg xmlns="http://www.w3.org/2000/svg" data-sigma-schema="1">
+    <g data-layer="sections">
+      <polygon id="s-A" data-kind="section" data-section="A" points="0,0 10,0 10,10 0,10"/>
+      <polygon id="s-B" data-kind="section" data-section="B" points="8,2 18,2 18,12 8,12"/>
+    </g>
+    <g data-layer="lines">
+      <polygon id="l-A-1-single" data-kind="line" data-section="A" data-line="1" data-side="single" data-start="0" data-end="2" points="1,1 5,1 5,3 1,3"/>
+    </g>
+  </svg>`);
+  const overlaps = findOverlaps(doc);
+  assert.equal(overlaps.sectionOverlaps.length, 1);
+  assert.equal(overlaps.lineOverlaps.length, 0);
 });

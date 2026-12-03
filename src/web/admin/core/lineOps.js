@@ -9,6 +9,7 @@ import {
   centreLine,
   estimatePlace,
   pointInPolygon,
+  slicePolygon,
   splitPolygon,
 } from '../../../shared/svg/geometry.js';
 import { KIND_LAYER, SVG_NAMESPACE } from '../../../shared/svg/schema.js';
@@ -111,6 +112,59 @@ export function createRowCommand(doc, { section, line, points }) {
 }
 
 /**
+ * Mathematically divides a polygon into `rowCount` parallel single-row polygons,
+ * numbered `startLine .. startLine + rowCount - 1`.
+ *
+ * @param {any} doc
+ * @param {{ section: string, startLine: number, rowCount: number, graveCount?: number | null, points: { x: number, y: number }[] }} spec
+ */
+export function createMultiRowsCommand(doc, { section, startLine, rowCount, graveCount = null, points }) {
+  if (!section) throw new Error('section is required');
+  if (!Number.isInteger(startLine) || startLine < 1) {
+    throw new Error('line must be a positive whole number');
+  }
+  if (!Number.isInteger(rowCount) || rowCount < 1 || rowCount > 50) {
+    throw new Error('row count must be 1..50');
+  }
+  const strips = slicePolygon(points, rowCount);
+  let nodes = null;
+  const layerRef = { layer: 'lines' };
+  const firstLine = startLine;
+  return {
+    firstId: `l-${section}-${firstLine}-single`,
+    label: `Lisää ${rowCount} riviä`,
+    do(target) {
+      const parent = resolve(target, layerRef);
+      if (!parent) throw new Error('layer not found: lines');
+      if (!nodes) {
+        nodes = strips.map((strip, idx) => {
+          const line = startLine + idx;
+          const { start, end } = shortestEdgePair(strip);
+          const el = target.createElementNS(SVG_NAMESPACE, 'polygon');
+          el.setAttribute('id', uniqueId(target, `l-${section}-${line}-single`));
+          el.setAttribute('data-kind', 'line');
+          el.setAttribute('data-section', section);
+          el.setAttribute('data-line', String(line));
+          el.setAttribute('data-side', 'single');
+          el.setAttribute('data-start', String(start));
+          el.setAttribute('data-end', String(end));
+          if (Number.isInteger(graveCount) && graveCount >= 1) {
+            el.setAttribute('data-grave-count', String(graveCount));
+          }
+          el.setAttribute('points', formatPoints(strip));
+          return el;
+        });
+      }
+      for (const n of nodes) parent.appendChild(n);
+    },
+    undo() {
+      if (!nodes) return;
+      for (const n of nodes) if (n.parentNode) n.parentNode.removeChild(n);
+    },
+  };
+}
+
+/**
  * Splits a single row into two rows `a` and `b` that share a midline. The
  * original element is removed; undo puts it back at the same place.
  *
@@ -185,6 +239,28 @@ export function flipRowCommand(doc, id) {
   const start = node.getAttribute('data-start');
   const end = node.getAttribute('data-end');
   return setAttributesCommand(doc, id, { 'data-start': end, 'data-end': start }, 'Vaihda suunta');
+}
+
+/**
+ * Cycles the start and end edge indices by +1 mod vertex count, letting the user
+ * choose which pair of opposite sides are the numbered ends (1..N).
+ *
+ * @param {any} doc
+ * @param {string} id
+ */
+export function rotateRowEdgesCommand(doc, id) {
+  const node = resolve(doc, id);
+  if (!node) throw new Error('row not found');
+  const pts = getPoints(node);
+  if (pts.length < 3) throw new Error('row needs at least 3 points');
+  const start = (Number(node.getAttribute('data-start') ?? 0) + 1) % pts.length;
+  const end = (Number(node.getAttribute('data-end') ?? 0) + 1) % pts.length;
+  return setAttributesCommand(
+    doc,
+    id,
+    { 'data-start': String(start), 'data-end': String(end) },
+    'Kierrä sivut',
+  );
 }
 
 /**

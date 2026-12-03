@@ -1,7 +1,9 @@
 // Database access of the OAuth server. These tables hold no tenant data and
 // are read and written without tenant context (see migrations/009_mcp.sql).
 import { hashToken, randomToken } from './crypto.js';
-import { ACCESS_TOKEN_TTL_S, MCP_SCOPE, REFRESH_TOKEN_TTL_S } from '../mcp/terms.js';
+import { isCimdClientId } from './cimd.js';
+import { tunnusGrantId } from './tunnus.js';
+import { ACCESS_TOKEN_TTL_S, MCP_SCOPE, MCP_TERMS_VERSION, REFRESH_TOKEN_TTL_S } from '../mcp/terms.js';
 
 /**
  * @param {import('pg').Pool} pool
@@ -185,4 +187,40 @@ export async function deleteExpiredOAuthRows(pool) {
   const codes = await pool.query('DELETE FROM mcp_auth_codes WHERE expires_at <= now()');
   const tokens = await pool.query('DELETE FROM mcp_tokens WHERE expires_at <= now()');
   return { codes: codes.rowCount ?? 0, tokens: tokens.rowCount ?? 0 };
+}
+
+/**
+ * Resolves (or lazily registers) the mcp_clients and mcp_grants row for a
+ * verified Tunnus JWT without persisting the subject identifier. Returns null
+ * if the grant was revoked by a platform admin.
+ *
+ * @param {import('pg').Pool} pool
+ * @param {{ issuer: string, clientId: string, sub: string, termsVersion?: string }} input
+ * @returns {Promise<{ grant_id: string, client_id: string } | null>}
+ */
+export async function resolveTunnusGrant(
+  pool,
+  { issuer, clientId, sub, termsVersion = MCP_TERMS_VERSION },
+) {
+  const boundedClientId = clientId.slice(0, 2000);
+  const clientName = boundedClientId.slice(0, 200);
+  const kind = isCimdClientId(boundedClientId) ? 'cimd' : 'dcr';
+  const grantId = tunnusGrantId(boundedClientId, sub);
+
+  await pool.query(
+    `INSERT INTO mcp_clients (client_id, client_name, redirect_uris, kind)
+     VALUES ($1, $2, $3, $4)
+     ON CONFLICT (client_id) DO NOTHING`,
+    [boundedClientId, clientName, [issuer || 'https://tunnus.invalid'], kind],
+  );
+  const { rows } = await pool.query(
+    `INSERT INTO mcp_grants (id, client_id, terms_version, last_used_at)
+     VALUES ($1, $2, $3, now())
+     ON CONFLICT (id) DO UPDATE SET last_used_at = now()
+     RETURNING id AS grant_id, client_id, revoked_at`,
+    [grantId, boundedClientId, termsVersion],
+  );
+  const row = rows[0];
+  if (!row || row.revoked_at) return null;
+  return { grant_id: row.grant_id, client_id: row.client_id };
 }

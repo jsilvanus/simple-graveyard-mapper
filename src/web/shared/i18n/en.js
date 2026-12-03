@@ -492,4 +492,22 @@ export const strings = {
   'home.openMap': 'Open map',
   'home.noPublished': 'No published graveyard maps available yet.',
   'home.adminLink': 'Staff sign in',
+
+  // Multi-row & row-side editor controls
+  rowCountSplit: 'Number of rows',
+  rowGravesPerRow: 'Graves per row (optional)',
+  rowSide: 'Side',
+  rowSideSingle: 'single (own line)',
+  rowSideA: 'a (pair side A)',
+  rowSideB: 'b (pair side B)',
+  rowRotateEdges: 'Rotate start/end sides',
+  overlapTitle: 'Overlaps & corner snap',
+  overlapSummary: 'Overlaps: {sections} sections, {lines} rows',
+  snapThreshold: 'Snap distance',
+  snapSections: 'Snap section corners',
+  snapRows: 'Snap row corners',
+  snapDone: 'Aligned {n} polygons.',
+  snapNone: 'No corners within snap distance.',
+  previewWorking: 'Preview working',
+  previewTitle: 'Working copy preview (not published)',
 };

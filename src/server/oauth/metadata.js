@@ -4,14 +4,15 @@
 
 /**
  * @param {string} baseUrl
+ * @param {{ authorizationServers?: string[] }} [options]
  * @returns {{ protectedResource: object, authorizationServer: object }}
  */
-export function discoveryDocuments(baseUrl) {
+export function discoveryDocuments(baseUrl, { authorizationServers = [baseUrl] } = {}) {
   const resource = `${baseUrl}/mcp`;
   return {
     protectedResource: {
       resource,
-      authorization_servers: [baseUrl],
+      authorization_servers: authorizationServers,
       scopes_supported: ['mcp'],
       bearer_methods_supported: ['header'],
     },

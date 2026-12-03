@@ -71,7 +71,14 @@ export function buildApp({
   app.use(createWellKnownRouter({ pool, baseUrl: config.baseUrl }));
   app.use(createMetricsRouter({ config, metrics }));
   // Public MCP server and its OAuth server (P12c): no session, bearer tokens only.
-  app.use(createMcpRouter({ pool, baseUrl: config.baseUrl, secret: config.sessionSecret }));
+  app.use(
+    createMcpRouter({
+      pool,
+      baseUrl: config.baseUrl,
+      secret: config.sessionSecret,
+      oauthIssuer: config.mcp?.oauthIssuer,
+    }),
+  );
 
   app.use(sessionMiddleware({ config, pool }));
   app.use('/auth', createAuthRouter({ config, pool, logger }));

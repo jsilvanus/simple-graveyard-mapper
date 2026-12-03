@@ -490,4 +490,22 @@ export const strings = {
   'home.openMap': 'Avaa kartta',
   'home.noPublished': 'Julkaistuja hautausmaakarttoja ei ole vielä saatavilla.',
   'home.adminLink': 'Henkilökunnan kirjautuminen',
+
+  // Multi-row & row-side editor controls
+  rowCountSplit: 'Rivien määrä',
+  rowGravesPerRow: 'Hautoja per rivi (valinnainen)',
+  rowSide: 'Puoli',
+  rowSideSingle: 'single (oma rivi)',
+  rowSideA: 'a (parin puoli A)',
+  rowSideB: 'b (parin puoli B)',
+  rowRotateEdges: 'Kierrä alku-/loppusivuja',
+  overlapTitle: 'Päällekkäisyydet ja kulmien kohdistus',
+  overlapSummary: 'Päällekkäin: {sections} osastoa, {lines} riviä',
+  snapThreshold: 'Kohdistusetäisyys',
+  snapSections: 'Kohdista osastojen kulmat',
+  snapRows: 'Kohdista rivien kulmat',
+  snapDone: 'Kohdistettiin {n} monikulmiota.',
+  snapNone: 'Ei kulmia kohdistusetäisyydellä.',
+  previewWorking: 'Esikatsele työkopiota',
+  previewTitle: 'Työkopion esikatselu (ei julkaistu)',
 };

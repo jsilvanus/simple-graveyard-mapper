@@ -1,5 +1,6 @@
 import { SvgError } from './errors.js';
 import { NUMBER_PATTERN_SOURCE, numberTokens } from './numbers.js';
+import { attr, walkElements } from './xml.js';
 
 /**
  * @typedef {{ x: number, y: number }} Point
@@ -244,16 +245,15 @@ export function splitPolygon(points) {
   };
 }
 
-/** Sutherland-Hodgman clip against one side of the axis line. */
-function clipHalf(points, side, origin, dir) {
+/** Sutherland-Hodgman clip against a half-plane where `fn(p) >= 0` is kept. */
+function clipHalfPlane(points, fn) {
   const out = [];
   const n = points.length;
-  const value = (p) => side * (dir.x * (p.y - origin.y) - dir.y * (p.x - origin.x));
   for (let i = 0; i < n; i++) {
     const cur = points[i];
     const next = points[(i + 1) % n];
-    const vc = value(cur);
-    const vn = value(next);
+    const vc = fn(cur);
+    const vn = fn(next);
     if (vc >= 0) out.push(cur);
     if (vc >= 0 !== vn >= 0) {
       const t = vc / (vc - vn);
@@ -261,6 +261,63 @@ function clipHalf(points, side, origin, dir) {
     }
   }
   return dedupe(out);
+}
+
+/** Sutherland-Hodgman clip against one side of the axis line. */
+function clipHalf(points, side, origin, dir) {
+  return clipHalfPlane(
+    points,
+    (p) => side * (dir.x * (p.y - origin.y) - dir.y * (p.x - origin.x)),
+  );
+}
+
+/**
+ * Mathematically divides a polygon into `count` equal-width row strips
+ * parallel to its principal (long) axis.
+ *
+ * @param {Point[]} points
+ * @param {number} count integer >= 1
+ * @returns {Point[][]}
+ */
+export function slicePolygon(points, count) {
+  if (points.length < 3) throw new TypeError('slicePolygon needs at least 3 points');
+  if (!Number.isInteger(count) || count < 1) throw new TypeError('count must be a positive integer');
+  if (count === 1) return [dedupe(points)];
+  const n = points.length;
+  const origin = {
+    x: points.reduce((s, p) => s + p.x, 0) / n,
+    y: points.reduce((s, p) => s + p.y, 0) / n,
+  };
+  let sxx = 0;
+  let syy = 0;
+  let sxy = 0;
+  for (const p of points) {
+    const dx = p.x - origin.x;
+    const dy = p.y - origin.y;
+    sxx += dx * dx;
+    syy += dy * dy;
+    sxy += dx * dy;
+  }
+  const angle = 0.5 * Math.atan2(2 * sxy, sxx - syy);
+  const dir = { x: Math.cos(angle), y: Math.sin(angle) };
+  const offset = (p) => dir.x * (p.y - origin.y) - dir.y * (p.x - origin.x);
+  const offsets = points.map(offset);
+  const minOff = Math.min(...offsets);
+  const maxOff = Math.max(...offsets);
+  if (maxOff <= minOff) throw new SvgError('polygon has zero width', { code: 'split' });
+
+  const strips = [];
+  for (let k = 0; k < count; k++) {
+    const lo = minOff + ((maxOff - minOff) * k) / count;
+    const hi = minOff + ((maxOff - minOff) * (k + 1)) / count;
+    let strip = clipHalfPlane(points, (p) => offset(p) - lo);
+    strip = clipHalfPlane(strip, (p) => hi - offset(p));
+    if (strip.length < 3) {
+      throw new SvgError('polygon could not be sliced cleanly', { code: 'split' });
+    }
+    strips.push(strip);
+  }
+  return strips;
 }
 
 function dedupe(points) {
@@ -466,4 +523,200 @@ export function pathBounds(d) {
 
   if (!any) return null;
   return { ...box, approximate };
+}
+
+function pointSegDist(p, a, b) {
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  const len2 = dx * dx + dy * dy;
+  if (len2 <= EPSILON) return Math.hypot(p.x - a.x, p.y - a.y);
+  const t = Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / len2));
+  return Math.hypot(p.x - (a.x + t * dx), p.y - (a.y + t * dy));
+}
+
+function strictlyInside(p, poly, eps) {
+  if (!pointInPolygon(p, poly)) return false;
+  for (let i = 0; i < poly.length; i++) {
+    if (pointSegDist(p, poly[i], poly[(i + 1) % poly.length]) <= eps) return false;
+  }
+  return true;
+}
+
+function segmentsCrossProperly(a1, a2, b1, b2, eps) {
+  const d1x = a2.x - a1.x;
+  const d1y = a2.y - a1.y;
+  const d2x = b2.x - b1.x;
+  const d2y = b2.y - b1.y;
+  const denom = d1x * d2y - d1y * d2x;
+  if (Math.abs(denom) <= EPSILON) return false;
+  const rx = b1.x - a1.x;
+  const ry = b1.y - a1.y;
+  const t = (rx * d2y - ry * d2x) / denom;
+  const u = (rx * d1y - ry * d1x) / denom;
+  return t > eps && t < 1 - eps && u > eps && u < 1 - eps;
+}
+
+/**
+ * True when two polygons overlap with positive area (touching edges or corners
+ * within `eps` do not count as an overlap).
+ *
+ * @param {Point[]} ptsA
+ * @param {Point[]} ptsB
+ * @param {number} [eps]
+ * @returns {boolean}
+ */
+export function polygonsOverlap(ptsA, ptsB, eps = 1e-3) {
+  if (ptsA.length < 3 || ptsB.length < 3) return false;
+  const boxA = bbox(ptsA);
+  const boxB = bbox(ptsB);
+  if (
+    boxA.maxX <= boxB.minX + eps ||
+    boxB.maxX <= boxA.minX + eps ||
+    boxA.maxY <= boxB.minY + eps ||
+    boxB.maxY <= boxA.minY + eps
+  ) {
+    return false;
+  }
+  for (let i = 0; i < ptsA.length; i++) {
+    const a1 = ptsA[i];
+    const a2 = ptsA[(i + 1) % ptsA.length];
+    for (let j = 0; j < ptsB.length; j++) {
+      if (segmentsCrossProperly(a1, a2, ptsB[j], ptsB[(j + 1) % ptsB.length], 1e-4)) {
+        return true;
+      }
+    }
+  }
+  for (let i = 0; i < ptsA.length; i++) {
+    const a1 = ptsA[i];
+    const a2 = ptsA[(i + 1) % ptsA.length];
+    if (strictlyInside(a1, ptsB, eps)) return true;
+    if (strictlyInside({ x: (a1.x + a2.x) / 2, y: (a1.y + a2.y) / 2 }, ptsB, eps)) return true;
+  }
+  for (let j = 0; j < ptsB.length; j++) {
+    const b1 = ptsB[j];
+    const b2 = ptsB[(j + 1) % ptsB.length];
+    if (strictlyInside(b1, ptsA, eps)) return true;
+    if (strictlyInside({ x: (b1.x + b2.x) / 2, y: (b1.y + b2.y) / 2 }, ptsA, eps)) return true;
+  }
+  const cA = {
+    x: ptsA.reduce((s, p) => s + p.x, 0) / ptsA.length,
+    y: ptsA.reduce((s, p) => s + p.y, 0) / ptsA.length,
+  };
+  const cB = {
+    x: ptsB.reduce((s, p) => s + p.x, 0) / ptsB.length,
+    y: ptsB.reduce((s, p) => s + p.y, 0) / ptsB.length,
+  };
+  return strictlyInside(cA, ptsB, eps) || strictlyInside(cB, ptsA, eps);
+}
+
+function pathVertices(d) {
+  const cmds = parsePathCommands(d ?? '');
+  const pts = [];
+  let cx = 0;
+  let cy = 0;
+  let sx = 0;
+  let sy = 0;
+  for (const { cmd, args } of cmds) {
+    const rel = cmd !== cmd.toUpperCase();
+    const ox = rel ? cx : 0;
+    const oy = rel ? cy : 0;
+    switch (cmd.toUpperCase()) {
+      case 'M':
+        cx = args[0] + ox;
+        cy = args[1] + oy;
+        sx = cx;
+        sy = cy;
+        pts.push({ x: cx, y: cy });
+        break;
+      case 'L':
+        cx = args[0] + ox;
+        cy = args[1] + oy;
+        pts.push({ x: cx, y: cy });
+        break;
+      case 'H':
+        cx = args[0] + ox;
+        pts.push({ x: cx, y: cy });
+        break;
+      case 'V':
+        cy = args[0] + oy;
+        pts.push({ x: cx, y: cy });
+        break;
+      case 'C':
+        cx = args[4] + ox;
+        cy = args[5] + oy;
+        pts.push({ x: cx, y: cy });
+        break;
+      case 'S':
+      case 'Q':
+        cx = args[2] + ox;
+        cy = args[3] + oy;
+        pts.push({ x: cx, y: cy });
+        break;
+      case 'T':
+      case 'A':
+        cx = args[cmd.toUpperCase() === 'A' ? 5 : 0] + ox;
+        cy = args[cmd.toUpperCase() === 'A' ? 6 : 1] + oy;
+        pts.push({ x: cx, y: cy });
+        break;
+      case 'Z':
+        cx = sx;
+        cy = sy;
+        break;
+      default:
+        break;
+    }
+  }
+  return pts;
+}
+
+/**
+ * Checks two separate hierarchies for overlapping polygons:
+ * 1) `sectionOverlaps`: overlapping shapes with `data-kind="section"`
+ * 2) `lineOverlaps`: overlapping shapes with `data-kind="line"`
+ *
+ * @param {any} doc
+ * @returns {{
+ *   sectionOverlaps: Array<{ a: { id: string, label: string }, b: { id: string, label: string } }>,
+ *   lineOverlaps: Array<{ a: { id: string, label: string }, b: { id: string, label: string } }>,
+ * }}
+ */
+export function findOverlaps(doc) {
+  const sections = [];
+  const lines = [];
+  for (const el of walkElements(doc.documentElement)) {
+    const kind = attr(el, 'data-kind');
+    if (kind !== 'section' && kind !== 'line') continue;
+    const id = attr(el, 'id') ?? '';
+    const pts =
+      el.nodeName === 'polygon'
+        ? parsePoints(attr(el, 'points'))
+        : el.nodeName === 'path'
+          ? pathVertices(attr(el, 'd'))
+          : [];
+    if (pts.length < 3) continue;
+    if (kind === 'section') {
+      sections.push({ id, label: attr(el, 'data-section') ?? id, pts });
+    } else {
+      const label = `${attr(el, 'data-section') ?? ''}.${attr(el, 'data-line') ?? ''}`;
+      lines.push({ id, label, pts });
+    }
+  }
+  const collectPairs = (list) => {
+    const pairs = [];
+    for (let i = 0; i < list.length; i++) {
+      for (let j = i + 1; j < list.length; j++) {
+        if (polygonsOverlap(list[i].pts, list[j].pts)) {
+          pairs.push({
+            a: { id: list[i].id, label: list[i].label },
+            b: { id: list[j].id, label: list[j].label },
+          });
+        }
+      }
+    }
+    return pairs;
+  };
+  return {
+    sectionOverlaps: collectPairs(sections),
+    lineOverlaps: collectPairs(lines),
+  };
 }

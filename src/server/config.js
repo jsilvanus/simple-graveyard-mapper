@@ -161,6 +161,24 @@ export function loadConfig(env = process.env) {
     }
   }
 
+  const mcpOauthIssuerRaw = read('MCP_OAUTH_ISSUER');
+  if (mcpOauthIssuerRaw) {
+    let issuerOk = false;
+    try {
+      const issuerUrl = new URL(mcpOauthIssuerRaw);
+      issuerOk =
+        issuerUrl.protocol === 'https:' || (issuerUrl.protocol === 'http:' && !isProduction);
+    } catch {
+      issuerOk = false;
+    }
+    if (!issuerOk) {
+      problems.push(
+        'MCP_OAUTH_ISSUER must be an https URL (plain http is allowed outside production)',
+      );
+    }
+  }
+  const mcpOauthIssuer = (mcpOauthIssuerRaw ?? oidc.issuer)?.replace(/\/+$/, '');
+
   const storageDriver = readOneOf('STORAGE_DRIVER', STORAGE_DRIVERS, 'local');
   const s3 = Object.freeze({
     endpoint: read('S3_ENDPOINT'),
@@ -237,6 +255,7 @@ export function loadConfig(env = process.env) {
     database,
     sessionSecret,
     auth: Object.freeze({ mode: authMode, adminPassword, oidc }),
+    mcp: Object.freeze({ oauthIssuer: mcpOauthIssuer }),
     storage: Object.freeze({
       driver: storageDriver,
       localDir: read('STORAGE_LOCAL_DIR') ?? './data/assets',

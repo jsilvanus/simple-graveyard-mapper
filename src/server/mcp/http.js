@@ -3,7 +3,7 @@
 // else gets 401 with a WWW-Authenticate challenge that points at the protected
 // resource metadata. An invalid token is never treated as anonymous.
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
-import { findAccessToken } from '../oauth/store.js';
+import { findAccessToken, resolveTunnusGrant } from '../oauth/store.js';
 import { createMcpServer } from './tools.js';
 import { MCP_SCOPE } from './terms.js';
 
@@ -18,9 +18,15 @@ export function wwwAuthenticate(baseUrl, error) {
 
 /**
  * @param {import('express').Router} router
- * @param {{ pool: import('pg').Pool, baseUrl: string, limiter: { take: (id: string) => object } }} deps
+ * @param {{
+ *   pool: import('pg').Pool,
+ *   baseUrl: string,
+ *   limiter: { take: (id: string) => object },
+ *   oauthIssuer?: string,
+ *   verifyToken?: (token: string) => Promise<{ ok: true, sub: string, clientId: string, anonymous: boolean } | { ok: false, reason: string }>,
+ * }} deps
  */
-export function mountMcpEndpoint(router, { pool, baseUrl, limiter }) {
+export function mountMcpEndpoint(router, { pool, baseUrl, limiter, oauthIssuer, verifyToken }) {
   const methodNotAllowed = (_req, res) =>
     res
       .status(405)
@@ -34,7 +40,27 @@ export function mountMcpEndpoint(router, { pool, baseUrl, limiter }) {
         res.status(401).json({ error: 'unauthorized' });
         return;
       }
-      const grant = await findAccessToken(pool, header.slice('Bearer '.length));
+      const token = header.slice('Bearer '.length);
+      let grant = null;
+      let anonymous = false;
+
+      if (verifyToken) {
+        const verified = await verifyToken(token);
+        if (!verified.ok) {
+          res.set('WWW-Authenticate', wwwAuthenticate(baseUrl, 'invalid_token'));
+          res.status(401).json({ error: 'invalid_token' });
+          return;
+        }
+        anonymous = verified.anonymous;
+        grant = await resolveTunnusGrant(pool, {
+          issuer: oauthIssuer ?? '',
+          clientId: verified.clientId,
+          sub: verified.sub,
+        });
+      } else {
+        grant = await findAccessToken(pool, token);
+      }
+
       if (!grant) {
         res.set('WWW-Authenticate', wwwAuthenticate(baseUrl, 'invalid_token'));
         res.status(401).json({ error: 'invalid_token' });
@@ -49,10 +75,10 @@ export function mountMcpEndpoint(router, { pool, baseUrl, limiter }) {
       });
       await server.connect(transport);
       req.auth = {
-        token: header.slice('Bearer '.length),
+        token,
         clientId: grant.client_id,
         scopes: [MCP_SCOPE],
-        extra: { grantId: grant.grant_id },
+        extra: { grantId: grant.grant_id, ...(verifyToken ? { anonymous } : {}) },
       };
       await transport.handleRequest(req, res, req.body);
     } catch (err) {

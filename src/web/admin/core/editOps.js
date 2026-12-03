@@ -486,6 +486,112 @@ export function uniqueId(doc, base) {
   return `${base}-${n}`;
 }
 
+/**
+ * Snaps vertices of `<polygon>` elements of `kind` ('section' or 'line') that
+ * are within `threshold` vector units of another polygon's vertex or edge,
+ * aligning corners cleanly to eliminate small manual overlaps/gaps.
+ *
+ * @param {any} doc
+ * @param {{ kind: 'section' | 'line', threshold: number }} options
+ */
+export function snapNearbyCornersCommand(doc, { kind, threshold }) {
+  if (!Number.isFinite(threshold) || threshold <= 0) {
+    throw new Error('threshold must be a positive number');
+  }
+  const polys = [];
+  for (const el of walkElements(doc.documentElement)) {
+    if (el.getAttribute('data-kind') !== kind || el.nodeName !== 'polygon') continue;
+    const id = el.getAttribute('id');
+    const pts = getPoints(el);
+    if (id && pts.length >= 3) polys.push({ id, pts });
+  }
+
+  const closestOnSeg = (p, a, b) => {
+    const dx = b.x - a.x;
+    const dy = b.y - a.y;
+    const len2 = dx * dx + dy * dy;
+    if (len2 <= 1e-9) return { x: a.x, y: a.y };
+    const t = Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / len2));
+    return { x: a.x + t * dx, y: a.y + t * dy };
+  };
+
+  const edits = [];
+  for (let i = 0; i < polys.length; i++) {
+    const cur = polys[i];
+    const nextPts = cur.pts.map((p) => ({ ...p }));
+    let changed = false;
+
+    for (let vi = 0; vi < nextPts.length; vi++) {
+      const p = nextPts[vi];
+      let best = null;
+      let bestDist = threshold;
+
+      // Pass 1: snap to a nearby vertex of an earlier/other polygon.
+      for (let j = 0; j < polys.length; j++) {
+        if (i === j) continue;
+        // Prefer earlier polygons as anchors so pairs converge to one shared corner.
+        const otherPts = j < i ? (edits.find((e) => e.id === polys[j].id)?.afterPts ?? polys[j].pts) : polys[j].pts;
+        for (const q of otherPts) {
+          const d = Math.hypot(p.x - q.x, p.y - q.y);
+          if (d <= bestDist) {
+            bestDist = d;
+            best = { x: q.x, y: q.y };
+          }
+        }
+      }
+
+      // Pass 2: if no vertex was within threshold, snap to a nearby edge.
+      if (!best) {
+        bestDist = threshold;
+        for (let j = 0; j < polys.length; j++) {
+          if (i === j) continue;
+          const otherPts = j < i ? (edits.find((e) => e.id === polys[j].id)?.afterPts ?? polys[j].pts) : polys[j].pts;
+          for (let ei = 0; ei < otherPts.length; ei++) {
+            const proj = closestOnSeg(p, otherPts[ei], otherPts[(ei + 1) % otherPts.length]);
+            const d = Math.hypot(p.x - proj.x, p.y - proj.y);
+            if (d <= bestDist) {
+              bestDist = d;
+              best = {
+                x: Math.round(proj.x * 100) / 100,
+                y: Math.round(proj.y * 100) / 100,
+              };
+            }
+          }
+        }
+      }
+
+      if (best && (Math.abs(best.x - p.x) > 1e-6 || Math.abs(best.y - p.y) > 1e-6)) {
+        nextPts[vi] = best;
+        changed = true;
+      }
+    }
+
+    if (changed) {
+      edits.push({
+        id: cur.id,
+        before: formatPoints(cur.pts),
+        after: formatPoints(nextPts),
+        afterPts: nextPts,
+      });
+    }
+  }
+
+  return {
+    changedCount: edits.length,
+    label: kind === 'section' ? 'Kohdista osa-alueet' : 'Kohdista rivit',
+    do(target) {
+      for (const e of edits) {
+        resolve(target, e.id)?.setAttribute('points', e.after);
+      }
+    },
+    undo(target) {
+      for (const e of edits) {
+        resolve(target, e.id)?.setAttribute('points', e.before);
+      }
+    },
+  };
+}
+
 /** Layer kinds the editor may change through the layers panel. */
 export const EDITABLE_LAYERS = LAYER_KINDS;
 

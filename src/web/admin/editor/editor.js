@@ -5,7 +5,7 @@
  * draws and forwards pointer events.
  */
 
-import { parse, serialize } from '../../../shared/svg/index.js';
+import { centreLine, findOverlaps, parse, publicView, serialize } from '../../../shared/svg/index.js';
 import { attributeNames, walkElements } from '../../../shared/svg/xml.js';
 import { api, ApiError, mapPath } from '../api.js';
 import { t } from '../../shared/i18n/index.js';
@@ -24,6 +24,7 @@ import {
   resolve,
   setAttributesCommand,
   setBackgroundCommand,
+  snapNearbyCornersCommand,
   DEFAULT_CONVERT_TOLERANCE,
 } from '../core/editOps.js';
 import { createCanvas, parseForCanvas } from './canvas.js';
@@ -102,6 +103,7 @@ export function mountEditor(container, ctx) {
     message: '',
     featureKind: 'building',
     draftClosed: false,
+    snapThreshold: 15,
     pendingPoint: /** @type {{ x: number, y: number } | null} */ (null),
     pendingGrave: /** @type {{ x: number, y: number } | null} */ (null),
     features: /** @type {any[]} */ ([]),
@@ -367,7 +369,28 @@ export function mountEditor(container, ctx) {
     }
     const sel = state.selection ? resolve(doc, state.selection) : null;
     if (sel && sel.nodeName === 'polygon') {
-      getPoints(sel).forEach((p, i) => {
+      const pts = getPoints(sel);
+      if (sel.getAttribute('data-kind') === 'line') {
+        const startIdx = Number(sel.getAttribute('data-start') ?? 0);
+        const endIdx = Number(sel.getAttribute('data-end') ?? 0);
+        const cl = centreLine(pts, startIdx, endIdx);
+        if (cl) {
+          const dirLine = document.createElementNS(NS, 'line');
+          dirLine.setAttribute('x1', String(cl.start.x));
+          dirLine.setAttribute('y1', String(cl.start.y));
+          dirLine.setAttribute('x2', String(cl.end.x));
+          dirLine.setAttribute('y2', String(cl.end.y));
+          dirLine.setAttribute('class', 'draft');
+          canvas.overlay.append(dirLine);
+          const oneMark = document.createElementNS(NS, 'circle');
+          oneMark.setAttribute('cx', String(cl.start.x));
+          oneMark.setAttribute('cy', String(cl.start.y));
+          oneMark.setAttribute('r', String(6 / z));
+          oneMark.setAttribute('class', 'handle first');
+          canvas.overlay.append(oneMark);
+        }
+      }
+      pts.forEach((p, i) => {
         const c = document.createElementNS(NS, 'circle');
         c.setAttribute('cx', String(p.x));
         c.setAttribute('cy', String(p.y));
@@ -854,6 +877,11 @@ export function mountEditor(container, ctx) {
       }),
       el('button', {
         type: 'button',
+        text: t('previewWorking'),
+        onclick: openPreview,
+      }),
+      el('button', {
+        type: 'button',
         class: 'primary',
         text: t('publish'),
         disabled: canWrite ? undefined : '',
@@ -984,6 +1012,52 @@ export function mountEditor(container, ctx) {
       bgField('data-scale', t('alignScale'), bgLayer.getAttribute('data-scale') ?? '1'),
       el('p', { class: 'hint', text: t('alignHint') }),
     );
+    if (doc) {
+      const overlaps = findOverlaps(doc);
+      const runSnap = (kind) => {
+        const cmd = snapNearbyCornersCommand(doc, { kind, threshold: state.snapThreshold });
+        if (cmd.changedCount > 0) {
+          commit(cmd);
+          showBanner(t('snapDone', { n: cmd.changedCount }));
+        } else {
+          showBanner(t('snapNone'));
+        }
+      };
+      left.append(
+        el('h3', { text: t('overlapTitle') }),
+        el('p', {
+          class: 'hint',
+          text: t('overlapSummary', {
+            sections: overlaps.sectionOverlaps.length,
+            lines: overlaps.lineOverlaps.length,
+          }),
+        }),
+        el('label', {}, [
+          t('snapThreshold'),
+          el('input', {
+            type: 'number',
+            min: '0.5',
+            step: '0.5',
+            value: String(state.snapThreshold),
+            onchange: (e) => {
+              state.snapThreshold = Math.max(0.5, Number(e.target.value) || 15);
+            },
+          }),
+        ]),
+        el('button', {
+          type: 'button',
+          text: t('snapSections'),
+          disabled: canWrite ? undefined : '',
+          onclick: () => runSnap('section'),
+        }),
+        el('button', {
+          type: 'button',
+          text: t('snapRows'),
+          disabled: canWrite ? undefined : '',
+          onclick: () => runSnap('line'),
+        }),
+      );
+    }
   }
 
   function moveLayer(kind, delta) {
@@ -1208,7 +1282,18 @@ export function mountEditor(container, ctx) {
 
   function validationBox() {
     const { errors = [], warnings = [] } = state.validation;
-    if (errors.length + warnings.length === 0) return el('p', { text: t('validationNone') });
+    const overlapWarnings = [];
+    if (doc) {
+      const { sectionOverlaps, lineOverlaps } = findOverlaps(doc);
+      for (const { a, b } of sectionOverlaps) {
+        overlapWarnings.push({ id: a.id || b.id, message: `Section "${a.label}" overlaps "${b.label}"` });
+      }
+      for (const { a, b } of lineOverlaps) {
+        overlapWarnings.push({ id: a.id || b.id, message: `Row "${a.label}" overlaps "${b.label}"` });
+      }
+    }
+    const allWarnings = [...warnings, ...overlapWarnings];
+    if (errors.length + allWarnings.length === 0) return el('p', { text: t('validationNone') });
     const item = (issue, kind) =>
       el('li', { class: kind }, [
         el('button', {
@@ -1220,7 +1305,7 @@ export function mountEditor(container, ctx) {
       ]);
     return el('ul', { class: 'issues' }, [
       ...errors.map((i) => item(i, 'error')),
-      ...warnings.map((i) => item(i, 'warning')),
+      ...allWarnings.map((i) => item(i, 'warning')),
     ]);
   }
 
@@ -1370,6 +1455,62 @@ export function mountEditor(container, ctx) {
       showBanner(err.message);
     }
     importInput.value = '';
+  }
+
+  // Working copy preview (staging verification without publishing).
+
+  async function openPreview() {
+    if (!doc) return;
+    try {
+      await autosave?.flushNow();
+    } catch {
+      // show current in-memory preview even if flush fails
+    }
+    const pubDoc = publicView(doc);
+    const stageHost = el('div', { class: 'stage', style: 'width:76vw;height:68vh;' });
+    const previewCanvas = createCanvas(stageHost);
+    const parsed = parseForCanvas(serialize(pubDoc));
+    for (const layer of parsed.childNodes) {
+      if (layer.nodeType !== 1 || !layer.getAttribute('data-layer')) continue;
+      if (layer.getAttribute('data-layer') === 'background') {
+        const assetId = layer.getAttribute('data-asset');
+        if (assetId && state.bg && state.bg.id === assetId) {
+          const scale = Number(layer.getAttribute('data-scale') ?? 1);
+          const img = document.createElementNS('http://www.w3.org/2000/svg', 'image');
+          img.setAttribute('href', assetUrl(assetId));
+          img.setAttribute('x', String(Number(layer.getAttribute('data-dx') ?? 0)));
+          img.setAttribute('y', String(Number(layer.getAttribute('data-dy') ?? 0)));
+          img.setAttribute('width', String(state.bg.w * scale));
+          img.setAttribute('height', String(state.bg.h * scale));
+          img.setAttribute('opacity', layer.getAttribute('data-opacity') ?? '0.6');
+          previewCanvas.background.append(img);
+        }
+        continue;
+      }
+      const g = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+      g.setAttribute('data-layer', layer.getAttribute('data-layer'));
+      for (const child of [...layer.childNodes]) {
+        if (child.nodeType === 1) g.append(document.importNode(child, true));
+      }
+      previewCanvas.layers.append(g);
+    }
+    const vb = (doc.documentElement.getAttribute('viewBox') ?? '0 0 1000 1000')
+      .split(/\s+/)
+      .map(Number);
+    const dialog = el('dialog', {}, [
+      el('h2', { text: t('previewTitle') }),
+      stageHost,
+      el('menu', { class: 'dialog-actions' }, [
+        el('button', { type: 'button', text: t('back'), onclick: () => dialog.close() }),
+      ]),
+    ]);
+    root.append(dialog);
+    dialog.addEventListener('close', () => {
+      previewCanvas.destroy();
+      dialog.remove();
+    });
+    dialog.showModal();
+    previewCanvas.fit({ minX: vb[0], minY: vb[1], maxX: vb[0] + vb[2], maxY: vb[1] + vb[3] });
   }
 
   // Publish dialog.

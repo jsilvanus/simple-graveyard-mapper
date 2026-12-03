@@ -10,8 +10,10 @@ import { t } from '../../shared/i18n/index.js';
 import {
   createFeatureElementCommand,
   createGravePointCommand,
+  createMultiRowsCommand,
   createRowCommand,
   flipRowCommand,
+  rotateRowEdgesCommand,
   sectionAt,
   setFeatureNameCommand,
   splitRowCommand,
@@ -82,7 +84,27 @@ export function createRowFeaturePanels(deps) {
       maxlength: '40',
       'aria-label': t('rowSection'),
     });
-    const line = el('input', { type: 'number', min: '1', step: '1', 'aria-label': t('rowLine') });
+    const line = el('input', {
+      type: 'number',
+      min: '1',
+      step: '1',
+      value: '1',
+      'aria-label': t('rowLine'),
+    });
+    const rowsCount = el('input', {
+      type: 'number',
+      min: '1',
+      max: '50',
+      step: '1',
+      value: pair ? '2' : '1',
+      'aria-label': t('rowCountSplit'),
+    });
+    const gravesPerRow = el('input', {
+      type: 'number',
+      min: '1',
+      step: '1',
+      'aria-label': t('rowGravesPerRow'),
+    });
     const msg = el('p', { class: 'error', role: 'alert' });
     return el(
       'form',
@@ -91,15 +113,56 @@ export function createRowFeaturePanels(deps) {
           e.preventDefault();
           const sec = section.value.trim();
           const num = Number(line.value);
+          const countVal = Math.floor(Number(rowsCount.value || 1));
+          const graveVal = gravesPerRow.value.trim()
+            ? Math.floor(Number(gravesPerRow.value))
+            : null;
           if (!sec) return (msg.textContent = t('rowNeedsSection'));
           if (!Number.isInteger(num) || num < 1) return (msg.textContent = t('rowNeedsNumber'));
+          if (!Number.isInteger(countVal) || countVal < 1 || countVal > 50) {
+            return (msg.textContent = t('rowNeedsNumber'));
+          }
           try {
-            const create = createRowCommand(deps.doc(), { section: sec, line: num, points });
-            deps.commit(create);
-            if (pair) {
+            if (pair && countVal === 2) {
+              const create = createRowCommand(deps.doc(), { section: sec, line: num, points });
+              deps.commit(create);
               deps.commit(splitRowCommand(deps.doc(), create.id));
+              if (Number.isInteger(graveVal) && graveVal >= 1) {
+                for (const side of ['a', 'b']) {
+                  deps.commit(
+                    setAttributesCommand(
+                      deps.doc(),
+                      `l-${sec}-${num}-${side}`,
+                      { 'data-grave-count': String(graveVal) },
+                      t('rowCount'),
+                    ),
+                  );
+                }
+              }
               deps.afterChange({ selection: `l-${sec}-${num}-a`, clearDraft: true });
+            } else if (countVal > 1) {
+              const multi = createMultiRowsCommand(deps.doc(), {
+                section: sec,
+                startLine: num,
+                rowCount: countVal,
+                graveCount: graveVal,
+                points,
+              });
+              deps.commit(multi);
+              deps.afterChange({ selection: multi.firstId, clearDraft: true });
             } else {
+              const create = createRowCommand(deps.doc(), { section: sec, line: num, points });
+              deps.commit(create);
+              if (Number.isInteger(graveVal) && graveVal >= 1) {
+                deps.commit(
+                  setAttributesCommand(
+                    deps.doc(),
+                    create.id,
+                    { 'data-grave-count': String(graveVal) },
+                    t('rowCount'),
+                  ),
+                );
+              }
               deps.afterChange({ selection: create.id, clearDraft: true });
             }
           } catch (err) {
@@ -110,6 +173,8 @@ export function createRowFeaturePanels(deps) {
       [
         el('label', {}, [t('rowSection'), section]),
         el('label', {}, [t('rowLine'), line]),
+        el('label', {}, [t('rowCountSplit'), rowsCount]),
+        el('label', {}, [t('rowGravesPerRow'), gravesPerRow]),
         el('button', {
           type: 'submit',
           class: 'primary',
@@ -306,9 +371,63 @@ export function createRowFeaturePanels(deps) {
     return form;
   }
 
-  /** Panel for a selected line row: count, flip, split, place range. */
+  /** Panel for a selected line row: section, line, side, count, flip, rotate, split, place range. */
   function rowPanel(node) {
     const id = node.getAttribute('id');
+    const secInput = el('input', {
+      type: 'text',
+      maxlength: '40',
+      value: node.getAttribute('data-section') ?? '',
+      disabled: canWrite ? undefined : '',
+      'aria-label': t('rowSection'),
+      onchange: (e) => {
+        const v = e.target.value.trim();
+        if (v) deps.commit(setAttributesCommand(deps.doc(), id, { 'data-section': v }, t('rowSection')));
+      },
+    });
+    const lineInput = el('input', {
+      type: 'number',
+      min: '1',
+      step: '1',
+      value: node.getAttribute('data-line') ?? '',
+      disabled: canWrite ? undefined : '',
+      'aria-label': t('rowLine'),
+      onchange: (e) => {
+        const v = Math.floor(Number(e.target.value));
+        if (Number.isInteger(v) && v >= 1) {
+          deps.commit(setAttributesCommand(deps.doc(), id, { 'data-line': String(v) }, t('rowLine')));
+        }
+      },
+    });
+    const sideSelect = el(
+      'select',
+      {
+        disabled: canWrite ? undefined : '',
+        'aria-label': t('rowSide'),
+        onchange: (e) => {
+          deps.commit(
+            setAttributesCommand(deps.doc(), id, { 'data-side': e.target.value }, t('rowSide')),
+          );
+        },
+      },
+      [
+        el('option', {
+          value: 'single',
+          text: t('rowSideSingle'),
+          selected: node.getAttribute('data-side') === 'single' ? '' : undefined,
+        }),
+        el('option', {
+          value: 'a',
+          text: t('rowSideA'),
+          selected: node.getAttribute('data-side') === 'a' ? '' : undefined,
+        }),
+        el('option', {
+          value: 'b',
+          text: t('rowSideB'),
+          selected: node.getAttribute('data-side') === 'b' ? '' : undefined,
+        }),
+      ],
+    );
     const count = el('input', {
       type: 'number',
       min: '1',
@@ -326,9 +445,9 @@ export function createRowFeaturePanels(deps) {
       },
     });
     const children = [
-      el('p', {
-        text: `${t('rowSection')} ${node.getAttribute('data-section')}, ${t('rowLine')} ${node.getAttribute('data-line')} (${node.getAttribute('data-side')})`,
-      }),
+      el('label', {}, [t('rowSection'), secInput]),
+      el('label', {}, [t('rowLine'), lineInput]),
+      el('label', {}, [t('rowSide'), sideSelect]),
       el('label', {}, [t('rowCount'), count]),
       el('p', { class: 'hint', text: t('rowsCountHint') }),
       el('button', {
@@ -336,6 +455,12 @@ export function createRowFeaturePanels(deps) {
         text: t('rowFlip'),
         disabled: canWrite ? undefined : '',
         onclick: () => deps.commit(flipRowCommand(deps.doc(), id)),
+      }),
+      el('button', {
+        type: 'button',
+        text: t('rowRotateEdges'),
+        disabled: canWrite ? undefined : '',
+        onclick: () => deps.commit(rotateRowEdgesCommand(deps.doc(), id)),
       }),
     ];
     if (node.getAttribute('data-side') === 'single') {
