@@ -17,6 +17,7 @@ export const LAYER_KINDS = [
   'background',
   'sections',
   'roads',
+  'pathways',
   'lines',
   'graves',
   'buildings',
@@ -33,6 +34,7 @@ export const FEATURE_KINDS = ['building', 'tree', 'statue', 'path', 'area', 'wat
 export const KIND_LAYER = {
   section: 'sections',
   road: 'roads',
+  pathway: 'pathways',
   line: 'lines',
   grave: 'graves',
   building: 'buildings',

@@ -37,6 +37,7 @@ const LAYER_ORDER = [
   'background',
   'sections',
   'roads',
+  'pathways',
   'lines',
   'graves',
   'buildings',
@@ -799,13 +800,13 @@ export function mountEditor(container, ctx) {
         disabled: canWrite ? undefined : '',
         onclick: () => setTool('section'),
       }),
-      ...['line', 'pair', 'grave', 'feature', 'road'].map((tool) =>
+      ...['line', 'pair', 'grave', 'feature', 'road', 'pathway'].map((tool) =>
         el('button', {
           type: 'button',
           'data-tool': tool,
           'aria-pressed': String(state.tool === tool),
           text: t(
-            { line: 'toolLine', pair: 'toolPair', grave: 'toolGrave', feature: 'toolFeature', road: 'toolRoad' }[
+            { line: 'toolLine', pair: 'toolPair', grave: 'toolGrave', feature: 'toolFeature', road: 'toolRoad', pathway: 'toolPathway' }[
               tool
             ],
           ),

@@ -76,7 +76,7 @@ export function createRowFeaturePanels(deps) {
     if (tool === 'line' || tool === 'pair') return rowForm(tool === 'pair');
     if (tool === 'grave') return graveForm();
     if (tool === 'feature') return featureForm(deps.featureKind(), null);
-    if (tool === 'road') return roadForm();
+    if (tool === 'road' || tool === 'pathway') return roadForm(tool === 'pathway');
     return null;
   }
 
@@ -265,18 +265,19 @@ export function createRowFeaturePanels(deps) {
     return null;
   }
 
-  function roadForm() {
+  function roadForm(isPathway = false) {
     const points = deps.draft();
     const msg = el('p', { class: 'error', role: 'alert' });
+    const kind = isPathway ? 'pathway' : 'road';
     const hasName = el('label', {}, [
       el('input', { type: 'checkbox', onchange: (e) => updateNameField(e.target.checked) }),
-      ' ' + t('roadName'),
+      ' ' + (isPathway ? t('pathwayName') : t('roadName')),
     ]);
     const name = el('input', {
       type: 'text',
       maxlength: '100',
       hidden: '',
-      'aria-label': t('roadName'),
+      'aria-label': isPathway ? t('pathwayName') : t('roadName'),
     });
 
     const updateNameField = (checked) => {
@@ -289,10 +290,11 @@ export function createRowFeaturePanels(deps) {
       {
         onsubmit: (e) => {
           e.preventDefault();
-          if (!points || points.length < 2) return (msg.textContent = t('roadNeedsPoints'));
+          if (!points || points.length < 2) return (msg.textContent = t(isPathway ? 'pathwayNeedsPoints' : 'roadNeedsPoints'));
           try {
-            const id = getNextRoadId(deps.doc());
+            const id = getNextRoadId(deps.doc(), kind);
             const cmd = createRoadCommand(deps.doc(), {
+              kind,
               points,
               id,
               name: hasName.querySelector('input[type="checkbox"]').checked ? name.value.trim() : null,
@@ -305,10 +307,10 @@ export function createRowFeaturePanels(deps) {
         },
       },
       [
-        el('h3', { text: t('roadAdd') }),
+        el('h3', { text: isPathway ? t('pathwayAdd') : t('roadAdd') }),
         hasName,
         name,
-        el('button', { type: 'submit', text: t('roadAdd'), disabled: canWrite ? undefined : '' }),
+        el('button', { type: 'submit', text: isPathway ? t('pathwayAdd') : t('roadAdd'), disabled: canWrite ? undefined : '' }),
         msg,
       ],
     );
@@ -710,14 +712,16 @@ export function createRowFeaturePanels(deps) {
   const isFeature = (node) => node.getAttribute('data-feature') !== null;
 
   /**
-   * Get the next available road ID by scanning existing roads in the document.
+   * Get the next available road/pathway ID by scanning existing roads in the document.
    * @param {any} doc
+   * @param {string} kind - 'road' or 'pathway'
    * @returns {number}
    */
-  function getNextRoadId(doc) {
+  function getNextRoadId(doc, kind = 'road') {
+    const layer = kind === 'pathway' ? 'pathways' : 'roads';
     let maxId = 0;
     for (const el of walkElements(doc.documentElement)) {
-      if (el.getAttribute('data-layer') === 'roads' && el.hasAttribute('data-id')) {
+      if (el.getAttribute('data-layer') === layer && el.hasAttribute('data-id')) {
         const id = Number(el.getAttribute('data-id'));
         if (Number.isInteger(id) && id > maxId) maxId = id;
       }
@@ -726,25 +730,27 @@ export function createRowFeaturePanels(deps) {
   }
 
   /**
-   * Create a road/pathway element in the roads layer.
+   * Create a road/pathway element in the appropriate layer.
    * @param {any} doc
-   * @param {{ points: Point[], id: number, name: string | null }} opts
+   * @param {{ kind: string, points: Point[], id: number, name: string | null }} opts
    */
-  function createRoadCommand(doc, { points, id, name }) {
-    const id_str = `r-${id}`;
+  function createRoadCommand(doc, { kind = 'road', points, id, name }) {
+    const isPathway = kind === 'pathway';
+    const layerName = isPathway ? 'pathways' : 'roads';
+    const prefix = isPathway ? 'p-' : 'r-';
+    const id_str = `${prefix}${id}`;
     let node = null;
-    const layerRef = { layer: 'roads' };
 
     return {
-      label: t('roadAdd'),
+      label: isPathway ? t('pathwayAdd') : t('roadAdd'),
       do(target) {
-        const layer = target.documentElement.querySelector('[data-layer="roads"]');
-        if (!layer) throw new Error('roads layer not found');
+        const layer = target.documentElement.querySelector(`[data-layer="${layerName}"]`);
+        if (!layer) throw new Error(`${layerName} layer not found`);
 
         if (!node) {
           node = target.createElementNS(SVG_NAMESPACE, 'path');
           node.setAttribute('id', id_str);
-          node.setAttribute('data-kind', 'road');
+          node.setAttribute('data-kind', kind);
           node.setAttribute('data-id', String(id));
           if (name) {
             node.setAttribute('data-name', name);
