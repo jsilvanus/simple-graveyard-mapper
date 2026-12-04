@@ -224,6 +224,38 @@ button.linkish {
   padding-left: 0;
   list-style: none;
 }
+.layer-row {
+  display: flex;
+  align-items: center;
+  gap: 0.4em;
+  margin: 0.4em 0;
+  padding: 0.3em;
+  border-radius: 2px;
+}
+.layer-row:hover {
+  background: rgba(0, 0, 0, 0.05);
+}
+.layer-controls {
+  display: flex;
+  align-items: center;
+  gap: 0.3em;
+  flex-shrink: 0;
+}
+.layer-controls input[type='checkbox'] {
+  cursor: pointer;
+}
+.layer-controls button {
+  padding: 0.2em 0.3em;
+  font-size: 12px;
+  line-height: 1;
+}
+.layer-name {
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 .issues .error {
   color: var(--danger);
 }

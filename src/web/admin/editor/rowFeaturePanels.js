@@ -42,6 +42,9 @@ export const FEATURE_TOOL_KINDS = [
   { kind: 'path', labelKey: 'kindPath', shape: 'polyline' },
   { kind: 'tree', labelKey: 'kindTree', shape: 'point' },
   { kind: 'statue', labelKey: 'kindStatue', shape: 'point' },
+  { kind: 'waterSource', labelKey: 'kindWaterSource', shape: 'point' },
+  { kind: 'trashCan', labelKey: 'kindTrashCan', shape: 'point' },
+  { kind: 'infoScreen', labelKey: 'kindInfoScreen', shape: 'point' },
 ];
 
 /**

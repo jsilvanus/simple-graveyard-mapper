@@ -928,43 +928,45 @@ export function mountEditor(container, ctx) {
       const kind = layer.getAttribute('data-layer');
       items.push(
         el('li', { class: 'layer-row' }, [
-          el('label', {}, [
+          el('div', { class: 'layer-controls' }, [
             el('input', {
               type: 'checkbox',
               checked: state.visible[kind] ? '' : undefined,
+              'aria-label': t('layerVisible'),
+              title: t('layerVisible'),
               onchange: (e) => {
                 state.visible[kind] = e.target.checked;
                 render();
               },
             }),
-            ' ' + (layer.getAttribute('data-name') || kind),
-          ]),
-          el('label', { class: 'toggle' }, [
             el('input', {
               type: 'checkbox',
               checked: state.locked.has(kind) ? '' : undefined,
               'aria-label': t('layerLocked'),
+              title: t('layerLocked'),
               onchange: (e) => {
                 e.target.checked ? state.locked.add(kind) : state.locked.delete(kind);
                 renderLayers();
               },
             }),
-            t('layerLocked'),
+            el('button', {
+              type: 'button',
+              'aria-label': t('layerUp'),
+              title: t('layerUp'),
+              disabled: canWrite ? undefined : '',
+              text: '▲',
+              onclick: () => moveLayer(kind, -1),
+            }),
+            el('button', {
+              type: 'button',
+              'aria-label': t('layerDown'),
+              title: t('layerDown'),
+              disabled: canWrite ? undefined : '',
+              text: '▼',
+              onclick: () => moveLayer(kind, 1),
+            }),
           ]),
-          el('button', {
-            type: 'button',
-            'aria-label': t('layerUp'),
-            disabled: canWrite ? undefined : '',
-            text: '▲',
-            onclick: () => moveLayer(kind, -1),
-          }),
-          el('button', {
-            type: 'button',
-            'aria-label': t('layerDown'),
-            disabled: canWrite ? undefined : '',
-            text: '▼',
-            onclick: () => moveLayer(kind, 1),
-          }),
+          el('span', { class: 'layer-name' }, [layer.getAttribute('data-name') || kind]),
         ]),
       );
     }

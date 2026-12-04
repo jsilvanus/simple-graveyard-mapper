@@ -221,7 +221,7 @@ export function createSectionCommand(doc, { label, points }) {
   let node = null;
   const layerRef = { layer: 'sections' };
   return {
-    label: 'Lisää osa-alue',
+    label: 'Lisää osasto',
     do(target) {
       const layer = mustResolve(target, layerRef);
       if (!node) {
@@ -578,7 +578,7 @@ export function snapNearbyCornersCommand(doc, { kind, threshold }) {
 
   return {
     changedCount: edits.length,
-    label: kind === 'section' ? 'Kohdista osa-alueet' : 'Kohdista rivit',
+    label: kind === 'section' ? 'Kohdista osastot' : 'Kohdista rivit',
     do(target) {
       for (const e of edits) {
         resolve(target, e.id)?.setAttribute('points', e.after);
