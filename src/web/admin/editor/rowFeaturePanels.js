@@ -19,7 +19,7 @@ import {
   setFeatureNameCommand,
   splitRowCommand,
 } from '../core/lineOps.js';
-import { removeElementCommand, setAttributesCommand } from '../core/editOps.js';
+import { removeElementCommand, setAttributesCommand, snapNearbyCornersCommand } from '../core/editOps.js';
 import { moveAvailability, reorderPlan } from './photoOrder.js';
 import { pointInPolygon } from '../../../shared/svg/geometry.js';
 import { walkElements } from '../../../shared/svg/xml.js';
@@ -285,6 +285,27 @@ export function createRowFeaturePanels(deps) {
       if (!checked) name.value = '';
     };
 
+    const snapBtn = el('button', {
+      type: 'button',
+      text: t('snapNearby'),
+      disabled: canWrite ? undefined : '',
+      onclick: (e) => {
+        e.preventDefault();
+        try {
+          const doc = deps.doc();
+          const cmd = snapNearbyCornersCommand(doc, { kind, threshold: 15 });
+          if (cmd.changedCount > 0) {
+            deps.commit(cmd);
+            showBanner(t('snapDone', { n: cmd.changedCount }));
+          } else {
+            showBanner(t('snapNone'));
+          }
+        } catch (err) {
+          msg.textContent = err.message;
+        }
+      },
+    });
+
     return el(
       'form',
       {
@@ -310,6 +331,7 @@ export function createRowFeaturePanels(deps) {
         el('h3', { text: isPathway ? t('pathwayAdd') : t('roadAdd') }),
         hasName,
         name,
+        snapBtn,
         el('button', { type: 'submit', text: isPathway ? t('pathwayAdd') : t('roadAdd'), disabled: canWrite ? undefined : '' }),
         msg,
       ],

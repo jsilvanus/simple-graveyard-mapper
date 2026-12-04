@@ -12,6 +12,7 @@ import { t } from '../../shared/i18n/index.js';
 import { createHistory } from '../core/commands.js';
 import { createAutosave } from '../core/autosave.js';
 import { snapPoint } from '../core/snap.js';
+import { getPathPoints } from '../core/geometry.js';
 import {
   convertPathToPolygonCommand,
   createSectionCommand,
@@ -409,6 +410,13 @@ export function mountEditor(container, ctx) {
 
   /** @param {PointerEvent} e @param {{x:number,y:number}} v @param {Element | null} target */
   function onDown(e, v, target) {
+    // Double-click to close drawing for roads/pathways
+    if (e.detail === 2 && (state.tool === 'road' || state.tool === 'pathway')) {
+      if (state.draft && state.draft.length >= 2) {
+        closeDraft();
+        return;
+      }
+    }
     const handle = target?.closest?.('[data-index][data-owner]');
     if (handle) {
       state.selection = handle.getAttribute('data-owner');
@@ -425,6 +433,10 @@ export function mountEditor(container, ctx) {
       return;
     }
     if (state.tool === 'line' || state.tool === 'pair') {
+      if (canWrite) addDraftPoint(v);
+      return;
+    }
+    if (state.tool === 'road' || state.tool === 'pathway') {
       if (canWrite) addDraftPoint(v);
       return;
     }
@@ -563,11 +575,13 @@ export function mountEditor(container, ctx) {
     renderPanels(); // shows the label form
   }
 
-  /** Snap targets from visible, unlocked polygons and polylines. */
+  /** Snap targets from visible, unlocked geometry. */
   function snapScene(excludeId) {
     const vertices = [];
     const segments = [];
     if (!doc) return { vertices, segments };
+
+    // Collect from polygons and polylines (sections, lines, features)
     for (const node of walkElements(doc.documentElement)) {
       const layer = nearestLayer(node);
       if (!layer || state.locked.has(layer) || state.visible[layer] === false) continue;
@@ -579,6 +593,31 @@ export function mountEditor(container, ctx) {
         segments.push({ a: pts[i], b: pts[(i + 1) % pts.length] });
       }
     }
+
+    // Collect from roads and pathways (paths) - only for road/pathway tools
+    if (state.tool === 'road' || state.tool === 'pathway') {
+      // Determine which path kinds this tool should snap to
+      const allowedKinds = state.tool === 'pathway' ? ['road', 'pathway'] : ['road'];
+
+      for (const node of walkElements(doc.documentElement)) {
+        if (node.nodeName !== 'path') continue;
+        const kind = node.getAttribute('data-kind');
+        if (!allowedKinds.includes(kind)) continue;
+
+        const layer = nearestLayer(node);
+        if (!layer || state.locked.has(layer) || state.visible[layer] === false) continue;
+        if (node.getAttribute('id') === excludeId) continue;
+
+        const pts = getPathPoints(node);
+        vertices.push(...pts);
+
+        // Add segments between consecutive points (not looping like polygon)
+        for (let i = 0; i < pts.length - 1; i++) {
+          segments.push({ a: pts[i], b: pts[i + 1] });
+        }
+      }
+    }
+
     return { vertices, segments };
   }
 
@@ -1340,7 +1379,15 @@ export function mountEditor(container, ctx) {
           error: t('saveError'),
         }[autosave.status] ?? '')
       : '';
-    status.textContent = `x ${state.pointer.x.toFixed(2)} · y ${state.pointer.y.toFixed(2)} · ${t('zoomLabel')} ${Math.round(vp.zoom * 100)} % · ${saveState}${state.message ? ' · ' + state.message : ''}`;
+    
+    let distanceInfo = '';
+    if ((state.tool === 'road' || state.tool === 'pathway') && state.draft && state.draft.length > 0) {
+      const first = state.draft[0];
+      const dist = Math.hypot(first.x - state.pointer.x, first.y - state.pointer.y);
+      distanceInfo = ` · ${t('distanceToClose')}: ${dist.toFixed(1)} ${t('units')}`;
+    }
+    
+    status.textContent = `x ${state.pointer.x.toFixed(2)} · y ${state.pointer.y.toFixed(2)} · ${t('zoomLabel')} ${Math.round(vp.zoom * 100)} %${distanceInfo} · ${saveState}${state.message ? ' · ' + state.message : ''}`;
     if (autosave?.status === 'conflict') showConflict();
     else if (banner.dataset.kind === 'conflict') hideBanner();
   }
