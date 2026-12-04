@@ -107,6 +107,8 @@ export function mountEditor(container, ctx) {
     featureKind: 'building',
     draftClosed: false,
     snapThreshold: 15,
+    curveMode: false,
+    curveHandles: /** @type {{ x: number, y: number }[]} */ ([]),
     pendingPoint: /** @type {{ x: number, y: number } | null} */ (null),
     pendingGrave: /** @type {{ x: number, y: number } | null} */ (null),
     features: /** @type {any[]} */ ([]),
@@ -118,6 +120,7 @@ export function mountEditor(container, ctx) {
     tool: () => state.tool,
     featureKind: () => state.featureKind,
     draft: () => state.draft,
+    curveHandles: () => state.curveHandles,
     pendingPoint: () => state.pendingPoint,
     pendingGrave: () => state.pendingGrave,
     features: () => state.features,
@@ -140,6 +143,8 @@ export function mountEditor(container, ctx) {
     if (clearDraft) {
       state.draft = null;
       state.draftClosed = false;
+      state.curveMode = false;
+      state.curveHandles = [];
       state.pendingPoint = null;
       state.pendingGrave = null;
     }
@@ -404,6 +409,43 @@ export function mountEditor(container, ctx) {
         canvas.overlay.append(c);
       });
     }
+    // Render curve handles for roads/pathways when in curve mode
+    if (state.curveMode && state.draft && state.curveHandles && state.curveHandles.length > 0) {
+      state.curveHandles.forEach((handle, i) => {
+        const c = document.createElementNS(NS, 'circle');
+        c.setAttribute('cx', String(handle.x));
+        c.setAttribute('cy', String(handle.y));
+        c.setAttribute('r', String(3.5 / z));
+        c.setAttribute('class', 'curve-handle');
+        c.setAttribute('data-index', String(i));
+        c.style.cursor = 'grab';
+        canvas.overlay.append(c);
+      });
+      // Draw lines from handles to their adjacent points for visualization
+      for (let i = 0; i < state.curveHandles.length; i++) {
+        const handle = state.curveHandles[i];
+        const p1 = state.draft[i];
+        const p2 = state.draft[i + 1];
+        const line = document.createElementNS(NS, 'line');
+        line.setAttribute('x1', String(p1.x));
+        line.setAttribute('y1', String(p1.y));
+        line.setAttribute('x2', String(handle.x));
+        line.setAttribute('y2', String(handle.y));
+        line.setAttribute('class', 'curve-guide');
+        line.setAttribute('stroke', '#ccc');
+        line.setAttribute('stroke-width', String(0.5 / z));
+        canvas.overlay.append(line);
+        const line2 = document.createElementNS(NS, 'line');
+        line2.setAttribute('x1', String(handle.x));
+        line2.setAttribute('y1', String(handle.y));
+        line2.setAttribute('x2', String(p2.x));
+        line2.setAttribute('y2', String(p2.y));
+        line2.setAttribute('class', 'curve-guide');
+        line2.setAttribute('stroke', '#ccc');
+        line2.setAttribute('stroke-width', String(0.5 / z));
+        canvas.overlay.append(line2);
+      }
+    }
   }
 
   // Pointer handling.
@@ -416,6 +458,13 @@ export function mountEditor(container, ctx) {
         closeDraft();
         return;
       }
+    }
+    // Handle curve handle dragging for roads/pathways
+    const curveHandle = target?.closest?.('[data-index].curve-handle');
+    if (curveHandle && state.curveMode && canWrite) {
+      const index = Number(curveHandle.getAttribute('data-index'));
+      state.drag = { kind: 'curve-handle', index, last: v };
+      return;
     }
     const handle = target?.closest?.('[data-index][data-owner]');
     if (handle) {
@@ -489,7 +538,15 @@ export function mountEditor(container, ctx) {
     const d = state.drag;
     if (state.draft) renderOverlay();
     if (!d) return;
-    if (d.kind === 'vertex' && canWrite) {
+    if (d.kind === 'curve-handle' && canWrite) {
+      // Update curve handle position
+      const dx = v.x - d.last.x;
+      const dy = v.y - d.last.y;
+      state.curveHandles[d.index].x += dx;
+      state.curveHandles[d.index].y += dy;
+      d.last = v;
+      renderOverlay();
+    } else if (d.kind === 'vertex' && canWrite) {
       const scene = snapScene(d.id);
       const p = snapPoint(v, { zoom: canvas.viewport.zoom, ...scene }, state.snap);
       commit(moveVertexCommand(doc, d.id, d.index, p, `vtx:${d.id}:${d.index}`), {
@@ -571,8 +628,32 @@ export function mountEditor(container, ctx) {
   function closeDraft() {
     if (!state.draft || state.draft.length < minDraftPoints()) return;
     state.draftClosed = true;
+    // Initialize curve handles for roads/pathways
+    if ((state.tool === 'road' || state.tool === 'pathway') && state.draft.length >= 2) {
+      state.curveMode = true;
+      state.curveHandles = initializeCurveHandles(state.draft);
+    }
     renderOverlay();
     renderPanels(); // shows the label form
+  }
+
+  /**
+   * Initialize control points for Bezier curves (one per segment).
+   * @param {Array<{x: number, y: number}>} points
+   * @returns {Array<{x: number, y: number}>}
+   */
+  function initializeCurveHandles(points) {
+    const handles = [];
+    for (let i = 0; i < points.length - 1; i++) {
+      const p1 = points[i];
+      const p2 = points[i + 1];
+      // Place handle at midpoint, slightly perpendicular to line
+      handles.push({
+        x: (p1.x + p2.x) / 2,
+        y: (p1.y + p2.y) / 2,
+      });
+    }
+    return handles;
   }
 
   /** Snap targets from visible, unlocked geometry. */

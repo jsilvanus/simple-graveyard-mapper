@@ -20,6 +20,7 @@ import {
   splitRowCommand,
 } from '../core/lineOps.js';
 import { removeElementCommand, setAttributesCommand, snapNearbyCornersCommand } from '../core/editOps.js';
+import { formatBezierPath } from '../core/geometry.js';
 import { moveAvailability, reorderPlan } from './photoOrder.js';
 import { pointInPolygon } from '../../../shared/svg/geometry.js';
 import { walkElements } from '../../../shared/svg/xml.js';
@@ -314,11 +315,13 @@ export function createRowFeaturePanels(deps) {
           if (!points || points.length < 2) return (msg.textContent = t(isPathway ? 'pathwayNeedsPoints' : 'roadNeedsPoints'));
           try {
             const id = getNextRoadId(deps.doc(), kind);
+            const curveHandles = deps.curveHandles();
             const cmd = createRoadCommand(deps.doc(), {
               kind,
               points,
               id,
               name: hasName.querySelector('input[type="checkbox"]').checked ? name.value.trim() : null,
+              curveHandles: curveHandles && curveHandles.length > 0 ? curveHandles : null,
             });
             deps.commit(cmd);
             deps.afterChange({ clearDraft: true });
@@ -754,9 +757,9 @@ export function createRowFeaturePanels(deps) {
   /**
    * Create a road/pathway element in the appropriate layer.
    * @param {any} doc
-   * @param {{ kind: string, points: Point[], id: number, name: string | null }} opts
+   * @param {{ kind: string, points: Point[], id: number, name: string | null, curveHandles?: Point[] }} opts
    */
-  function createRoadCommand(doc, { kind = 'road', points, id, name }) {
+  function createRoadCommand(doc, { kind = 'road', points, id, name, curveHandles }) {
     const isPathway = kind === 'pathway';
     const layerName = isPathway ? 'pathways' : 'roads';
     const prefix = isPathway ? 'p-' : 'r-';
@@ -778,7 +781,14 @@ export function createRowFeaturePanels(deps) {
             node.setAttribute('data-name', name);
           }
 
-          const pathData = formatRoadPath(points);
+          let pathData;
+          if (curveHandles && curveHandles.length > 0) {
+            pathData = formatBezierPath(points, curveHandles);
+            // Store control points for future editing
+            node.setAttribute('data-curve-handles', JSON.stringify(curveHandles));
+          } else {
+            pathData = formatRoadPath(points);
+          }
           node.setAttribute('d', pathData);
         }
         layer.appendChild(node);
