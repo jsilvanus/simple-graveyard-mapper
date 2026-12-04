@@ -7,6 +7,7 @@
 
 import { api, ApiError, mapPath } from '../api.js';
 import { t } from '../../shared/i18n/index.js';
+import { SVG_NAMESPACE } from '../../../shared/svg/schema.js';
 import {
   createFeatureElementCommand,
   createGravePointCommand,
@@ -18,7 +19,8 @@ import {
   setFeatureNameCommand,
   splitRowCommand,
 } from '../core/lineOps.js';
-import { removeElementCommand, setAttributesCommand } from '../core/editOps.js';
+import { removeElementCommand, setAttributesCommand, snapNearbyCornersCommand } from '../core/editOps.js';
+import { formatBezierPath } from '../core/geometry.js';
 import { moveAvailability, reorderPlan } from './photoOrder.js';
 import { pointInPolygon } from '../../../shared/svg/geometry.js';
 import { walkElements } from '../../../shared/svg/xml.js';
@@ -42,6 +44,9 @@ export const FEATURE_TOOL_KINDS = [
   { kind: 'path', labelKey: 'kindPath', shape: 'polyline' },
   { kind: 'tree', labelKey: 'kindTree', shape: 'point' },
   { kind: 'statue', labelKey: 'kindStatue', shape: 'point' },
+  { kind: 'waterSource', labelKey: 'kindWaterSource', shape: 'point' },
+  { kind: 'trashCan', labelKey: 'kindTrashCan', shape: 'point' },
+  { kind: 'infoScreen', labelKey: 'kindInfoScreen', shape: 'point' },
 ];
 
 /**
@@ -72,6 +77,7 @@ export function createRowFeaturePanels(deps) {
     if (tool === 'line' || tool === 'pair') return rowForm(tool === 'pair');
     if (tool === 'grave') return graveForm();
     if (tool === 'feature') return featureForm(deps.featureKind(), null);
+    if (tool === 'road' || tool === 'pathway') return roadForm(tool === 'pathway');
     return null;
   }
 
@@ -258,6 +264,81 @@ export function createRowFeaturePanels(deps) {
       }
     }
     return null;
+  }
+
+  function roadForm(isPathway = false) {
+    const points = deps.draft();
+    const msg = el('p', { class: 'error', role: 'alert' });
+    const kind = isPathway ? 'pathway' : 'road';
+    const hasName = el('label', {}, [
+      el('input', { type: 'checkbox', onchange: (e) => updateNameField(e.target.checked) }),
+      ' ' + (isPathway ? t('pathwayName') : t('roadName')),
+    ]);
+    const name = el('input', {
+      type: 'text',
+      maxlength: '100',
+      hidden: '',
+      'aria-label': isPathway ? t('pathwayName') : t('roadName'),
+    });
+
+    const updateNameField = (checked) => {
+      name.hidden = !checked;
+      if (!checked) name.value = '';
+    };
+
+    const snapBtn = el('button', {
+      type: 'button',
+      text: t('snapNearby'),
+      disabled: canWrite ? undefined : '',
+      onclick: (e) => {
+        e.preventDefault();
+        try {
+          const doc = deps.doc();
+          const cmd = snapNearbyCornersCommand(doc, { kind, threshold: 15 });
+          if (cmd.changedCount > 0) {
+            deps.commit(cmd);
+            showBanner(t('snapDone', { n: cmd.changedCount }));
+          } else {
+            showBanner(t('snapNone'));
+          }
+        } catch (err) {
+          msg.textContent = err.message;
+        }
+      },
+    });
+
+    return el(
+      'form',
+      {
+        onsubmit: (e) => {
+          e.preventDefault();
+          if (!points || points.length < 2) return (msg.textContent = t(isPathway ? 'pathwayNeedsPoints' : 'roadNeedsPoints'));
+          try {
+            const id = getNextRoadId(deps.doc(), kind);
+            const curveHandles = deps.curveHandles();
+            const cmd = createRoadCommand(deps.doc(), {
+              kind,
+              points,
+              id,
+              name: hasName.querySelector('input[type="checkbox"]').checked ? name.value.trim() : null,
+              curveHandles: curveHandles && curveHandles.length > 0 ? curveHandles : null,
+            });
+            deps.commit(cmd);
+            deps.afterChange({ clearDraft: true });
+          } catch (err) {
+            msg.textContent = err.message;
+          }
+        },
+      },
+      [
+        el('h3', { text: isPathway ? t('pathwayAdd') : t('roadAdd') }),
+        hasName,
+        name,
+        snapBtn,
+        el('button', { type: 'submit', text: isPathway ? t('pathwayAdd') : t('roadAdd'), disabled: canWrite ? undefined : '' }),
+        msg,
+      ],
+    );
   }
 
   /**
@@ -654,6 +735,88 @@ export function createRowFeaturePanels(deps) {
   /** Whether a node is a line row, for the right panel. */
   const isRow = (node) => node.getAttribute('data-kind') === 'line';
   const isFeature = (node) => node.getAttribute('data-feature') !== null;
+
+  /**
+   * Get the next available road/pathway ID by scanning existing roads in the document.
+   * @param {any} doc
+   * @param {string} kind - 'road' or 'pathway'
+   * @returns {number}
+   */
+  function getNextRoadId(doc, kind = 'road') {
+    const layer = kind === 'pathway' ? 'pathways' : 'roads';
+    let maxId = 0;
+    for (const el of walkElements(doc.documentElement)) {
+      if (el.getAttribute('data-layer') === layer && el.hasAttribute('data-id')) {
+        const id = Number(el.getAttribute('data-id'));
+        if (Number.isInteger(id) && id > maxId) maxId = id;
+      }
+    }
+    return maxId + 1;
+  }
+
+  /**
+   * Create a road/pathway element in the appropriate layer.
+   * @param {any} doc
+   * @param {{ kind: string, points: Point[], id: number, name: string | null, curveHandles?: Point[] }} opts
+   */
+  function createRoadCommand(doc, { kind = 'road', points, id, name, curveHandles }) {
+    const isPathway = kind === 'pathway';
+    const layerName = isPathway ? 'pathways' : 'roads';
+    const prefix = isPathway ? 'p-' : 'r-';
+    const id_str = `${prefix}${id}`;
+    let node = null;
+
+    return {
+      label: isPathway ? t('pathwayAdd') : t('roadAdd'),
+      do(target) {
+        const layer = target.documentElement.querySelector(`[data-layer="${layerName}"]`);
+        if (!layer) throw new Error(`${layerName} layer not found`);
+
+        if (!node) {
+          node = target.createElementNS(SVG_NAMESPACE, 'path');
+          node.setAttribute('id', id_str);
+          node.setAttribute('data-kind', kind);
+          node.setAttribute('data-id', String(id));
+          if (name) {
+            node.setAttribute('data-name', name);
+          }
+
+          let pathData;
+          if (curveHandles && curveHandles.length > 0) {
+            pathData = formatBezierPath(points, curveHandles);
+            // Store control points for future editing
+            node.setAttribute('data-curve-handles', JSON.stringify(curveHandles));
+          } else {
+            pathData = formatRoadPath(points);
+          }
+          node.setAttribute('d', pathData);
+        }
+        layer.appendChild(node);
+      },
+      undo(target) {
+        node?.remove();
+      },
+    };
+  }
+
+  /**
+   * Format an array of points into SVG path data (polyline style).
+   * @param {Point[]} points
+   * @returns {string}
+   */
+  function formatRoadPath(points) {
+    if (points.length < 2) throw new Error('Road needs at least 2 points');
+    return 'M' + points.map((p) => `${formatNumber(p.x)},${formatNumber(p.y)}`).join('L');
+  }
+
+  /**
+   * Format a number to 2 decimal places (matching SVG schema).
+   * @param {number} num
+   * @returns {string}
+   */
+  function formatNumber(num) {
+    return Math.round(num * 100) / 100;
+  }
 
   return { draftForm, rowPanel, featurePanel, isRow, isFeature, mapPath };
 }

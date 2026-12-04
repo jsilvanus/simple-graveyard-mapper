@@ -12,6 +12,7 @@ import { t } from '../../shared/i18n/index.js';
 import { createHistory } from '../core/commands.js';
 import { createAutosave } from '../core/autosave.js';
 import { snapPoint } from '../core/snap.js';
+import { getPathPoints } from '../core/geometry.js';
 import {
   convertPathToPolygonCommand,
   createSectionCommand,
@@ -36,6 +37,8 @@ const GEOMETRY_TAGS = new Set(['polygon', 'polyline', 'path', 'circle']);
 const LAYER_ORDER = [
   'background',
   'sections',
+  'roads',
+  'pathways',
   'lines',
   'graves',
   'buildings',
@@ -104,6 +107,8 @@ export function mountEditor(container, ctx) {
     featureKind: 'building',
     draftClosed: false,
     snapThreshold: 15,
+    curveMode: false,
+    curveHandles: /** @type {{ x: number, y: number }[]} */ ([]),
     pendingPoint: /** @type {{ x: number, y: number } | null} */ (null),
     pendingGrave: /** @type {{ x: number, y: number } | null} */ (null),
     features: /** @type {any[]} */ ([]),
@@ -115,6 +120,7 @@ export function mountEditor(container, ctx) {
     tool: () => state.tool,
     featureKind: () => state.featureKind,
     draft: () => state.draft,
+    curveHandles: () => state.curveHandles,
     pendingPoint: () => state.pendingPoint,
     pendingGrave: () => state.pendingGrave,
     features: () => state.features,
@@ -137,6 +143,8 @@ export function mountEditor(container, ctx) {
     if (clearDraft) {
       state.draft = null;
       state.draftClosed = false;
+      state.curveMode = false;
+      state.curveHandles = [];
       state.pendingPoint = null;
       state.pendingGrave = null;
     }
@@ -401,12 +409,63 @@ export function mountEditor(container, ctx) {
         canvas.overlay.append(c);
       });
     }
+    // Render curve handles for roads/pathways when in curve mode
+    if (state.curveMode && state.draft && state.curveHandles && state.curveHandles.length > 0) {
+      state.curveHandles.forEach((handle, i) => {
+        const c = document.createElementNS(NS, 'circle');
+        c.setAttribute('cx', String(handle.x));
+        c.setAttribute('cy', String(handle.y));
+        c.setAttribute('r', String(3.5 / z));
+        c.setAttribute('class', 'curve-handle');
+        c.setAttribute('data-index', String(i));
+        c.style.cursor = 'grab';
+        canvas.overlay.append(c);
+      });
+      // Draw lines from handles to their adjacent points for visualization
+      for (let i = 0; i < state.curveHandles.length; i++) {
+        const handle = state.curveHandles[i];
+        const p1 = state.draft[i];
+        const p2 = state.draft[i + 1];
+        const line = document.createElementNS(NS, 'line');
+        line.setAttribute('x1', String(p1.x));
+        line.setAttribute('y1', String(p1.y));
+        line.setAttribute('x2', String(handle.x));
+        line.setAttribute('y2', String(handle.y));
+        line.setAttribute('class', 'curve-guide');
+        line.setAttribute('stroke', '#ccc');
+        line.setAttribute('stroke-width', String(0.5 / z));
+        canvas.overlay.append(line);
+        const line2 = document.createElementNS(NS, 'line');
+        line2.setAttribute('x1', String(handle.x));
+        line2.setAttribute('y1', String(handle.y));
+        line2.setAttribute('x2', String(p2.x));
+        line2.setAttribute('y2', String(p2.y));
+        line2.setAttribute('class', 'curve-guide');
+        line2.setAttribute('stroke', '#ccc');
+        line2.setAttribute('stroke-width', String(0.5 / z));
+        canvas.overlay.append(line2);
+      }
+    }
   }
 
   // Pointer handling.
 
   /** @param {PointerEvent} e @param {{x:number,y:number}} v @param {Element | null} target */
   function onDown(e, v, target) {
+    // Double-click to close drawing for roads/pathways
+    if (e.detail === 2 && (state.tool === 'road' || state.tool === 'pathway')) {
+      if (state.draft && state.draft.length >= 2) {
+        closeDraft();
+        return;
+      }
+    }
+    // Handle curve handle dragging for roads/pathways
+    const curveHandle = target?.closest?.('[data-index].curve-handle');
+    if (curveHandle && state.curveMode && canWrite) {
+      const index = Number(curveHandle.getAttribute('data-index'));
+      state.drag = { kind: 'curve-handle', index, last: v };
+      return;
+    }
     const handle = target?.closest?.('[data-index][data-owner]');
     if (handle) {
       state.selection = handle.getAttribute('data-owner');
@@ -423,6 +482,10 @@ export function mountEditor(container, ctx) {
       return;
     }
     if (state.tool === 'line' || state.tool === 'pair') {
+      if (canWrite) addDraftPoint(v);
+      return;
+    }
+    if (state.tool === 'road' || state.tool === 'pathway') {
       if (canWrite) addDraftPoint(v);
       return;
     }
@@ -475,7 +538,15 @@ export function mountEditor(container, ctx) {
     const d = state.drag;
     if (state.draft) renderOverlay();
     if (!d) return;
-    if (d.kind === 'vertex' && canWrite) {
+    if (d.kind === 'curve-handle' && canWrite) {
+      // Update curve handle position
+      const dx = v.x - d.last.x;
+      const dy = v.y - d.last.y;
+      state.curveHandles[d.index].x += dx;
+      state.curveHandles[d.index].y += dy;
+      d.last = v;
+      renderOverlay();
+    } else if (d.kind === 'vertex' && canWrite) {
       const scene = snapScene(d.id);
       const p = snapPoint(v, { zoom: canvas.viewport.zoom, ...scene }, state.snap);
       commit(moveVertexCommand(doc, d.id, d.index, p, `vtx:${d.id}:${d.index}`), {
@@ -557,15 +628,41 @@ export function mountEditor(container, ctx) {
   function closeDraft() {
     if (!state.draft || state.draft.length < minDraftPoints()) return;
     state.draftClosed = true;
+    // Initialize curve handles for roads/pathways
+    if ((state.tool === 'road' || state.tool === 'pathway') && state.draft.length >= 2) {
+      state.curveMode = true;
+      state.curveHandles = initializeCurveHandles(state.draft);
+    }
     renderOverlay();
     renderPanels(); // shows the label form
   }
 
-  /** Snap targets from visible, unlocked polygons and polylines. */
+  /**
+   * Initialize control points for Bezier curves (one per segment).
+   * @param {Array<{x: number, y: number}>} points
+   * @returns {Array<{x: number, y: number}>}
+   */
+  function initializeCurveHandles(points) {
+    const handles = [];
+    for (let i = 0; i < points.length - 1; i++) {
+      const p1 = points[i];
+      const p2 = points[i + 1];
+      // Place handle at midpoint, slightly perpendicular to line
+      handles.push({
+        x: (p1.x + p2.x) / 2,
+        y: (p1.y + p2.y) / 2,
+      });
+    }
+    return handles;
+  }
+
+  /** Snap targets from visible, unlocked geometry. */
   function snapScene(excludeId) {
     const vertices = [];
     const segments = [];
     if (!doc) return { vertices, segments };
+
+    // Collect from polygons and polylines (sections, lines, features)
     for (const node of walkElements(doc.documentElement)) {
       const layer = nearestLayer(node);
       if (!layer || state.locked.has(layer) || state.visible[layer] === false) continue;
@@ -577,6 +674,31 @@ export function mountEditor(container, ctx) {
         segments.push({ a: pts[i], b: pts[(i + 1) % pts.length] });
       }
     }
+
+    // Collect from roads and pathways (paths) - only for road/pathway tools
+    if (state.tool === 'road' || state.tool === 'pathway') {
+      // Determine which path kinds this tool should snap to
+      const allowedKinds = state.tool === 'pathway' ? ['road', 'pathway'] : ['road'];
+
+      for (const node of walkElements(doc.documentElement)) {
+        if (node.nodeName !== 'path') continue;
+        const kind = node.getAttribute('data-kind');
+        if (!allowedKinds.includes(kind)) continue;
+
+        const layer = nearestLayer(node);
+        if (!layer || state.locked.has(layer) || state.visible[layer] === false) continue;
+        if (node.getAttribute('id') === excludeId) continue;
+
+        const pts = getPathPoints(node);
+        vertices.push(...pts);
+
+        // Add segments between consecutive points (not looping like polygon)
+        for (let i = 0; i < pts.length - 1; i++) {
+          segments.push({ a: pts[i], b: pts[i + 1] });
+        }
+      }
+    }
+
     return { vertices, segments };
   }
 
@@ -798,13 +920,13 @@ export function mountEditor(container, ctx) {
         disabled: canWrite ? undefined : '',
         onclick: () => setTool('section'),
       }),
-      ...['line', 'pair', 'grave', 'feature'].map((tool) =>
+      ...['line', 'pair', 'grave', 'feature', 'road', 'pathway'].map((tool) =>
         el('button', {
           type: 'button',
           'data-tool': tool,
           'aria-pressed': String(state.tool === tool),
           text: t(
-            { line: 'toolLine', pair: 'toolPair', grave: 'toolGrave', feature: 'toolFeature' }[
+            { line: 'toolLine', pair: 'toolPair', grave: 'toolGrave', feature: 'toolFeature', road: 'toolRoad', pathway: 'toolPathway' }[
               tool
             ],
           ),
@@ -928,43 +1050,45 @@ export function mountEditor(container, ctx) {
       const kind = layer.getAttribute('data-layer');
       items.push(
         el('li', { class: 'layer-row' }, [
-          el('label', {}, [
+          el('div', { class: 'layer-controls' }, [
             el('input', {
               type: 'checkbox',
               checked: state.visible[kind] ? '' : undefined,
+              'aria-label': t('layerVisible'),
+              title: t('layerVisible'),
               onchange: (e) => {
                 state.visible[kind] = e.target.checked;
                 render();
               },
             }),
-            ' ' + (layer.getAttribute('data-name') || kind),
-          ]),
-          el('label', { class: 'toggle' }, [
             el('input', {
               type: 'checkbox',
               checked: state.locked.has(kind) ? '' : undefined,
               'aria-label': t('layerLocked'),
+              title: t('layerLocked'),
               onchange: (e) => {
                 e.target.checked ? state.locked.add(kind) : state.locked.delete(kind);
                 renderLayers();
               },
             }),
-            t('layerLocked'),
+            el('button', {
+              type: 'button',
+              'aria-label': t('layerUp'),
+              title: t('layerUp'),
+              disabled: canWrite ? undefined : '',
+              text: '▲',
+              onclick: () => moveLayer(kind, -1),
+            }),
+            el('button', {
+              type: 'button',
+              'aria-label': t('layerDown'),
+              title: t('layerDown'),
+              disabled: canWrite ? undefined : '',
+              text: '▼',
+              onclick: () => moveLayer(kind, 1),
+            }),
           ]),
-          el('button', {
-            type: 'button',
-            'aria-label': t('layerUp'),
-            disabled: canWrite ? undefined : '',
-            text: '▲',
-            onclick: () => moveLayer(kind, -1),
-          }),
-          el('button', {
-            type: 'button',
-            'aria-label': t('layerDown'),
-            disabled: canWrite ? undefined : '',
-            text: '▼',
-            onclick: () => moveLayer(kind, 1),
-          }),
+          el('span', { class: 'layer-name' }, [layer.getAttribute('data-name') || kind]),
         ]),
       );
     }
@@ -1336,7 +1460,15 @@ export function mountEditor(container, ctx) {
           error: t('saveError'),
         }[autosave.status] ?? '')
       : '';
-    status.textContent = `x ${state.pointer.x.toFixed(2)} · y ${state.pointer.y.toFixed(2)} · ${t('zoomLabel')} ${Math.round(vp.zoom * 100)} % · ${saveState}${state.message ? ' · ' + state.message : ''}`;
+    
+    let distanceInfo = '';
+    if ((state.tool === 'road' || state.tool === 'pathway') && state.draft && state.draft.length > 0) {
+      const first = state.draft[0];
+      const dist = Math.hypot(first.x - state.pointer.x, first.y - state.pointer.y);
+      distanceInfo = ` · ${t('distanceToClose')}: ${dist.toFixed(1)} ${t('units')}`;
+    }
+    
+    status.textContent = `x ${state.pointer.x.toFixed(2)} · y ${state.pointer.y.toFixed(2)} · ${t('zoomLabel')} ${Math.round(vp.zoom * 100)} %${distanceInfo} · ${saveState}${state.message ? ' · ' + state.message : ''}`;
     if (autosave?.status === 'conflict') showConflict();
     else if (banner.dataset.kind === 'conflict') hideBanner();
   }
