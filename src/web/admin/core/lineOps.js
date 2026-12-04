@@ -105,6 +105,8 @@ export function createRowCommand(doc, { section, line, points }) {
       'data-side': 'single',
       'data-start': String(start),
       'data-end': String(end),
+      'data-entry-edge': String(start),
+      'data-headstone-edge': String(end),
       points: formatPoints(points),
     },
   });
@@ -148,6 +150,8 @@ export function createMultiRowsCommand(doc, { section, startLine, rowCount, grav
           el.setAttribute('data-side', 'single');
           el.setAttribute('data-start', String(start));
           el.setAttribute('data-end', String(end));
+          el.setAttribute('data-entry-edge', String(start));
+          el.setAttribute('data-headstone-edge', String(end));
           if (Number.isInteger(graveCount) && graveCount >= 1) {
             el.setAttribute('data-grave-count', String(graveCount));
           }
@@ -165,6 +169,11 @@ export function createMultiRowsCommand(doc, { section, startLine, rowCount, grav
 }
 
 /**
+ * @deprecated Rivipari (pair) functionality is deprecated.
+ * Side a/b split rows are no longer created through the UI.
+ * This code is preserved for backward compatibility with existing maps
+ * that may contain split rows. Use Rivi with entry/headstone toggle instead.
+ * 
  * Splits a single row into two rows `a` and `b` that share a midline. The
  * original element is removed; undo puts it back at the same place.
  *
@@ -262,6 +271,70 @@ export function rotateRowEdgesCommand(doc, id) {
     'Kierrä sivut',
   );
 }
+
+/**
+ * Sets which edge is the entry point (green visualization).
+ * @param {any} doc
+ * @param {string} id
+ * @param {number} edgeIndex - Edge number to set as entry
+ */
+export function setEntryEdgeCommand(doc, id, edgeIndex) {
+  const node = resolve(doc, id);
+  if (!node) throw new Error('row not found');
+  const pts = getPoints(node);
+  if (!Number.isInteger(edgeIndex) || edgeIndex < 0 || edgeIndex >= pts.length) {
+    throw new Error(`edge index must be 0..${pts.length - 1}`);
+  }
+  return setAttributesCommand(
+    doc,
+    id,
+    { 'data-entry-edge': String(edgeIndex) },
+    'Aseta pääsy',
+  );
+}
+
+/**
+ * Sets which edge is the headstone side (black visualization).
+ * @param {any} doc
+ * @param {string} id
+ * @param {number} edgeIndex - Edge number to set as headstone
+ */
+export function setHeadstoneEdgeCommand(doc, id, edgeIndex) {
+  const node = resolve(doc, id);
+  if (!node) throw new Error('row not found');
+  const pts = getPoints(node);
+  if (!Number.isInteger(edgeIndex) || edgeIndex < 0 || edgeIndex >= pts.length) {
+    throw new Error(`edge index must be 0..${pts.length - 1}`);
+  }
+  return setAttributesCommand(
+    doc,
+    id,
+    { 'data-headstone-edge': String(edgeIndex) },
+    'Aseta hautakivet',
+  );
+}
+
+/**
+ * Validation: check if entry and headstone edges are different.
+ * Returns error message if same, null if valid.
+ * @param {any} node
+ * @returns {string | null}
+ */
+export function validateEdgeSelection(node) {
+  if (!node) return null;
+  const entryEdge = node.getAttribute('data-entry-edge');
+  const headstoneEdge = node.getAttribute('data-headstone-edge');
+  if (entryEdge === headstoneEdge) {
+    return '⚠️ Pääsy ja hautakivet ovat samalla sivulla! Valitse eri sivut.';
+  }
+  return null;
+}
+
+/**
+ * @deprecated Rivipari (pair) functionality is deprecated.
+ * Side a/b split rows are no longer created through the UI.
+ * This code is preserved for backward compatibility with existing maps
+ * that may contain split rows. Use Rivi with entry/headstone toggle instead.
 
 /**
  * Preview of grave places along a row's centre line: `[{ place, x, y }]` for

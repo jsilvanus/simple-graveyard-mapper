@@ -481,7 +481,7 @@ export function mountEditor(container, ctx) {
       addDraftPoint(v);
       return;
     }
-    if (state.tool === 'line' || state.tool === 'pair') {
+    if (state.tool === 'line') {
       if (canWrite) addDraftPoint(v);
       return;
     }
@@ -920,13 +920,13 @@ export function mountEditor(container, ctx) {
         disabled: canWrite ? undefined : '',
         onclick: () => setTool('section'),
       }),
-      ...['line', 'pair', 'grave', 'feature', 'road', 'pathway'].map((tool) =>
+      ...['line', 'grave', 'feature', 'road', 'pathway'].map((tool) =>
         el('button', {
           type: 'button',
           'data-tool': tool,
           'aria-pressed': String(state.tool === tool),
           text: t(
-            { line: 'toolLine', pair: 'toolPair', grave: 'toolGrave', feature: 'toolFeature', road: 'toolRoad', pathway: 'toolPathway' }[
+            { line: 'toolLine', grave: 'toolGrave', feature: 'toolFeature', road: 'toolRoad', pathway: 'toolPathway' }[
               tool
             ],
           ),

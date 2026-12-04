@@ -15,6 +15,9 @@ import {
   createRowCommand,
   flipRowCommand,
   rotateRowEdgesCommand,
+  setEntryEdgeCommand,
+  setHeadstoneEdgeCommand,
+  validateEdgeSelection,
   sectionAt,
   setFeatureNameCommand,
   splitRowCommand,
@@ -452,9 +455,39 @@ export function createRowFeaturePanels(deps) {
     return form;
   }
 
+  /**
+   * Extract points array from a polygon element.
+   * @param {Element} node - The polygon element
+   * @returns {Array<{x: number, y: number}>} Array of points
+   */
+  function getPoints(node) {
+    const pointsAttr = node.getAttribute('points');
+    if (!pointsAttr) return [];
+    const nums = pointsAttr
+      .trim()
+      .split(/[\s,]+/)
+      .map(Number)
+      .filter(n => !isNaN(n));
+    const points = [];
+    for (let i = 0; i + 1 < nums.length; i += 2) {
+      points.push({ x: nums[i], y: nums[i + 1] });
+    }
+    return points;
+  }
+
   /** Panel for a selected line row: section, line, side, count, flip, rotate, split, place range. */
   function rowPanel(node) {
     const id = node.getAttribute('id');
+    if (!id) return [];
+
+    const pts = getPoints(node);
+    const edgeCount = pts.length;
+    const currentEntryEdge = Number(node.getAttribute('data-entry-edge') ?? 0);
+    const currentHeadstoneEdge = Number(node.getAttribute('data-headstone-edge') ?? (edgeCount - 1));
+
+    // Validate edge selection
+    const conflict = validateEdgeSelection(node);
+
     const secInput = el('input', {
       type: 'text',
       maxlength: '40',
@@ -480,35 +513,6 @@ export function createRowFeaturePanels(deps) {
         }
       },
     });
-    const sideSelect = el(
-      'select',
-      {
-        disabled: canWrite ? undefined : '',
-        'aria-label': t('rowSide'),
-        onchange: (e) => {
-          deps.commit(
-            setAttributesCommand(deps.doc(), id, { 'data-side': e.target.value }, t('rowSide')),
-          );
-        },
-      },
-      [
-        el('option', {
-          value: 'single',
-          text: t('rowSideSingle'),
-          selected: node.getAttribute('data-side') === 'single' ? '' : undefined,
-        }),
-        el('option', {
-          value: 'a',
-          text: t('rowSideA'),
-          selected: node.getAttribute('data-side') === 'a' ? '' : undefined,
-        }),
-        el('option', {
-          value: 'b',
-          text: t('rowSideB'),
-          selected: node.getAttribute('data-side') === 'b' ? '' : undefined,
-        }),
-      ],
-    );
     const count = el('input', {
       type: 'number',
       min: '1',
@@ -525,12 +529,83 @@ export function createRowFeaturePanels(deps) {
         deps.commit(setAttributesCommand(deps.doc(), id, changes, t('rowCount')));
       },
     });
+
+    // Entry edge selector
+    const entryEdgeSelect = el(
+      'select',
+      {
+        disabled: canWrite ? undefined : '',
+        'aria-label': t('entryEdge'),
+        onchange: (e) => {
+          const edgeIdx = Number(e.target.value);
+          deps.commit(setEntryEdgeCommand(deps.doc(), id, edgeIdx));
+        },
+      },
+      Array.from({ length: edgeCount }, (_, i) =>
+        el('option', {
+          value: String(i),
+          text: `${t('edge')} ${i}`,
+          selected: i === currentEntryEdge ? '' : undefined,
+        }),
+      ),
+    );
+
+    // Headstone edge selector
+    const headstoneEdgeSelect = el(
+      'select',
+      {
+        disabled: canWrite ? undefined : '',
+        'aria-label': t('headstoneEdge'),
+        onchange: (e) => {
+          const edgeIdx = Number(e.target.value);
+          deps.commit(setHeadstoneEdgeCommand(deps.doc(), id, edgeIdx));
+        },
+      },
+      Array.from({ length: edgeCount }, (_, i) =>
+        el('option', {
+          value: String(i),
+          text: `${t('edge')} ${i}`,
+          selected: i === currentHeadstoneEdge ? '' : undefined,
+        }),
+      ),
+    );
+
+    // Warning message (if conflict)
+    const warningBox = conflict
+      ? el('div', { class: 'edge-conflict-warning', role: 'alert' }, [conflict])
+      : el('div', { hidden: '' });
+
     const children = [
       el('label', {}, [t('rowSection'), secInput]),
       el('label', {}, [t('rowLine'), lineInput]),
-      el('label', {}, [t('rowSide'), sideSelect]),
       el('label', {}, [t('rowCount'), count]),
       el('p', { class: 'hint', text: t('rowsCountHint') }),
+      el('hr'),
+      el('h4', { text: t('rowSideConfiguration') }),
+      el(
+        'label',
+        { style: 'display: flex; align-items: center; gap: 0.5em;' },
+        [
+          el('span', {
+            style: 'display: inline-block; width: 1em; height: 1em; background: #28a745; border-radius: 2px;',
+          }),
+          t('entryEdge'),
+          entryEdgeSelect,
+        ],
+      ),
+      el(
+        'label',
+        { style: 'display: flex; align-items: center; gap: 0.5em;' },
+        [
+          el('span', {
+            style: 'display: inline-block; width: 1em; height: 1em; background: #000000; border-radius: 2px;',
+          }),
+          t('headstoneEdge'),
+          headstoneEdgeSelect,
+        ],
+      ),
+      warningBox,
+      el('hr'),
       el('button', {
         type: 'button',
         text: t('rowFlip'),
@@ -544,7 +619,22 @@ export function createRowFeaturePanels(deps) {
         onclick: () => deps.commit(rotateRowEdgesCommand(deps.doc(), id)),
       }),
     ];
-    if (node.getAttribute('data-side') === 'single') {
+
+    // Legacy: Show split button only if data-side is not 'single' (backward compat)
+    if (node.getAttribute('data-side') !== 'single') {
+      children.push(
+        el('hr'),
+        el('p', { class: 'hint', text: '⚠️ This row uses legacy split format (a/b sides). Consider converting to single-side with entry/headstone toggle.' }),
+        el('button', {
+          type: 'button',
+          text: 'Convert from Split (Legacy)',
+          disabled: canWrite ? undefined : '',
+          onclick: () => {
+            showBanner('Migration tool coming soon');
+          },
+        }),
+      );
+    } else if (node.getAttribute('data-side') === 'single') {
       children.push(
         el('button', {
           type: 'button',
@@ -559,37 +649,6 @@ export function createRowFeaturePanels(deps) {
             }
           },
         }),
-      );
-    } else {
-      const from = el('input', {
-        type: 'number',
-        min: '1',
-        value: node.getAttribute('data-place-from') ?? '',
-        'aria-label': t('rowPlaceFrom'),
-      });
-      const to = el('input', {
-        type: 'number',
-        min: '1',
-        value: node.getAttribute('data-place-to') ?? '',
-        'aria-label': t('rowPlaceTo'),
-      });
-      const save = () =>
-        deps.commit(
-          setAttributesCommand(
-            deps.doc(),
-            id,
-            {
-              'data-place-from': from.value ? String(Number(from.value)) : null,
-              'data-place-to': to.value ? String(Number(to.value)) : null,
-            },
-            t('rowPlaceFrom'),
-          ),
-        );
-      from.onchange = save;
-      to.onchange = save;
-      children.push(
-        el('label', {}, [t('rowPlaceFrom'), from]),
-        el('label', {}, [t('rowPlaceTo'), to]),
       );
     }
     return children;
@@ -793,7 +852,7 @@ export function createRowFeaturePanels(deps) {
         }
         layer.appendChild(node);
       },
-      undo(target) {
+      undo() {
         node?.remove();
       },
     };
