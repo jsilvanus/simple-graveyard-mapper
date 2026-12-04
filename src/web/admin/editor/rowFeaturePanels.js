@@ -852,7 +852,7 @@ export function createRowFeaturePanels(deps) {
         }
         layer.appendChild(node);
       },
-      undo(target) {
+      undo() {
         node?.remove();
       },
     };
