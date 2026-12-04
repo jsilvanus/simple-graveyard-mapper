@@ -36,6 +36,7 @@ const GEOMETRY_TAGS = new Set(['polygon', 'polyline', 'path', 'circle']);
 const LAYER_ORDER = [
   'background',
   'sections',
+  'roads',
   'lines',
   'graves',
   'buildings',
@@ -798,13 +799,13 @@ export function mountEditor(container, ctx) {
         disabled: canWrite ? undefined : '',
         onclick: () => setTool('section'),
       }),
-      ...['line', 'pair', 'grave', 'feature'].map((tool) =>
+      ...['line', 'pair', 'grave', 'feature', 'road'].map((tool) =>
         el('button', {
           type: 'button',
           'data-tool': tool,
           'aria-pressed': String(state.tool === tool),
           text: t(
-            { line: 'toolLine', pair: 'toolPair', grave: 'toolGrave', feature: 'toolFeature' }[
+            { line: 'toolLine', pair: 'toolPair', grave: 'toolGrave', feature: 'toolFeature', road: 'toolRoad' }[
               tool
             ],
           ),

@@ -16,6 +16,7 @@ export const MAX_ELEMENT_DEPTH = 32;
 export const LAYER_KINDS = [
   'background',
   'sections',
+  'roads',
   'lines',
   'graves',
   'buildings',
@@ -26,11 +27,12 @@ export const LAYER_KINDS = [
 ];
 
 /** Feature `data-kind` values; they carry names and geometry, text lives in the DB. */
-export const FEATURE_KINDS = ['building', 'tree', 'statue', 'path', 'area'];
+export const FEATURE_KINDS = ['building', 'tree', 'statue', 'path', 'area', 'waterSource', 'trashCan', 'infoScreen'];
 
 /** Which layer a drawn element with a given `data-kind` must sit in. */
 export const KIND_LAYER = {
   section: 'sections',
+  road: 'roads',
   line: 'lines',
   grave: 'graves',
   building: 'buildings',
@@ -38,6 +40,9 @@ export const KIND_LAYER = {
   statue: 'statues',
   path: 'paths',
   area: 'areas',
+  waterSource: 'buildings',
+  trashCan: 'buildings',
+  infoScreen: 'buildings',
 };
 
 /** Elements that draw something (and therefore need a `data-kind`). */
@@ -98,6 +103,7 @@ export const DATA_ATTRIBUTES = [
   'data-grave',
   'data-slot',
   'data-feature',
+  'data-id',
 ];
 
 /** Attributes whose numbers are rounded to 2 decimals on parse and serialize. */

@@ -7,6 +7,7 @@
 
 import { api, ApiError, mapPath } from '../api.js';
 import { t } from '../../shared/i18n/index.js';
+import { SVG_NAMESPACE } from '../../../shared/svg/schema.js';
 import {
   createFeatureElementCommand,
   createGravePointCommand,
@@ -75,6 +76,7 @@ export function createRowFeaturePanels(deps) {
     if (tool === 'line' || tool === 'pair') return rowForm(tool === 'pair');
     if (tool === 'grave') return graveForm();
     if (tool === 'feature') return featureForm(deps.featureKind(), null);
+    if (tool === 'road') return roadForm();
     return null;
   }
 
@@ -261,6 +263,55 @@ export function createRowFeaturePanels(deps) {
       }
     }
     return null;
+  }
+
+  function roadForm() {
+    const points = deps.draft();
+    const msg = el('p', { class: 'error', role: 'alert' });
+    const hasName = el('label', {}, [
+      el('input', { type: 'checkbox', onchange: (e) => updateNameField(e.target.checked) }),
+      ' ' + t('roadName'),
+    ]);
+    const name = el('input', {
+      type: 'text',
+      maxlength: '100',
+      hidden: '',
+      'aria-label': t('roadName'),
+    });
+
+    const updateNameField = (checked) => {
+      name.hidden = !checked;
+      if (!checked) name.value = '';
+    };
+
+    return el(
+      'form',
+      {
+        onsubmit: (e) => {
+          e.preventDefault();
+          if (!points || points.length < 2) return (msg.textContent = t('roadNeedsPoints'));
+          try {
+            const id = getNextRoadId(deps.doc());
+            const cmd = createRoadCommand(deps.doc(), {
+              points,
+              id,
+              name: hasName.querySelector('input[type="checkbox"]').checked ? name.value.trim() : null,
+            });
+            deps.commit(cmd);
+            deps.afterChange({ clearDraft: true });
+          } catch (err) {
+            msg.textContent = err.message;
+          }
+        },
+      },
+      [
+        el('h3', { text: t('roadAdd') }),
+        hasName,
+        name,
+        el('button', { type: 'submit', text: t('roadAdd'), disabled: canWrite ? undefined : '' }),
+        msg,
+      ],
+    );
   }
 
   /**
@@ -657,6 +708,77 @@ export function createRowFeaturePanels(deps) {
   /** Whether a node is a line row, for the right panel. */
   const isRow = (node) => node.getAttribute('data-kind') === 'line';
   const isFeature = (node) => node.getAttribute('data-feature') !== null;
+
+  /**
+   * Get the next available road ID by scanning existing roads in the document.
+   * @param {any} doc
+   * @returns {number}
+   */
+  function getNextRoadId(doc) {
+    let maxId = 0;
+    for (const el of walkElements(doc.documentElement)) {
+      if (el.getAttribute('data-layer') === 'roads' && el.hasAttribute('data-id')) {
+        const id = Number(el.getAttribute('data-id'));
+        if (Number.isInteger(id) && id > maxId) maxId = id;
+      }
+    }
+    return maxId + 1;
+  }
+
+  /**
+   * Create a road/pathway element in the roads layer.
+   * @param {any} doc
+   * @param {{ points: Point[], id: number, name: string | null }} opts
+   */
+  function createRoadCommand(doc, { points, id, name }) {
+    const id_str = `r-${id}`;
+    let node = null;
+    const layerRef = { layer: 'roads' };
+
+    return {
+      label: t('roadAdd'),
+      do(target) {
+        const layer = target.documentElement.querySelector('[data-layer="roads"]');
+        if (!layer) throw new Error('roads layer not found');
+
+        if (!node) {
+          node = target.createElementNS(SVG_NAMESPACE, 'path');
+          node.setAttribute('id', id_str);
+          node.setAttribute('data-kind', 'road');
+          node.setAttribute('data-id', String(id));
+          if (name) {
+            node.setAttribute('data-name', name);
+          }
+
+          const pathData = formatRoadPath(points);
+          node.setAttribute('d', pathData);
+        }
+        layer.appendChild(node);
+      },
+      undo(target) {
+        node?.remove();
+      },
+    };
+  }
+
+  /**
+   * Format an array of points into SVG path data (polyline style).
+   * @param {Point[]} points
+   * @returns {string}
+   */
+  function formatRoadPath(points) {
+    if (points.length < 2) throw new Error('Road needs at least 2 points');
+    return 'M' + points.map((p) => `${formatNumber(p.x)},${formatNumber(p.y)}`).join('L');
+  }
+
+  /**
+   * Format a number to 2 decimal places (matching SVG schema).
+   * @param {number} num
+   * @returns {string}
+   */
+  function formatNumber(num) {
+    return Math.round(num * 100) / 100;
+  }
 
   return { draftForm, rowPanel, featurePanel, isRow, isFeature, mapPath };
 }
