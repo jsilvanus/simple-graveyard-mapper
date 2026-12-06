@@ -30,7 +30,26 @@ export const versionsPage = {
     page.className = 'versions-page';
     const h = document.createElement('h2');
     h.textContent = t('versionsTitle');
-    page.append(h, msg, list, viewer, diffBox);
+    
+    const importInput = document.createElement('input');
+    importInput.type = 'file';
+    importInput.accept = '.svg,image/svg+xml';
+    importInput.hidden = true;
+    importInput.addEventListener('change', onImportPicked);
+
+    const importButton = document.createElement('button');
+    importButton.type = 'button';
+    importButton.textContent = t('import');
+    importButton.disabled = canWrite ? undefined : '';
+    importButton.addEventListener('click', () => importInput.click());
+
+    const headerDiv = document.createElement('div');
+    headerDiv.style.display = 'flex';
+    headerDiv.style.justifyContent = 'space-between';
+    headerDiv.style.alignItems = 'center';
+    headerDiv.append(h, importButton);
+
+    page.append(headerDiv, msg, list, viewer, diffBox, importInput);
     container.append(page);
 
     const canvas = createCanvas(viewer);
@@ -52,7 +71,17 @@ export const versionsPage = {
         label.textContent = `${t('versionNo')} ${v.version_no} · ${v.note || '—'} · ${new Date(v.created_at).toLocaleString('fi-FI')}`;
         const open = button(t('openReadOnly'), () => showVersion(v.version_no));
         const cmp = button(t('compare'), () => compare(v.version_no));
-        row.append(label, open, cmp);
+        const exp = button(t('exportSvg'), async () => {
+          try {
+            const { version } = await api(`${base}map/versions/${v.version_no}`, {
+              signal: ctx.signal,
+            });
+            exportSvg(v.version_no, version.svg);
+          } catch (err) {
+            fail(err);
+          }
+        });
+        row.append(label, open, cmp, exp);
         if (canWrite) row.append(button(t('rollback'), () => rollback(v.version_no)));
         list.append(row);
       }
@@ -67,6 +96,15 @@ export const versionsPage = {
       } catch (err) {
         fail(err);
       }
+    }
+
+    function exportSvg(no, svgText) {
+      const link = document.createElement('a');
+      const blob = new Blob([svgText], { type: 'image/svg+xml' });
+      link.href = URL.createObjectURL(blob);
+      link.download = `graveyard-map-v${no}.svg`;
+      link.click();
+      URL.revokeObjectURL(link.href);
     }
 
     async function compare(no) {
@@ -117,6 +155,25 @@ export const versionsPage = {
         .split(/\s+/)
         .map(Number);
       canvas.fit({ minX: vb[0], minY: vb[1], maxX: vb[0] + vb[2], maxY: vb[1] + vb[3] });
+    }
+
+    async function onImportPicked(e) {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      const form = new FormData();
+      form.append('file', file);
+      try {
+        await api(`${base}map/import-version`, {
+          method: 'POST',
+          form,
+          signal: ctx.signal,
+        });
+        msg.textContent = t('importAsVersion');
+        await loadList();
+      } catch (err) {
+        fail(err);
+      }
+      importInput.value = '';
     }
 
     loadList().catch(fail);

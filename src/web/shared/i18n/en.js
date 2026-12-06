@@ -312,8 +312,10 @@ export const strings = {
   vertexY: 'y',
   selectSomething: 'Select a vertex or a section to edit it.',
   importLegacy: 'Import an older map',
+  import: 'Import map',
   importPick: 'Choose an SVG file',
   importDone: 'Import complete.',
+  importAsVersion: 'Version imported.',
   // Save and publish
   saved: 'Saved',
   saving: 'Saving…',
@@ -347,6 +349,7 @@ export const strings = {
   rollbackConfirm:
     'Restore the version? The working copy is replaced with the content of this version.',
   rollbackDone: 'Version restored as the working copy.',
+  exportSvg: 'Export as SVG',
   readOnly: 'Read-only',
   empty: 'No versions yet.',
   error: 'Error',
