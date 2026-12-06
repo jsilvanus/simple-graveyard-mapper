@@ -39,20 +39,19 @@ test.describe.serial('add vertex to polygon (edge-midpoint handles)', () => {
     await page.getByRole('button', { name: 'Lisää' }).click();
     await expect(page.locator('.layers [id="s-IV"]')).toHaveCount(1);
 
-    // Select the section.
+    // After creation the section is already selected; switch to select tool to confirm.
     await page.getByRole('button', { name: 'Valitse (V)' }).click();
-    await page.locator('.layers [id="s-IV"]').click({ force: true });
 
     // There should be 3 vertex handles and 3 edge-midpoint handles.
-    await expect(page.locator('.overlay .handle:not(.edge-midpoint)')).toHaveCount(3);
     await expect(page.locator('.overlay .handle.edge-midpoint')).toHaveCount(3);
+    await expect(page.locator('.overlay .handle:not(.edge-midpoint)')).toHaveCount(3);
 
     // Click the first edge-midpoint handle to insert a vertex.
     await page.locator('.overlay .handle.edge-midpoint').first().click({ force: true });
 
     // After insertion the polygon has 4 vertices, and 4 edge-midpoint handles.
-    await expect(page.locator('.overlay .handle:not(.edge-midpoint)')).toHaveCount(4);
     await expect(page.locator('.overlay .handle.edge-midpoint')).toHaveCount(4);
+    await expect(page.locator('.overlay .handle:not(.edge-midpoint)')).toHaveCount(4);
 
     // The change is autosaved.
     await expect(page.locator('.statusbar')).toContainText('Tallennettu', { timeout: 10_000 });
