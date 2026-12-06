@@ -65,8 +65,8 @@ test.describe.serial('editor: lines, grave points and features (P7)', () => {
     await page.getByLabel('Osa-alueen nimi (esim. II)').fill('II');
     await page.getByRole('button', { name: 'Lisää', exact: true }).click();
 
-    // A pair of rows, drawn as one polygon and split in two.
-    await page.getByRole('button', { name: 'Rivipari', exact: true }).click();
+    // One row, drawn as a polygon. The pair tool is deprecated; Rivi is the row tool.
+    await page.getByRole('button', { name: 'Rivi', exact: true }).click();
     for (const [fx, fy] of [
       [0.3, 0.5],
       [0.7, 0.5],
@@ -76,20 +76,17 @@ test.describe.serial('editor: lines, grave points and features (P7)', () => {
       await click(fx, fy);
     }
     await click(0.3, 0.5);
-    await expect(page.getByLabel('Osasto')).toHaveValue('II');
     await page.getByLabel('Rivin numero').fill('12');
-    await page.getByRole('button', { name: 'Lisää rivipari' }).click();
-    await expect(page.locator('.layers [id="l-II-12-a"]')).toHaveCount(1);
-    await expect(page.locator('.layers [id="l-II-12-b"]')).toHaveCount(1);
+    await page.getByLabel('Hautoja per rivi (valinnainen)').fill('10');
+    await page.getByRole('button', { name: 'Lisää rivi', exact: true }).click();
+    await expect(page.locator('.layers [id="l-II-12-single"]')).toHaveCount(1);
 
-    // Count and flip on side a.
-    await expect(page.getByLabel('Hautapaikkoja riviin')).toBeVisible();
-    await page.getByLabel('Hautapaikkoja riviin').fill('10');
-    await page.getByLabel('Hautapaikkoja riviin').press('Tab');
+    // Select the new row, then flip it.
+    await page.locator('.layers [id="l-II-12-single"]').click({ force: true });
     await page.getByRole('button', { name: 'Vaihda suunta' }).click();
     await expect(page.locator('.overlay .tick-label').first()).toBeAttached();
 
-    // Grave point inside side a, place 7, no slot.
+    // Grave point inside the row, place 7, no slot.
     await page.getByRole('button', { name: 'Hauta', exact: true }).click();
     await click(0.4, 0.53);
     await page.getByLabel('Paikka', { exact: true }).fill('7');
@@ -123,7 +120,7 @@ test.describe.serial('editor: lines, grave points and features (P7)', () => {
         WHERE g.slug = 'main' AND l.section = 'II' AND l.line = 12
         ORDER BY l.side`,
     );
-    expect(lines.map((r) => r.id)).toEqual(['l-II-12-a', 'l-II-12-b']);
+    expect(lines.map((r) => r.id)).toEqual(['l-II-12-single']);
     expect(lines[0].grave_count).toBe(10);
     expect(lines[0].start_index).not.toBe(lines[0].end_index);
     expect(lines[0].midline).toBeTruthy();
