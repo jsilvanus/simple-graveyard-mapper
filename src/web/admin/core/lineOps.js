@@ -120,7 +120,10 @@ export function createRowCommand(doc, { section, line, points }) {
  * @param {any} doc
  * @param {{ section: string, startLine: number, rowCount: number, graveCount?: number | null, points: { x: number, y: number }[] }} spec
  */
-export function createMultiRowsCommand(doc, { section, startLine, rowCount, graveCount = null, points }) {
+export function createMultiRowsCommand(
+  doc,
+  { section, startLine, rowCount, graveCount = null, points },
+) {
   if (!section) throw new Error('section is required');
   if (!Number.isInteger(startLine) || startLine < 1) {
     throw new Error('line must be a positive whole number');
@@ -173,7 +176,7 @@ export function createMultiRowsCommand(doc, { section, startLine, rowCount, grav
  * Side a/b split rows are no longer created through the UI.
  * This code is preserved for backward compatibility with existing maps
  * that may contain split rows. Use Rivi with entry/headstone toggle instead.
- * 
+ *
  * Splits a single row into two rows `a` and `b` that share a midline. The
  * original element is removed; undo puts it back at the same place.
  *
@@ -285,12 +288,7 @@ export function setEntryEdgeCommand(doc, id, edgeIndex) {
   if (!Number.isInteger(edgeIndex) || edgeIndex < 0 || edgeIndex >= pts.length) {
     throw new Error(`edge index must be 0..${pts.length - 1}`);
   }
-  return setAttributesCommand(
-    doc,
-    id,
-    { 'data-entry-edge': String(edgeIndex) },
-    'Aseta pääsy',
-  );
+  return setAttributesCommand(doc, id, { 'data-entry-edge': String(edgeIndex) }, 'Aseta pääsy');
 }
 
 /**

@@ -3,7 +3,12 @@
 import { hashToken, randomToken } from './crypto.js';
 import { isCimdClientId } from './cimd.js';
 import { tunnusGrantId } from './tunnus.js';
-import { ACCESS_TOKEN_TTL_S, MCP_SCOPE, MCP_TERMS_VERSION, REFRESH_TOKEN_TTL_S } from '../mcp/terms.js';
+import {
+  ACCESS_TOKEN_TTL_S,
+  MCP_SCOPE,
+  MCP_TERMS_VERSION,
+  REFRESH_TOKEN_TTL_S,
+} from '../mcp/terms.js';
 
 /**
  * @param {import('pg').Pool} pool

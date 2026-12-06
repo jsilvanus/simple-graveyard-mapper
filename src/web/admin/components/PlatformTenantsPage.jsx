@@ -17,12 +17,7 @@ function TenantRow({ tenant, onSave }) {
         <code>{tenant.slug}</code>
       </td>
       <td>
-        <input
-          type="text"
-          value={name}
-          maxLength={200}
-          onChange={(e) => setName(e.target.value)}
-        />
+        <input type="text" value={name} maxLength={200} onChange={(e) => setName(e.target.value)} />
       </td>
       <td>{formatDate(tenant.created_at)}</td>
       <td>

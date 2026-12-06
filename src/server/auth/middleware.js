@@ -89,7 +89,9 @@ export function requireRight(pool, right, { tenantParam = 'tenant', graveyardPar
         ? req.user.groupRights[tenantSlug]
         : [];
       const tenantGraveyardGroups =
-        graveyardSlug && req.user.graveyardGroupRights && Object.hasOwn(req.user.graveyardGroupRights, tenantSlug)
+        graveyardSlug &&
+        req.user.graveyardGroupRights &&
+        Object.hasOwn(req.user.graveyardGroupRights, tenantSlug)
           ? req.user.graveyardGroupRights[tenantSlug]
           : null;
       const graveyardGroupRights =

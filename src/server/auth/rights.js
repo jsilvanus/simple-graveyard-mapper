@@ -135,10 +135,6 @@ export function isPlatformAdmin(groups, platformAdminGroup) {
  * @param {{ groupRights?: string[], graveyardGroupRights?: string[], grantRights?: string[] }} input
  * @returns {string[]}
  */
-export function effectiveRights({
-  groupRights = [],
-  graveyardGroupRights = [],
-  grantRights = [],
-}) {
+export function effectiveRights({ groupRights = [], graveyardGroupRights = [], grantRights = [] }) {
   return expandRights([...groupRights, ...graveyardGroupRights, ...grantRights]);
 }

@@ -73,11 +73,13 @@ describe('MCP Tunnus OAuth configuration', () => {
   it('rejects non-https MCP_OAUTH_ISSUER in production and malformed URLs', () => {
     assert.throws(
       () => loadConfig({ ...baseProd, MCP_OAUTH_ISSUER: 'http://tunnus.internal' }),
-      (err) => err instanceof ConfigError && err.problems.some((p) => p.includes('MCP_OAUTH_ISSUER')),
+      (err) =>
+        err instanceof ConfigError && err.problems.some((p) => p.includes('MCP_OAUTH_ISSUER')),
     );
     assert.throws(
       () => loadConfig({ ...baseProd, MCP_OAUTH_ISSUER: 'not-a-url' }),
-      (err) => err instanceof ConfigError && err.problems.some((p) => p.includes('MCP_OAUTH_ISSUER')),
+      (err) =>
+        err instanceof ConfigError && err.problems.some((p) => p.includes('MCP_OAUTH_ISSUER')),
     );
   });
 });
