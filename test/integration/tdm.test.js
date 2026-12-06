@@ -113,7 +113,10 @@ describe('TDM reservation', () => {
         const res = await call(`/api/public${fill(path)}`);
         await res.arrayBuffer();
         assert.equal(res.headers.get('tdm-reservation'), '1', path);
-        assert.equal(res.headers.get('tdm-policy'), expectedPolicy, path);
+        // Global routes such as /catalog name no tenant, so they have no tenant policy.
+        if (path.includes(':tenant')) {
+          assert.equal(res.headers.get('tdm-policy'), expectedPolicy, path);
+        }
       }
     });
 
