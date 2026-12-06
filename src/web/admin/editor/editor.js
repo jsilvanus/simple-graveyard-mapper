@@ -5,7 +5,13 @@
  * draws and forwards pointer events.
  */
 
-import { centreLine, findOverlaps, parse, publicView, serialize } from '../../../shared/svg/index.js';
+import {
+  centreLine,
+  findOverlaps,
+  parse,
+  publicView,
+  serialize,
+} from '../../../shared/svg/index.js';
 import { attributeNames, walkElements } from '../../../shared/svg/xml.js';
 import { api, ApiError, mapPath } from '../api.js';
 import { t } from '../../shared/i18n/index.js';
@@ -926,9 +932,13 @@ export function mountEditor(container, ctx) {
           'data-tool': tool,
           'aria-pressed': String(state.tool === tool),
           text: t(
-            { line: 'toolLine', grave: 'toolGrave', feature: 'toolFeature', road: 'toolRoad', pathway: 'toolPathway' }[
-              tool
-            ],
+            {
+              line: 'toolLine',
+              grave: 'toolGrave',
+              feature: 'toolFeature',
+              road: 'toolRoad',
+              pathway: 'toolPathway',
+            }[tool],
           ),
           disabled: canWrite ? undefined : '',
           onclick: () => setTool(tool),
@@ -1413,10 +1423,16 @@ export function mountEditor(container, ctx) {
     if (doc) {
       const { sectionOverlaps, lineOverlaps } = findOverlaps(doc);
       for (const { a, b } of sectionOverlaps) {
-        overlapWarnings.push({ id: a.id || b.id, message: `Section "${a.label}" overlaps "${b.label}"` });
+        overlapWarnings.push({
+          id: a.id || b.id,
+          message: `Section "${a.label}" overlaps "${b.label}"`,
+        });
       }
       for (const { a, b } of lineOverlaps) {
-        overlapWarnings.push({ id: a.id || b.id, message: `Row "${a.label}" overlaps "${b.label}"` });
+        overlapWarnings.push({
+          id: a.id || b.id,
+          message: `Row "${a.label}" overlaps "${b.label}"`,
+        });
       }
     }
     const allWarnings = [...warnings, ...overlapWarnings];
@@ -1460,14 +1476,18 @@ export function mountEditor(container, ctx) {
           error: t('saveError'),
         }[autosave.status] ?? '')
       : '';
-    
+
     let distanceInfo = '';
-    if ((state.tool === 'road' || state.tool === 'pathway') && state.draft && state.draft.length > 0) {
+    if (
+      (state.tool === 'road' || state.tool === 'pathway') &&
+      state.draft &&
+      state.draft.length > 0
+    ) {
       const first = state.draft[0];
       const dist = Math.hypot(first.x - state.pointer.x, first.y - state.pointer.y);
       distanceInfo = ` · ${t('distanceToClose')}: ${dist.toFixed(1)} ${t('units')}`;
     }
-    
+
     status.textContent = `x ${state.pointer.x.toFixed(2)} · y ${state.pointer.y.toFixed(2)} · ${t('zoomLabel')} ${Math.round(vp.zoom * 100)} %${distanceInfo} · ${saveState}${state.message ? ' · ' + state.message : ''}`;
     if (autosave?.status === 'conflict') showConflict();
     else if (banner.dataset.kind === 'conflict') hideBanner();

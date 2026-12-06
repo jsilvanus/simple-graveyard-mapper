@@ -22,7 +22,11 @@ import {
   setFeatureNameCommand,
   splitRowCommand,
 } from '../core/lineOps.js';
-import { removeElementCommand, setAttributesCommand, snapNearbyCornersCommand } from '../core/editOps.js';
+import {
+  removeElementCommand,
+  setAttributesCommand,
+  snapNearbyCornersCommand,
+} from '../core/editOps.js';
 import { formatBezierPath } from '../core/geometry.js';
 import { moveAvailability, reorderPlan } from './photoOrder.js';
 import { pointInPolygon } from '../../../shared/svg/geometry.js';
@@ -315,7 +319,8 @@ export function createRowFeaturePanels(deps) {
       {
         onsubmit: (e) => {
           e.preventDefault();
-          if (!points || points.length < 2) return (msg.textContent = t(isPathway ? 'pathwayNeedsPoints' : 'roadNeedsPoints'));
+          if (!points || points.length < 2)
+            return (msg.textContent = t(isPathway ? 'pathwayNeedsPoints' : 'roadNeedsPoints'));
           try {
             const id = getNextRoadId(deps.doc(), kind);
             const curveHandles = deps.curveHandles();
@@ -323,7 +328,9 @@ export function createRowFeaturePanels(deps) {
               kind,
               points,
               id,
-              name: hasName.querySelector('input[type="checkbox"]').checked ? name.value.trim() : null,
+              name: hasName.querySelector('input[type="checkbox"]').checked
+                ? name.value.trim()
+                : null,
               curveHandles: curveHandles && curveHandles.length > 0 ? curveHandles : null,
             });
             deps.commit(cmd);
@@ -338,7 +345,11 @@ export function createRowFeaturePanels(deps) {
         hasName,
         name,
         snapBtn,
-        el('button', { type: 'submit', text: isPathway ? t('pathwayAdd') : t('roadAdd'), disabled: canWrite ? undefined : '' }),
+        el('button', {
+          type: 'submit',
+          text: isPathway ? t('pathwayAdd') : t('roadAdd'),
+          disabled: canWrite ? undefined : '',
+        }),
         msg,
       ],
     );
@@ -467,7 +478,7 @@ export function createRowFeaturePanels(deps) {
       .trim()
       .split(/[\s,]+/)
       .map(Number)
-      .filter(n => !isNaN(n));
+      .filter((n) => !isNaN(n));
     const points = [];
     for (let i = 0; i + 1 < nums.length; i += 2) {
       points.push({ x: nums[i], y: nums[i + 1] });
@@ -483,7 +494,7 @@ export function createRowFeaturePanels(deps) {
     const pts = getPoints(node);
     const edgeCount = pts.length;
     const currentEntryEdge = Number(node.getAttribute('data-entry-edge') ?? 0);
-    const currentHeadstoneEdge = Number(node.getAttribute('data-headstone-edge') ?? (edgeCount - 1));
+    const currentHeadstoneEdge = Number(node.getAttribute('data-headstone-edge') ?? edgeCount - 1);
 
     // Validate edge selection
     const conflict = validateEdgeSelection(node);
@@ -496,7 +507,8 @@ export function createRowFeaturePanels(deps) {
       'aria-label': t('rowSection'),
       onchange: (e) => {
         const v = e.target.value.trim();
-        if (v) deps.commit(setAttributesCommand(deps.doc(), id, { 'data-section': v }, t('rowSection')));
+        if (v)
+          deps.commit(setAttributesCommand(deps.doc(), id, { 'data-section': v }, t('rowSection')));
       },
     });
     const lineInput = el('input', {
@@ -509,7 +521,9 @@ export function createRowFeaturePanels(deps) {
       onchange: (e) => {
         const v = Math.floor(Number(e.target.value));
         if (Number.isInteger(v) && v >= 1) {
-          deps.commit(setAttributesCommand(deps.doc(), id, { 'data-line': String(v) }, t('rowLine')));
+          deps.commit(
+            setAttributesCommand(deps.doc(), id, { 'data-line': String(v) }, t('rowLine')),
+          );
         }
       },
     });
@@ -582,28 +596,22 @@ export function createRowFeaturePanels(deps) {
       el('p', { class: 'hint', text: t('rowsCountHint') }),
       el('hr'),
       el('h4', { text: t('rowSideConfiguration') }),
-      el(
-        'label',
-        { style: 'display: flex; align-items: center; gap: 0.5em;' },
-        [
-          el('span', {
-            style: 'display: inline-block; width: 1em; height: 1em; background: #28a745; border-radius: 2px;',
-          }),
-          t('entryEdge'),
-          entryEdgeSelect,
-        ],
-      ),
-      el(
-        'label',
-        { style: 'display: flex; align-items: center; gap: 0.5em;' },
-        [
-          el('span', {
-            style: 'display: inline-block; width: 1em; height: 1em; background: #000000; border-radius: 2px;',
-          }),
-          t('headstoneEdge'),
-          headstoneEdgeSelect,
-        ],
-      ),
+      el('label', { style: 'display: flex; align-items: center; gap: 0.5em;' }, [
+        el('span', {
+          style:
+            'display: inline-block; width: 1em; height: 1em; background: #28a745; border-radius: 2px;',
+        }),
+        t('entryEdge'),
+        entryEdgeSelect,
+      ]),
+      el('label', { style: 'display: flex; align-items: center; gap: 0.5em;' }, [
+        el('span', {
+          style:
+            'display: inline-block; width: 1em; height: 1em; background: #000000; border-radius: 2px;',
+        }),
+        t('headstoneEdge'),
+        headstoneEdgeSelect,
+      ]),
       warningBox,
       el('hr'),
       el('button', {
@@ -624,7 +632,10 @@ export function createRowFeaturePanels(deps) {
     if (node.getAttribute('data-side') !== 'single') {
       children.push(
         el('hr'),
-        el('p', { class: 'hint', text: '⚠️ This row uses legacy split format (a/b sides). Consider converting to single-side with entry/headstone toggle.' }),
+        el('p', {
+          class: 'hint',
+          text: '⚠️ This row uses legacy split format (a/b sides). Consider converting to single-side with entry/headstone toggle.',
+        }),
         el('button', {
           type: 'button',
           text: 'Convert from Split (Legacy)',

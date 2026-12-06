@@ -28,7 +28,16 @@ export const LAYER_KINDS = [
 ];
 
 /** Feature `data-kind` values; they carry names and geometry, text lives in the DB. */
-export const FEATURE_KINDS = ['building', 'tree', 'statue', 'path', 'area', 'waterSource', 'trashCan', 'infoScreen'];
+export const FEATURE_KINDS = [
+  'building',
+  'tree',
+  'statue',
+  'path',
+  'area',
+  'waterSource',
+  'trashCan',
+  'infoScreen',
+];
 
 /** Which layer a drawn element with a given `data-kind` must sit in. */
 export const KIND_LAYER = {

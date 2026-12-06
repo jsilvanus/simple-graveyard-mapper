@@ -132,14 +132,20 @@ export function App() {
                       tenants.length > 1 ? (
                         <optgroup key={tenant.slug} label={tenant.name}>
                           {tenant.graveyards.map((g) => (
-                            <option key={`${tenant.slug}/${g.slug}`} value={`${tenant.slug}/${g.slug}`}>
+                            <option
+                              key={`${tenant.slug}/${g.slug}`}
+                              value={`${tenant.slug}/${g.slug}`}
+                            >
                               {g.name}
                             </option>
                           ))}
                         </optgroup>
                       ) : (
                         tenant.graveyards.map((g) => (
-                          <option key={`${tenant.slug}/${g.slug}`} value={`${tenant.slug}/${g.slug}`}>
+                          <option
+                            key={`${tenant.slug}/${g.slug}`}
+                            value={`${tenant.slug}/${g.slug}`}
+                          >
                             {g.name}
                           </option>
                         ))
@@ -210,7 +216,9 @@ export function App() {
             {results !== null && !searchError && (
               <section aria-live="polite">
                 <p className="status-line">
-                  {results.length === 0 ? t('search.noResults') : t('search.count', { n: results.length })}
+                  {results.length === 0
+                    ? t('search.noResults')
+                    : t('search.count', { n: results.length })}
                 </p>
                 {results.length > 0 && (
                   <ol className="results-list">

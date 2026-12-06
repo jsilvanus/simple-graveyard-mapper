@@ -530,7 +530,10 @@ export function snapNearbyCornersCommand(doc, { kind, threshold }) {
       for (let j = 0; j < polys.length; j++) {
         if (i === j) continue;
         // Prefer earlier polygons as anchors so pairs converge to one shared corner.
-        const otherPts = j < i ? (edits.find((e) => e.id === polys[j].id)?.afterPts ?? polys[j].pts) : polys[j].pts;
+        const otherPts =
+          j < i
+            ? (edits.find((e) => e.id === polys[j].id)?.afterPts ?? polys[j].pts)
+            : polys[j].pts;
         for (const q of otherPts) {
           const d = Math.hypot(p.x - q.x, p.y - q.y);
           if (d <= bestDist) {
@@ -545,7 +548,10 @@ export function snapNearbyCornersCommand(doc, { kind, threshold }) {
         bestDist = threshold;
         for (let j = 0; j < polys.length; j++) {
           if (i === j) continue;
-          const otherPts = j < i ? (edits.find((e) => e.id === polys[j].id)?.afterPts ?? polys[j].pts) : polys[j].pts;
+          const otherPts =
+            j < i
+              ? (edits.find((e) => e.id === polys[j].id)?.afterPts ?? polys[j].pts)
+              : polys[j].pts;
           for (let ei = 0; ei < otherPts.length; ei++) {
             const proj = closestOnSeg(p, otherPts[ei], otherPts[(ei + 1) % otherPts.length]);
             const d = Math.hypot(p.x - proj.x, p.y - proj.y);

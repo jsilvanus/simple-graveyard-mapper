@@ -18,12 +18,7 @@ function GraveyardRow({ tenant, graveyard, onSave, onDelete }) {
         <code>{graveyard.slug}</code>
       </td>
       <td>
-        <input
-          type="text"
-          value={name}
-          maxLength={200}
-          onChange={(e) => setName(e.target.value)}
-        />
+        <input type="text" value={name} maxLength={200} onChange={(e) => setName(e.target.value)} />
       </td>
       <td>
         <input
@@ -43,11 +38,7 @@ function GraveyardRow({ tenant, graveyard, onSave, onDelete }) {
         >
           {t('platform.save')}
         </button>
-        <button
-          type="button"
-          className="danger"
-          onClick={() => onDelete(graveyard)}
-        >
+        <button type="button" className="danger" onClick={() => onDelete(graveyard)}>
           {t('tenant.delete')}
         </button>
       </td>
@@ -55,7 +46,12 @@ function GraveyardRow({ tenant, graveyard, onSave, onDelete }) {
   );
 }
 
-export function TenantManagePage({ tenant, tenantName, oidcPrefix = 'parish/', onGraveyardsChanged }) {
+export function TenantManagePage({
+  tenant,
+  tenantName,
+  oidcPrefix = 'parish/',
+  onGraveyardsChanged,
+}) {
   const tenantPath = `t/${encodeURIComponent(tenant)}`;
   const [graveyards, setGraveyards] = useState([]);
   const [slug, setSlug] = useState('');

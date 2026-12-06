@@ -166,7 +166,10 @@ export async function verifyTunnusJwt({
  */
 async function discoverAndFetchJwks(issuer, fetchImpl) {
   let jwksUri;
-  for (const path of ['/.well-known/openid-configuration', '/.well-known/oauth-authorization-server']) {
+  for (const path of [
+    '/.well-known/openid-configuration',
+    '/.well-known/oauth-authorization-server',
+  ]) {
     try {
       const res = await fetchImpl(`${issuer}${path}`, {
         headers: { accept: 'application/json' },

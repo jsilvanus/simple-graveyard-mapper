@@ -265,10 +265,7 @@ function clipHalfPlane(points, fn) {
 
 /** Sutherland-Hodgman clip against one side of the axis line. */
 function clipHalf(points, side, origin, dir) {
-  return clipHalfPlane(
-    points,
-    (p) => side * (dir.x * (p.y - origin.y) - dir.y * (p.x - origin.x)),
-  );
+  return clipHalfPlane(points, (p) => side * (dir.x * (p.y - origin.y) - dir.y * (p.x - origin.x)));
 }
 
 /**
@@ -281,7 +278,8 @@ function clipHalf(points, side, origin, dir) {
  */
 export function slicePolygon(points, count) {
   if (points.length < 3) throw new TypeError('slicePolygon needs at least 3 points');
-  if (!Number.isInteger(count) || count < 1) throw new TypeError('count must be a positive integer');
+  if (!Number.isInteger(count) || count < 1)
+    throw new TypeError('count must be a positive integer');
   if (count === 1) return [dedupe(points)];
   const n = points.length;
   const origin = {

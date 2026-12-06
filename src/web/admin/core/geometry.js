@@ -19,7 +19,10 @@ export function getPathPoints(pathElement) {
   let match;
 
   while ((match = regex.exec(d))) {
-    const coords = match[1].trim().split(/[\s,]+/).map(Number);
+    const coords = match[1]
+      .trim()
+      .split(/[\s,]+/)
+      .map(Number);
     // Process coordinate pairs
     for (let i = 0; i < coords.length; i += 2) {
       if (!isNaN(coords[i]) && !isNaN(coords[i + 1])) {
@@ -44,7 +47,7 @@ export function formatBezierPath(points, handles) {
   }
 
   let pathData = `M${formatCoord(points[0])}`;
-  
+
   for (let i = 0; i < handles.length; i++) {
     const handle = handles[i];
     const endPoint = points[i + 1];

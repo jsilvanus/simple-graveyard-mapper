@@ -1,12 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { api, ApiError } from './api.js';
 import { getLang, t } from '../shared/i18n/index.js';
-import {
-  pageHash,
-  parseRoute,
-  platformTenantsHash,
-  tenantManageHash,
-} from './router.js';
+import { pageHash, parseRoute, platformTenantsHash, tenantManageHash } from './router.js';
 import { findPageByRoute, listPages } from './pages.js';
 import { Header } from './components/Header.jsx';
 import { LegacyPageHost } from './components/LegacyPageHost.jsx';
