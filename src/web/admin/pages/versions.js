@@ -30,7 +30,7 @@ export const versionsPage = {
     page.className = 'versions-page';
     const h = document.createElement('h2');
     h.textContent = t('versionsTitle');
-    
+
     const importInput = document.createElement('input');
     importInput.type = 'file';
     importInput.accept = '.svg,image/svg+xml';
@@ -40,7 +40,7 @@ export const versionsPage = {
     const importButton = document.createElement('button');
     importButton.type = 'button';
     importButton.textContent = t('import');
-    importButton.disabled = canWrite ? undefined : '';
+    importButton.disabled = !canWrite;
     importButton.addEventListener('click', () => importInput.click());
 
     const headerDiv = document.createElement('div');
