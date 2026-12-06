@@ -310,6 +310,7 @@ export const strings = {
   selected: 'Markerad',
   vertexX: 'x',
   vertexY: 'y',
+  insertVertex: 'Infoga hörn',
   selectSomething: 'Markera ett hörn eller ett område för att redigera det.',
   importLegacy: 'Importera en äldre karta',
   import: 'Importera karta',

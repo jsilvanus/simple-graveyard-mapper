@@ -310,6 +310,7 @@ export const strings = {
   selected: 'Valittu',
   vertexX: 'x',
   vertexY: 'y',
+  insertVertex: 'Lisää kärki',
   selectSomething: 'Valitse kärki tai osa-alue muokataksesi sitä.',
   importLegacy: 'Tuo vanha kartta',
   import: 'Tuo kartta',

@@ -310,6 +310,7 @@ export const strings = {
   selected: 'Selected',
   vertexX: 'x',
   vertexY: 'y',
+  insertVertex: 'Insert vertex',
   selectSomething: 'Select a vertex or a section to edit it.',
   importLegacy: 'Import an older map',
   import: 'Import map',
