@@ -312,8 +312,10 @@ export const strings = {
   vertexY: 'y',
   selectSomething: 'Valitse kärki tai osa-alue muokataksesi sitä.',
   importLegacy: 'Tuo vanha kartta',
+  import: 'Tuo kartta',
   importPick: 'Valitse SVG-tiedosto',
   importDone: 'Tuonti valmis.',
+  importAsVersion: 'Versio tuotu.',
   // Save and publish
   saved: 'Tallennettu',
   saving: 'Tallennetaan…',
@@ -346,6 +348,7 @@ export const strings = {
   rollback: 'Palauta tämä versio',
   rollbackConfirm: 'Palautetaanko versio? Työkopio korvataan tämän version sisällöllä.',
   rollbackDone: 'Versio palautettu työkopioksi.',
+  exportSvg: 'Vie SVG-muodossa',
   readOnly: 'Lukutila',
   empty: 'Ei vielä versioita.',
   error: 'Virhe',

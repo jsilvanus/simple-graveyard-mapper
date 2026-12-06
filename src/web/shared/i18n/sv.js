@@ -312,8 +312,10 @@ export const strings = {
   vertexY: 'y',
   selectSomething: 'Markera ett hörn eller ett område för att redigera det.',
   importLegacy: 'Importera en äldre karta',
+  import: 'Importera karta',
   importPick: 'Välj en SVG-fil',
   importDone: 'Importen är klar.',
+  importAsVersion: 'Version importerad.',
   // Save and publish
   saved: 'Sparad',
   saving: 'Sparar…',
@@ -347,6 +349,7 @@ export const strings = {
   rollbackConfirm:
     'Ska versionen återställas? Arbetskopian ersätts med innehållet i den här versionen.',
   rollbackDone: 'Versionen återställdes som arbetskopia.',
+  exportSvg: 'Exportera som SVG',
   readOnly: 'Skrivskyddat läge',
   empty: 'Inga versioner ännu.',
   error: 'Fel',

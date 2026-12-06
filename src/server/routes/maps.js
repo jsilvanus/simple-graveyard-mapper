@@ -325,6 +325,52 @@ export function createMapRouter({ pool, storage }) {
     }),
   );
 
+  router.post(
+    `${base}/map/import-version`,
+    mapRight,
+    uploadLimit,
+    singleFile('file', LEGACY_FILE_LIMIT),
+    handle(async (req, res) => {
+      if (!req.file) throw new HttpError(400, 'A file field named "file" is required');
+      let legacy;
+      try {
+        legacy = legacyImport(req.file.buffer.toString('utf8'));
+      } catch (err) {
+        rethrowSvgError(err);
+      }
+
+      const published = await withTenant(pool, req.tenant.id, async (client) => {
+        const result = await publishWorking(client, {
+          tenantId: req.tenant.id,
+          graveyardId: req.graveyard.id,
+          userSub: req.user.sub,
+          note: `Imported from file: ${req.file.originalname}`,
+        });
+
+        await client.query(
+          `UPDATE map_working_copies SET svg = $2, base_version_no = $3, updated_by = $4, updated_at = now()
+           WHERE graveyard_id = $1`,
+          [req.graveyard.id, legacy.svgText, result.version.version_no, req.user.sub],
+        );
+
+        await record(client, {
+          tenantId: req.tenant.id,
+          graveyardId: req.graveyard.id,
+          actorSub: req.user.sub,
+          action: 'map.import_version',
+          target: req.params.graveyard,
+          after: {
+            version_no: result.version.version_no,
+            sha256: result.sha256,
+          },
+        });
+        return result;
+      });
+      invalidateGraveyardMaps(req.graveyard.id);
+      res.status(201).json({ version: published.version, warnings: published.warnings });
+    }),
+  );
+
   // Assets.
 
   router.post(
