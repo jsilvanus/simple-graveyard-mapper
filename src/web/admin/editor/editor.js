@@ -25,6 +25,7 @@ import {
   deleteVertexCommand,
   formatPoints,
   getPoints,
+  insertVertexCommand,
   moveElementCommand,
   moveVertexCommand,
   removeElementCommand,
@@ -414,6 +415,22 @@ export function mountEditor(container, ctx) {
         c.setAttribute('data-index', String(i));
         canvas.overlay.append(c);
       });
+      if (canWrite) {
+        pts.forEach((p, i) => {
+          const next = pts[(i + 1) % pts.length];
+          const mx = (p.x + next.x) / 2;
+          const my = (p.y + next.y) / 2;
+          const c = document.createElementNS(NS, 'circle');
+          c.setAttribute('cx', String(mx));
+          c.setAttribute('cy', String(my));
+          c.setAttribute('r', String(3 / z));
+          c.setAttribute('class', 'handle edge-midpoint');
+          c.setAttribute('data-owner', state.selection);
+          c.setAttribute('data-edge', String(i));
+          c.setAttribute('title', t('insertVertex'));
+          canvas.overlay.append(c);
+        });
+      }
     }
     // Render curve handles for roads/pathways when in curve mode
     if (state.curveMode && state.draft && state.curveHandles && state.curveHandles.length > 0) {
@@ -472,6 +489,19 @@ export function mountEditor(container, ctx) {
       state.drag = { kind: 'curve-handle', index, last: v };
       return;
     }
+    const edgeHandle = target?.closest?.('[data-edge][data-owner]');
+    if (edgeHandle && canWrite) {
+      const id = edgeHandle.getAttribute('data-owner');
+      const edgeIndex = Number(edgeHandle.getAttribute('data-edge'));
+      const scene = snapScene(id);
+      const p = snapPoint(v, { zoom: canvas.viewport.zoom, ...scene }, state.snap);
+      commit(insertVertexCommand(doc, id, edgeIndex, p));
+      state.selection = id;
+      state.vertex = edgeIndex + 1;
+      render();
+      renderPanels();
+      return;
+    }
     const handle = target?.closest?.('[data-index][data-owner]');
     if (handle) {
       state.selection = handle.getAttribute('data-owner');
@@ -487,7 +517,7 @@ export function mountEditor(container, ctx) {
       addDraftPoint(v);
       return;
     }
-    if (state.tool === 'line') {
+    if (state.tool === 'line' || state.tool === 'pair') {
       if (canWrite) addDraftPoint(v);
       return;
     }
@@ -926,7 +956,7 @@ export function mountEditor(container, ctx) {
         disabled: canWrite ? undefined : '',
         onclick: () => setTool('section'),
       }),
-      ...['line', 'grave', 'feature', 'road', 'pathway'].map((tool) =>
+      ...['line', 'pair', 'grave', 'feature', 'road', 'pathway'].map((tool) =>
         el('button', {
           type: 'button',
           'data-tool': tool,
@@ -934,6 +964,7 @@ export function mountEditor(container, ctx) {
           text: t(
             {
               line: 'toolLine',
+              pair: 'toolPair',
               grave: 'toolGrave',
               feature: 'toolFeature',
               road: 'toolRoad',

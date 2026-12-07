@@ -186,6 +186,14 @@ button.linkish {
   stroke-width: 1.5px;
   vector-effect: non-scaling-stroke;
 }
+.overlay .handle.edge-midpoint {
+  fill: var(--accent);
+  opacity: 0.5;
+  cursor: copy;
+}
+.overlay .handle.edge-midpoint:hover {
+  opacity: 1;
+}
 .overlay .handle.active {
   fill: var(--danger);
 }
