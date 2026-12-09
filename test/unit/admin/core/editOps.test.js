@@ -9,6 +9,7 @@ import {
   getPoints,
   insertVertexCommand,
   moveElementCommand,
+  moveElementsCommand,
   moveVertexCommand,
   pathToPolygon,
   removeElementCommand,
@@ -222,4 +223,27 @@ test('convert path to polygon keeps the id and attributes, and undo restores the
 test('a polygon operation on a path is refused', () => {
   const doc = fresh();
   assert.throws(() => moveVertexCommand(doc, 's-old', 0, { x: 0, y: 0 }), /not found|range/);
+});
+
+test('moveElementsCommand translates multiple sections as one undoable and mergeable step', () => {
+  const doc = fresh();
+  const history = createHistory();
+  history.execute(
+    createSectionCommand(doc, {
+      label: 'III',
+      points: [
+        { x: 200, y: 0 },
+        { x: 250, y: 0 },
+        { x: 250, y: 50 },
+      ],
+    }),
+    doc,
+  );
+  history.execute(moveElementsCommand(doc, ['s-II', 's-III'], 10, 20, 'mv:grp'), doc);
+  history.execute(moveElementsCommand(doc, ['s-II', 's-III'], 5, -5, 'mv:grp'), doc);
+  assert.deepEqual(getPoints(resolve(doc, 's-II'))[0], { x: 15, y: 15 });
+  assert.deepEqual(getPoints(resolve(doc, 's-III'))[0], { x: 215, y: 15 });
+  history.undo(doc);
+  assert.deepEqual(getPoints(resolve(doc, 's-II'))[0], { x: 0, y: 0 });
+  assert.deepEqual(getPoints(resolve(doc, 's-III'))[0], { x: 200, y: 0 });
 });

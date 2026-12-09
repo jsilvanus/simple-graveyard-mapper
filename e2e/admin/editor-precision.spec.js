@@ -51,7 +51,7 @@ test.describe.serial('editor precision and rollback', () => {
     await expect(canvas).toBeVisible();
 
     // Draw a triangle section.
-    await page.getByRole('button', { name: 'Piirrä osa-alue (S)' }).click();
+    await page.getByRole('button', { name: 'Piirrä osasto (S)' }).click();
     const box = await canvas.boundingBox();
     const at = (fx, fy) => ({ x: box.x + box.width * fx, y: box.y + box.height * fy });
     for (const [fx, fy] of [
@@ -62,7 +62,7 @@ test.describe.serial('editor precision and rollback', () => {
     ]) {
       await page.mouse.click(at(fx, fy).x, at(fx, fy).y);
     }
-    await page.getByLabel('Osa-alueen nimi (esim. II)').fill('III');
+    await page.getByLabel('Osaston nimi (esim. II)').fill('III');
     await page.getByRole('button', { name: 'Lisää' }).click();
     await expect(page.locator('.layers [id="s-III"]')).toHaveCount(1);
 

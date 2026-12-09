@@ -26,7 +26,7 @@ test.describe.serial('add vertex to polygon (edge-midpoint handles)', () => {
     const at = (fx, fy) => ({ x: box.x + box.width * fx, y: box.y + box.height * fy });
 
     // Draw a triangular section (3 vertices).
-    await page.getByRole('button', { name: 'Piirrä osa-alue (S)' }).click();
+    await page.getByRole('button', { name: 'Piirrä osasto (S)' }).click();
     for (const [fx, fy] of [
       [0.3, 0.3],
       [0.7, 0.3],
@@ -35,7 +35,7 @@ test.describe.serial('add vertex to polygon (edge-midpoint handles)', () => {
       await page.mouse.click(at(fx, fy).x, at(fx, fy).y);
     }
     await page.mouse.click(at(0.3, 0.3).x, at(0.3, 0.3).y);
-    await page.getByLabel('Osa-alueen nimi (esim. II)').fill('IV');
+    await page.getByLabel('Osaston nimi (esim. II)').fill('IV');
     await page.getByRole('button', { name: 'Lisää' }).click();
     await expect(page.locator('.layers [id="s-IV"]')).toHaveCount(1);
 

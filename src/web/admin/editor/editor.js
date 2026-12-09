@@ -30,6 +30,7 @@ import {
   insertVertexCommand,
   listBackgroundItems,
   moveElementCommand,
+  moveElementsCommand,
   moveVertexCommand,
   removeBackgroundItemCommand,
   removeElementCommand,
@@ -129,6 +130,7 @@ export function mountEditor(container, ctx) {
     pendingPoint: /** @type {{ x: number, y: number } | null} */ (null),
     pendingGrave: /** @type {{ x: number, y: number } | null} */ (null),
     wandProposal: /** @type {{ isPair: boolean, graveCount: number } | null} */ (null),
+    groupMoveSections: false,
     features: /** @type {any[]} */ ([]),
   };
 
@@ -378,7 +380,7 @@ export function mountEditor(container, ctx) {
         canvas.background.append(img);
       }
 
-      if (active && active.id === item.id) {
+      if (active && active.id === item.id && !state.locked.has('background')) {
         const corner = document.createElementNS(NS, 'rect');
         const hx = item.dx + dims.w * item.scale;
         const hy = item.dy + dims.h * item.scale;
@@ -597,7 +599,11 @@ export function mountEditor(container, ctx) {
       if (canWrite) addDraftPoint(v);
       return;
     }
-    if (target?.getAttribute?.('data-role') === 'bg-scale' && state.tool === 'select') {
+    if (
+      target?.getAttribute?.('data-role') === 'bg-scale' &&
+      state.tool === 'select' &&
+      !state.locked.has('background')
+    ) {
       const bgId = target.getAttribute('data-bg-id') || null;
       state.activeBg = bgId;
       state.drag = { kind: 'bg-scale', bgId, start: v };
@@ -606,7 +612,7 @@ export function mountEditor(container, ctx) {
       return;
     }
     const bgTarget = target?.closest?.('[data-role="bg"]');
-    if (bgTarget && state.tool === 'select') {
+    if (bgTarget && state.tool === 'select' && !state.locked.has('background')) {
       const bgId = bgTarget.getAttribute('data-bg-id') || null;
       state.activeBg = bgId;
       state.drag = { kind: 'bg-move', bgId, last: v };
@@ -635,7 +641,11 @@ export function mountEditor(container, ctx) {
     if (hit && layer && GEOMETRY_TAGS.has(hit.nodeName) && !state.locked.has(layer)) {
       state.selection = hit.getAttribute('id');
       state.vertex = null;
-      state.drag = { kind: 'move', id: state.selection, last: v };
+      if (layer === 'sections' && (state.groupMoveSections || e.shiftKey)) {
+        state.drag = { kind: 'move-sections', last: v };
+      } else {
+        state.drag = { kind: 'move', id: state.selection, last: v };
+      }
     } else {
       state.selection = null;
       state.vertex = null;
@@ -671,7 +681,23 @@ export function mountEditor(container, ctx) {
       if (dx === 0 && dy === 0) return;
       d.last = v;
       commit(moveElementCommand(doc, d.id, dx, dy, `mv:${d.id}`), { mergeSync: d.id });
-    } else if (d.kind === 'bg-move' && canWrite) {
+    } else if (d.kind === 'move-sections' && canWrite) {
+      if (state.locked.has('sections')) return;
+      const dx = v.x - d.last.x;
+      const dy = v.y - d.last.y;
+      if (dx === 0 && dy === 0) return;
+      d.last = v;
+      const refs = [];
+      for (const node of walkElements(doc.documentElement)) {
+        if (nearestLayer(node) === 'sections' && GEOMETRY_TAGS.has(node.nodeName)) {
+          const id = node.getAttribute('id');
+          if (id) refs.push(id);
+        }
+      }
+      if (refs.length > 0) {
+        commit(moveElementsCommand(doc, refs, dx, dy, 'mv:sections-group'));
+      }
+    } else if (d.kind === 'bg-move' && canWrite && !state.locked.has('background')) {
       const dx = v.x - d.last.x;
       const dy = v.y - d.last.y;
       d.last = v;
@@ -684,7 +710,7 @@ export function mountEditor(container, ctx) {
         }),
       );
       renderPanels();
-    } else if (d.kind === 'bg-scale' && canWrite) {
+    } else if (d.kind === 'bg-scale' && canWrite && !state.locked.has('background')) {
       const item = listBackgroundItems(doc).find((b) => b.id === d.bgId);
       const dims = item ? bgDimensions(item) : null;
       if (!item || !dims) return;
@@ -1354,6 +1380,7 @@ export function mountEditor(container, ctx) {
               title: t('layerLocked'),
               onchange: (e) => {
                 e.target.checked ? state.locked.add(kind) : state.locked.delete(kind);
+                render();
                 renderLayers();
               },
             }),
@@ -1375,6 +1402,21 @@ export function mountEditor(container, ctx) {
             }),
           ]),
           el('span', { class: 'layer-name' }, [layer.getAttribute('data-name') || kind]),
+          ...(kind === 'sections'
+            ? [
+                el('label', { class: 'toggle', title: t('groupSections') }, [
+                  el('input', {
+                    type: 'checkbox',
+                    checked: state.groupMoveSections ? '' : undefined,
+                    disabled: canWrite && !state.locked.has('sections') ? undefined : '',
+                    onchange: (e) => {
+                      state.groupMoveSections = e.target.checked;
+                    },
+                  }),
+                  ' ' + t('groupSections'),
+                ]),
+              ]
+            : []),
         ]),
       );
     }
@@ -1387,7 +1429,7 @@ export function mountEditor(container, ctx) {
           type: 'number',
           step: '0.5',
           value,
-          disabled: canWrite && activeBg ? undefined : '',
+          disabled: canWrite && activeBg && !state.locked.has('background') ? undefined : '',
           onchange: (e) => {
             if (!activeBg) return;
             commit(

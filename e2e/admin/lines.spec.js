@@ -52,7 +52,7 @@ test.describe.serial('editor: lines, grave points and features (P7)', () => {
     const click = (fx, fy) => page.mouse.click(at(fx, fy).x, at(fx, fy).y);
 
     // Section II covers the middle of the map.
-    await page.getByRole('button', { name: 'Piirrä osa-alue (S)' }).click();
+    await page.getByRole('button', { name: 'Piirrä osasto (S)' }).click();
     for (const [fx, fy] of [
       [0.2, 0.2],
       [0.8, 0.2],
@@ -62,7 +62,7 @@ test.describe.serial('editor: lines, grave points and features (P7)', () => {
       await click(fx, fy);
     }
     await click(0.2, 0.2);
-    await page.getByLabel('Osa-alueen nimi (esim. II)').fill('II');
+    await page.getByLabel('Osaston nimi (esim. II)').fill('II');
     await page.getByRole('button', { name: 'Lisää', exact: true }).click();
 
     // A pair of rows, drawn as one polygon and split in two.

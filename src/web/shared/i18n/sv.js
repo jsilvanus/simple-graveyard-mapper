@@ -275,6 +275,7 @@ export const strings = {
   toolSection: 'Rita ett område (S)',
   zoomToSection: 'Zooma till området',
   sectionPick: 'Välj område',
+  groupSections: 'Flytta avdelningar som grupp',
   toolPan: 'Flytta vyn (mellanslag eller mittenknapp)',
   zoomIn: 'Zooma in (+)',
   zoomOut: 'Zooma ut (−)',

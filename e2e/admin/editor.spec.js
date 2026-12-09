@@ -23,7 +23,7 @@ test.describe.serial('admin editor', () => {
     const canvas = page.locator('svg.canvas');
     await expect(canvas).toBeVisible();
 
-    await page.getByRole('button', { name: 'Piirrä osa-alue (S)' }).click();
+    await page.getByRole('button', { name: 'Piirrä osasto (S)' }).click();
     const box = await canvas.boundingBox();
     const at = (fx, fy) => ({ x: box.x + box.width * fx, y: box.y + box.height * fy });
     for (const [fx, fy] of [
@@ -35,7 +35,7 @@ test.describe.serial('admin editor', () => {
     }
     // Clicking the first point closes the section and opens the label form.
     await page.mouse.click(at(0.35, 0.35).x, at(0.35, 0.35).y);
-    await page.getByLabel('Osa-alueen nimi (esim. II)').fill('II');
+    await page.getByLabel('Osaston nimi (esim. II)').fill('II');
     await page.getByRole('button', { name: 'Lisää' }).click();
 
     await expect(page.locator('.layers [id="s-II"]')).toHaveCount(1);

@@ -275,6 +275,7 @@ export const strings = {
   toolSection: 'Draw a section area (S)',
   zoomToSection: 'Zoom to section',
   sectionPick: 'Pick a section',
+  groupSections: 'Move sections as group',
   toolPan: 'Pan the view (space or middle button)',
   zoomIn: 'Zoom in (+)',
   zoomOut: 'Zoom out (−)',

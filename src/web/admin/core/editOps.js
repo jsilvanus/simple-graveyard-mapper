@@ -183,6 +183,38 @@ export function moveElementCommand(doc, ref, dx, dy, mergeKey) {
 }
 
 /**
+ * Translates multiple elements together as one undoable (and mergeable) group command.
+ * @param {any} doc
+ * @param {ElementRef[]} refs
+ * @param {number} dx
+ * @param {number} dy
+ * @param {string} [mergeKey]
+ * @returns {Command}
+ */
+export function moveElementsCommand(doc, refs, dx, dy, mergeKey) {
+  const cmds = refs.map((ref) => moveElementCommand(doc, ref, dx, dy, mergeKey));
+  return {
+    label: 'Siirrä ryhmää',
+    mergeKey,
+    do(d) {
+      for (const c of cmds) c.do(d);
+    },
+    undo(d) {
+      for (let i = cmds.length - 1; i >= 0; i--) cmds[i].undo(d);
+    },
+    merge(next) {
+      if (!mergeKey || next.mergeKey !== mergeKey || !next._groupCmds) return false;
+      if (next._groupCmds.length !== cmds.length) return false;
+      for (let i = 0; i < cmds.length; i++) {
+        if (!cmds[i].merge || !cmds[i].merge(next._groupCmds[i])) return false;
+      }
+      return true;
+    },
+    _groupCmds: cmds,
+  };
+}
+
+/**
  * Deletes an element; undo puts it back where it was.
  * @param {any} doc
  * @param {ElementRef} ref
