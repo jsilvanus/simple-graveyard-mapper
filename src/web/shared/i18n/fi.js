@@ -344,6 +344,7 @@ export const strings = {
   close: 'Sulje',
   sectionLabelPrompt: 'Osaston nimi (esim. II)',
   addSection: 'Lisää',
+  assignSectionContents: 'Kohdista rivit ja haudat',
   sectionLabelRequired: 'Nimi on pakollinen.',
   selected: 'Valittu',
   vertexX: 'x',

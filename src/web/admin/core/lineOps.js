@@ -435,3 +435,163 @@ export function createFeatureElementCommand(doc, { kind, featureId, name, points
 export function setFeatureNameCommand(doc, id, name) {
   return setAttributesCommand(doc, id, { 'data-name': name }, 'Nimeä kohde');
 }
+
+function polygonCentroid(points) {
+  let x = 0;
+  let y = 0;
+  for (const p of points) {
+    x += p.x;
+    y += p.y;
+  }
+  return { x: x / points.length, y: y / points.length };
+}
+
+function nextUniqueId(usedIds, base) {
+  if (!usedIds.has(base)) {
+    usedIds.add(base);
+    return base;
+  }
+  let n = 2;
+  while (usedIds.has(`${base}-${n}`)) n++;
+  const candidate = `${base}-${n}`;
+  usedIds.add(candidate);
+  return candidate;
+}
+
+/**
+ * Assigns all line rows and grave points inside `sectionPoints` to `sectionLabel`,
+ * preserving split `a`/`b` pairing and avoiding `(section, line)` / `id` collisions.
+ * Returns null if nothing inside needs reassignment.
+ *
+ * @param {any} doc
+ * @param {string} sectionLabel
+ * @param {{ x: number, y: number }[]} sectionPoints
+ */
+export function assignSectionContentsCommand(doc, sectionLabel, sectionPoints) {
+  if (!sectionPoints || sectionPoints.length < 3) return null;
+  const usedIds = new Set();
+  const usedLines = new Set();
+  const rowGroups = new Map();
+  const graves = [];
+
+  for (const node of walkElements(doc.documentElement)) {
+    const id = node.getAttribute('id');
+    if (id) usedIds.add(id);
+    const kind = node.getAttribute('data-kind');
+    if (kind === 'line' && node.nodeName === 'polygon') {
+      const sec = node.getAttribute('data-section') ?? '';
+      const line = node.getAttribute('data-line') ?? '';
+      if (sec === sectionLabel && line) usedLines.add(line);
+      const key = `${sec}\0${line}`;
+      if (!rowGroups.has(key)) rowGroups.set(key, []);
+      rowGroups.get(key).push(node);
+    } else if (kind === 'grave' && node.nodeName === 'circle') {
+      graves.push(node);
+    }
+  }
+
+  let nextLineNum = 1;
+  const allocLine = () => {
+    while (usedLines.has(String(nextLineNum))) nextLineNum++;
+    const s = String(nextLineNum);
+    usedLines.add(s);
+    nextLineNum++;
+    return s;
+  };
+
+  const changes = [];
+  const lineRemap = new Map();
+  let rowCount = 0;
+  let graveCount = 0;
+
+  for (const [key, nodes] of rowGroups.entries()) {
+    const oldSec = nodes[0].getAttribute('data-section') ?? '';
+    const oldLine = nodes[0].getAttribute('data-line') ?? '';
+    if (oldSec === sectionLabel) continue;
+
+    const inside = nodes.some((n) => {
+      const pts = getPoints(n);
+      return pts.length >= 3 && pointInPolygon(polygonCentroid(pts), sectionPoints);
+    });
+    if (!inside) continue;
+
+    const keepOldLine = /^\d+$/.test(oldLine) && !usedLines.has(oldLine);
+    const newLine = keepOldLine ? oldLine : allocLine();
+    if (keepOldLine) usedLines.add(newLine);
+    lineRemap.set(key, newLine);
+
+    for (const n of nodes) {
+      const side = n.getAttribute('data-side') || 'single';
+      const newId = nextUniqueId(usedIds, `l-${sectionLabel}-${newLine}-${side}`);
+      changes.push({
+        node: n,
+        before: {
+          id: n.getAttribute('id'),
+          'data-section': oldSec,
+          'data-line': oldLine,
+        },
+        after: {
+          id: newId,
+          'data-section': sectionLabel,
+          'data-line': newLine,
+        },
+      });
+      rowCount++;
+    }
+  }
+
+  for (const g of graves) {
+    const oldSec = g.getAttribute('data-section') ?? '';
+    const oldLine = g.getAttribute('data-line') ?? '';
+    const graveNo = g.getAttribute('data-grave') ?? '1';
+    if (oldSec === sectionLabel) continue;
+
+    const cx = Number(g.getAttribute('cx'));
+    const cy = Number(g.getAttribute('cy'));
+    const remappedLine = lineRemap.get(`${oldSec}\0${oldLine}`);
+    const inside =
+      Number.isFinite(cx) && Number.isFinite(cy) && pointInPolygon({ x: cx, y: cy }, sectionPoints);
+    if (!remappedLine && !inside) continue;
+
+    const newLine = remappedLine ?? oldLine;
+    const newId = nextUniqueId(usedIds, `g-${sectionLabel}-${newLine}-${graveNo}`);
+    changes.push({
+      node: g,
+      before: {
+        id: g.getAttribute('id'),
+        'data-section': oldSec,
+        'data-line': oldLine,
+      },
+      after: {
+        id: newId,
+        'data-section': sectionLabel,
+        'data-line': newLine,
+      },
+    });
+    graveCount++;
+  }
+
+  if (changes.length === 0) return null;
+
+  return {
+    label: 'Kohdista osaston rivit ja haudat',
+    count: { rows: rowCount, graves: graveCount },
+    do() {
+      for (const c of changes) {
+        for (const [k, v] of Object.entries(c.after)) {
+          if (v === null || v === undefined) c.node.removeAttribute(k);
+          else c.node.setAttribute(k, v);
+        }
+      }
+    },
+    undo() {
+      for (let i = changes.length - 1; i >= 0; i--) {
+        const c = changes[i];
+        for (const [k, v] of Object.entries(c.before)) {
+          if (v === null || v === undefined) c.node.removeAttribute(k);
+          else c.node.setAttribute(k, v);
+        }
+      }
+    },
+  };
+}

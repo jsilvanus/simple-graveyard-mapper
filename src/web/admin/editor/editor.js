@@ -20,6 +20,7 @@ import { createAutosave } from '../core/autosave.js';
 import { snapPoint } from '../core/snap.js';
 import { detectRowBlockFromPatch, findNearestInkSnap, rgbaToGray } from '../core/backgroundInk.js';
 import { getPathPoints } from '../core/geometry.js';
+import { assignSectionContentsCommand } from '../core/lineOps.js';
 import {
   addBackgroundItemCommand,
   convertPathToPolygonCommand,
@@ -1782,6 +1783,8 @@ export function mountEditor(container, ctx) {
           try {
             const points = state.draft;
             commit(createSectionCommand(doc, { label, points }));
+            const assignCmd = assignSectionContentsCommand(doc, label, points);
+            if (assignCmd) commit(assignCmd);
             state.selection = resolveNewId(label);
             state.draft = null;
             state.draftClosed = false;
@@ -1837,6 +1840,21 @@ export function mountEditor(container, ctx) {
       [
         el('label', {}, [t('sectionLabelPrompt'), input]),
         el('button', { type: 'submit', text: 'Tallenna nimi' }),
+        el('button', {
+          type: 'button',
+          text: t('assignSectionContents'),
+          onclick: () => {
+            const sec = node.getAttribute('data-section')?.trim();
+            const pts = node.nodeName === 'polygon' ? getPoints(node) : [];
+            if (!sec || pts.length < 3) return;
+            const assignCmd = assignSectionContentsCommand(doc, sec, pts);
+            if (assignCmd) {
+              commit(assignCmd);
+              render();
+              renderPanels();
+            }
+          },
+        }),
       ],
     );
   }

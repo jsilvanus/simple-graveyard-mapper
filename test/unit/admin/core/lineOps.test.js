@@ -4,6 +4,7 @@ import { parse, serialize, estimatePlace, index } from '../../../../src/shared/s
 import { createHistory } from '../../../../src/web/admin/core/commands.js';
 import { getPoints, resolve } from '../../../../src/web/admin/core/editOps.js';
 import {
+  assignSectionContentsCommand,
   createFeatureElementCommand,
   createGravePointCommand,
   createRowCommand,
@@ -159,4 +160,37 @@ test('feature elements sit in their layer with data-feature and data-name', () =
 test('the document serialises after edits', () => {
   const { doc } = docWithRow();
   assert.match(serialize(doc), /data-side="single"/);
+});
+
+test('assignSectionContentsCommand maps rows and graves inside section and supports undo', () => {
+  const doc =
+    parse(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 500 500" data-sigma-schema="1">
+    <g data-layer="sections" data-name="Sections" data-visible-default="true" data-sort="1"/>
+    <g data-layer="lines" data-name="Lines" data-visible-default="true" data-sort="2">
+      <polygon id="l-UNLABELED-1-a" data-kind="line" data-section="UNLABELED" data-line="1" data-side="a" data-start="0" data-end="2" data-grave-count="5" points="20,20 80,20 80,40 20,40"/>
+      <polygon id="l-UNLABELED-1-b" data-kind="line" data-section="UNLABELED" data-line="1" data-side="b" data-start="0" data-end="2" data-grave-count="5" points="20,40 80,40 80,60 20,60"/>
+      <polygon id="l-UNLABELED-2-single" data-kind="line" data-section="UNLABELED" data-line="2" data-side="single" data-start="0" data-end="2" data-grave-count="3" points="300,300 360,300 360,320 300,320"/>
+    </g>
+    <g data-layer="graves" data-name="Graves" data-visible-default="false" data-sort="3">
+      <circle id="g-UNLABELED-1-2" data-kind="grave" data-section="UNLABELED" data-line="1" data-grave="2" cx="40" cy="30" r="1"/>
+    </g>
+  </svg>`);
+  const cmd = assignSectionContentsCommand(doc, 'IVB', [
+    { x: 0, y: 0 },
+    { x: 150, y: 0 },
+    { x: 150, y: 150 },
+    { x: 0, y: 150 },
+  ]);
+  assert.ok(cmd);
+  assert.deepEqual(cmd.count, { rows: 2, graves: 1 });
+  const h = createHistory();
+  h.execute(cmd, doc);
+  const idx = index(doc);
+  assert.equal(idx.lines.find((l) => l.id === 'l-IVB-1-a')?.section, 'IVB');
+  assert.equal(idx.lines.find((l) => l.id === 'l-IVB-1-b')?.section, 'IVB');
+  assert.equal(idx.lines.find((l) => l.id === 'l-UNLABELED-2-single')?.section, 'UNLABELED');
+  assert.match(serialize(doc), /id="g-IVB-1-2"/);
+  h.undo(doc);
+  assert.match(serialize(doc), /id="l-UNLABELED-1-a"/);
+  assert.match(serialize(doc), /id="g-UNLABELED-1-2"/);
 });

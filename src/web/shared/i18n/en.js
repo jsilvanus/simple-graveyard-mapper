@@ -344,6 +344,7 @@ export const strings = {
   close: 'Close',
   sectionLabelPrompt: 'Section name (e.g. II)',
   addSection: 'Add',
+  assignSectionContents: 'Map rows & graves inside',
   sectionLabelRequired: 'The name is required.',
   selected: 'Selected',
   vertexX: 'x',

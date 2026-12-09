@@ -344,6 +344,7 @@ export const strings = {
   close: 'Stäng',
   sectionLabelPrompt: 'Områdets namn (t.ex. II)',
   addSection: 'Lägg till',
+  assignSectionContents: 'Koppla rader och gravar',
   sectionLabelRequired: 'Namnet är obligatoriskt.',
   selected: 'Markerad',
   vertexX: 'x',
