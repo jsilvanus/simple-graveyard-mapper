@@ -1235,6 +1235,7 @@ export function mountEditor(container, ctx) {
         el('label', { class: 'bg-item-vis' }, [
           el('input', {
             type: 'checkbox',
+            'aria-label': `${t('layerVisible')}: ${titleText}`,
             checked: item.visible ? '' : undefined,
             disabled: canWrite ? undefined : '',
             onchange: (e) =>
