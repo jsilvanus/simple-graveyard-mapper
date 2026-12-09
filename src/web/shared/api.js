@@ -1,6 +1,30 @@
 import { t } from './i18n/index.js';
 import { withLang } from './langSwitch.js';
 
+const gateTokens = new Map();
+
+/**
+ * Stores a tenant gate token for cross-origin embed requests under `apiBase/tenant/`.
+ * @param {string} apiBase
+ * @param {string} tenant
+ * @param {string | null} token
+ */
+export function setTenantGateToken(apiBase, tenant, token) {
+  const prefix = `${apiBase.replace(/\/+$/, '')}/${encodeURIComponent(tenant)}/`;
+  if (token) gateTokens.set(prefix, token);
+  else gateTokens.delete(prefix);
+}
+
+/**
+ * @param {string} apiBase
+ * @param {string} tenant
+ * @returns {string | null}
+ */
+export function getTenantGateToken(apiBase, tenant) {
+  const prefix = `${apiBase.replace(/\/+$/, '')}/${encodeURIComponent(tenant)}/`;
+  return gateTokens.get(prefix) ?? null;
+}
+
 /**
  * Error from an API call. `status` is 0 when the network failed, and `error`
  * is the message from the JSON body (or a Finnish fallback).
@@ -10,13 +34,15 @@ export class ApiError extends Error {
    * @param {number} status
    * @param {string} error
    * @param {any} [details] `details` from the JSON body, for example validation errors
+   * @param {any} [data] full parsed JSON body
    */
-  constructor(status, error, details) {
+  constructor(status, error, details, data) {
     super(error);
     this.name = 'ApiError';
     this.status = status;
     this.error = error;
     this.details = details;
+    this.data = data;
   }
 }
 
@@ -39,7 +65,7 @@ export async function requestJson(url, { method = 'GET', body, headers = {}, sig
     data = null;
   }
   if (!response.ok) {
-    throw new ApiError(response.status, errorMessage(data, response.status), data?.details);
+    throw new ApiError(response.status, errorMessage(data, response.status), data?.details, data);
   }
   return data;
 }
@@ -61,7 +87,12 @@ export async function requestText(url, { signal, accept = '*/*' } = {}) {
     } catch {
       data = null;
     }
-    throw new ApiError(response.status, errorMessage(data, response.status));
+    throw new ApiError(
+      response.status,
+      errorMessage(data, response.status),
+      data?.details,
+      data,
+    );
   }
   return text;
 }
@@ -72,9 +103,16 @@ export async function requestText(url, { signal, accept = '*/*' } = {}) {
  * @returns {Promise<Response>}
  */
 async function send(url, { method, body, headers, signal, accept }) {
+  const requestHeaders = { Accept: accept, ...headers };
+  for (const [prefix, token] of gateTokens) {
+    if (url.startsWith(prefix) && !requestHeaders['X-Sigma-Gate-Token']) {
+      requestHeaders['X-Sigma-Gate-Token'] = token;
+      break;
+    }
+  }
   const init = {
     method,
-    headers: { Accept: accept, ...headers },
+    headers: requestHeaders,
     signal,
   };
   if (body instanceof FormData) {

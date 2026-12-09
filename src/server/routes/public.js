@@ -1,9 +1,22 @@
 import { Router } from 'express';
 import { withTenant } from '../db/withTenant.js';
 import { findTenantBySlug, resolveGraveyard, withPlatformAdmin } from '../auth/db.js';
+import {
+  checkTenantPublicAccess,
+  GATE_RATE_LIMIT,
+  GATE_TTL_MS,
+  gateVersion,
+  isCrossOriginRequest,
+  loadTenantGate,
+  sealGateToken,
+  tenantGateCookieName,
+  verifyGatePassword,
+} from '../auth/gate.js';
+import { createLoginGuard } from '../auth/local.js';
+import { cookieOptions } from '../auth/session.js';
 import { referencedAssetIds, referencedTilesetIds } from '../maps/assets.js';
 import { publicFeature, publicPhotoAssetIds } from '../features/service.js';
-import { publicCors } from '../middleware/publicCors.js';
+import { matchAllowedOrigin, publicCors } from '../middleware/publicCors.js';
 import { rateLimit } from '../middleware/rateLimit.js';
 import { SLUG_PATTERN } from '../services/tenancy.js';
 import {
@@ -45,10 +58,91 @@ const crossOrigin = (_req, res, next) => {
  * @param {{ pool: import('pg').Pool, storage: { get: Function }, corsOrigins?: readonly string[] }} deps
  * @returns {import('express').Router}
  */
-export function createPublicRouter({ pool, storage, corsOrigins = [], mail, baseUrl, logger }) {
+export function createPublicRouter({
+  pool,
+  storage,
+  corsOrigins = [],
+  mail,
+  baseUrl,
+  secret,
+  isProduction = false,
+  logger,
+}) {
   const router = Router();
+  const allowedOrigins = new Set(corsOrigins);
+  const gateGuard = createLoginGuard();
+  const gateRateLimit = rateLimit(GATE_RATE_LIMIT);
+
+  // Tenant public gate unlock (POST) with CORS for allowed embed origins.
+  const gateCors = (req, res, next) => {
+    res.append('Vary', 'Origin');
+    const origin = matchAllowedOrigin(req.get('Origin'), allowedOrigins);
+    if (origin) {
+      res.set('Access-Control-Allow-Origin', origin);
+      res.set('Access-Control-Expose-Headers', 'Retry-After');
+    }
+    if (req.method === 'OPTIONS') {
+      if (origin) {
+        res.set('Access-Control-Allow-Methods', 'POST');
+        res.set('Access-Control-Allow-Headers', 'Content-Type');
+        res.set('Access-Control-Max-Age', '600');
+      }
+      res.status(204).end();
+      return;
+    }
+    next();
+  };
+  router.options('/:tenant/gate', gateCors);
+  router.post('/:tenant/gate', gateCors, gateRateLimit, async (req, res, next) => {
+    try {
+      const { tenant } = req.params;
+      if (!SLUG_PATTERN.test(tenant)) {
+        res.status(404).json({ error: 'Not found' });
+        return;
+      }
+      const gate = await loadTenantGate(pool, tenant);
+      if (!gate) {
+        res.status(404).json({ error: 'Not found' });
+        return;
+      }
+      if (!gate.allowEmbed && isCrossOriginRequest(req, { baseUrl })) {
+        res.set('Cache-Control', 'no-store');
+        res.status(403).json({ error: 'Embeds are disabled for this tenant', embedDisabled: true });
+        return;
+      }
+      if (!gate.passwordHash || !secret) {
+        res.json({ ok: true, gated: false, token: null });
+        return;
+      }
+      const key = `tenant:${tenant}:${req.ip ?? 'unknown'}`;
+      const state = gateGuard.check(key);
+      if (state.locked) {
+        res.set('Retry-After', String(state.retryAfterSeconds));
+        res.status(429).json({ error: 'Too many failed attempts, try again later' });
+        return;
+      }
+      if (!verifyGatePassword(req.body?.password, gate.passwordHash)) {
+        gateGuard.fail(key);
+        res.status(401).json({ error: 'Invalid password' });
+        return;
+      }
+      gateGuard.succeed(key);
+      const version = gateVersion(gate.passwordHash);
+      const cookieVal = sealGateToken(secret, `tenant-gate:${tenant}`, version);
+      const tokenVal = sealGateToken(secret, `tenant-gate-token:${tenant}`, version);
+      res.cookie(tenantGateCookieName(tenant), cookieVal, {
+        ...cookieOptions({ baseUrl: baseUrl ?? 'http://localhost', isProduction }),
+        maxAge: GATE_TTL_MS,
+      });
+      res.set('Cache-Control', 'no-store');
+      res.json({ ok: true, gated: true, token: tokenVal });
+    } catch (err) {
+      next(err);
+    }
+  });
+
   // Owner requests (POST) carry their own CORS. They are mounted before the GET-only CORS below.
-  router.use(createPublicRequestRouter({ pool, corsOrigins, mail, baseUrl, logger }));
+  router.use(createPublicRequestRouter({ pool, corsOrigins, mail, baseUrl, secret, logger }));
   // CORS first, so even a 429 or 404 carries the headers a browser needs to show it.
   router.use(publicCors(corsOrigins));
   router.use(crossOrigin);
@@ -83,7 +177,14 @@ export function createPublicRouter({ pool, storage, corsOrigins = [], mail, base
       res.status(404).json({ error: 'Not found' });
       return null;
     }
+    const access = await checkTenantPublicAccess(req, res, { pool, secret, baseUrl, tenant });
+    if (!access.ok) return null;
+    req.tenantGate = access;
     return resolved;
+  }
+
+  function setPublicCache(req, res, publicHeader) {
+    res.set('Cache-Control', req.tenantGate?.gated ? 'private, no-store' : publicHeader);
   }
 
   /**
@@ -131,7 +232,13 @@ export function createPublicRouter({ pool, storage, corsOrigins = [], mail, base
   router.get('/catalog', async (_req, res, next) => {
     try {
       const { rows: allTenants } = await withPlatformAdmin(pool, (client) =>
-        client.query('SELECT id, slug, name FROM tenants ORDER BY name, slug'),
+        client.query(
+          `SELECT id, slug, name,
+                  public_gate_password_hash IS NOT NULL AS gated,
+                  public_gate_allow_embed
+             FROM tenants
+            ORDER BY name, slug`,
+        ),
       );
       const tenants = [];
       for (const tenant of allTenants) {
@@ -143,10 +250,17 @@ export function createPublicRouter({ pool, storage, corsOrigins = [], mail, base
           ),
         );
         if (graveyards.length > 0) {
-          tenants.push({ slug: tenant.slug, name: tenant.name, graveyards });
+          tenants.push({
+            slug: tenant.slug,
+            name: tenant.name,
+            gated: Boolean(tenant.gated),
+            allowEmbed: tenant.public_gate_allow_embed !== false,
+            graveyards,
+          });
         }
       }
-      res.set('Cache-Control', 'public, max-age=60');
+      const anyGated = tenants.some((t) => t.gated);
+      res.set('Cache-Control', anyGated ? 'no-store' : 'public, max-age=60');
       res.json({ tenants });
     } catch (err) {
       next(err);
@@ -166,6 +280,9 @@ export function createPublicRouter({ pool, storage, corsOrigins = [], mail, base
         res.status(404).json({ error: 'Not found' });
         return;
       }
+      const access = await checkTenantPublicAccess(req, res, { pool, secret, baseUrl, tenant });
+      if (!access.ok) return;
+      req.tenantGate = access;
       const graveyards = await withTenant(pool, found.id, async (client) => {
         const { rows } = await client.query(
           `SELECT g.slug, g.name FROM graveyards g
@@ -174,7 +291,7 @@ export function createPublicRouter({ pool, storage, corsOrigins = [], mail, base
         );
         return rows;
       });
-      res.set('Cache-Control', 'public, max-age=60');
+      setPublicCache(req, res, 'public, max-age=60');
       res.json({ tenant: { slug: found.slug, name: found.name }, graveyards });
     } catch (err) {
       next(err);
@@ -282,7 +399,7 @@ export function createPublicRouter({ pool, storage, corsOrigins = [], mail, base
         res.status(404).json({ error: 'Not published' });
         return;
       }
-      res.set('Cache-Control', 'public, max-age=60');
+      setPublicCache(req, res, 'public, max-age=60');
       res.json({
         name: resolved.graveyardName,
         ...meta,
@@ -313,7 +430,7 @@ export function createPublicRouter({ pool, storage, corsOrigins = [], mail, base
         layers: typeof layersRaw === 'string' ? layersRaw : '',
         background,
       });
-      res.set('Cache-Control', 'public, max-age=60');
+      setPublicCache(req, res, 'public, max-age=60');
       res.set('ETag', etag);
       if (etagMatches(req.get('If-None-Match'), etag)) {
         res.status(304).end();
@@ -394,7 +511,7 @@ export function createPublicRouter({ pool, storage, corsOrigins = [], mail, base
       }
 
       const etag = `"${asset.sha256}"`;
-      res.set('Cache-Control', 'public, max-age=86400');
+      setPublicCache(req, res, 'public, max-age=86400');
       res.set('ETag', etag);
       if (req.headers['if-none-match'] === etag) {
         res.status(304).end();
@@ -424,6 +541,9 @@ export function createPublicRouter({ pool, storage, corsOrigins = [], mail, base
         res.status(404).json({ error: 'Not found' });
         return;
       }
+      const access = await checkTenantPublicAccess(req, res, { pool, secret, baseUrl, tenant });
+      if (!access.ok) return;
+      req.tenantGate = access;
       const feature = await withTenant(pool, resolved.tenantId, (client) =>
         publicFeature(client, resolved.graveyardId, id),
       );
@@ -431,7 +551,7 @@ export function createPublicRouter({ pool, storage, corsOrigins = [], mail, base
         res.status(404).json({ error: 'Not found' });
         return;
       }
-      res.set('Cache-Control', 'public, max-age=300');
+      setPublicCache(req, res, 'public, max-age=300');
       res.json({ ...feature, notice: await noticeFor(tenant, requestLang(req)) });
     } catch (err) {
       next(err);

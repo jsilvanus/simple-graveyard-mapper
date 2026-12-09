@@ -10,6 +10,7 @@ import {
   requireSameOrigin,
 } from '../auth/middleware.js';
 import { effectiveRights, RIGHTS } from '../auth/rights.js';
+import { hashGatePassword } from '../auth/gate.js';
 import { withTenant } from '../db/withTenant.js';
 import { createStorage } from '../storage/index.js';
 import { HttpError } from '../middleware/errors.js';
@@ -38,6 +39,19 @@ const sortSchema = z.number().int().min(-10000).max(10000);
 
 const tenantCreateSchema = z.object({ slug: slugSchema, name: nameSchema });
 const tenantPatchSchema = z.object({ name: nameSchema });
+const tenantGateSchema = z
+  .object({
+    password: z
+      .preprocess(
+        (v) => (typeof v === 'string' && v.trim() === '' ? null : v),
+        z.string().max(200, 'must be at most 200 characters').nullable(),
+      )
+      .optional(),
+    allowEmbed: z.boolean().optional(),
+  })
+  .refine((body) => body.password !== undefined || body.allowEmbed !== undefined, {
+    message: 'nothing to change',
+  });
 const graveyardCreateSchema = z.object({
   slug: slugSchema,
   name: nameSchema,
@@ -497,6 +511,79 @@ export function createAdminRouter({ config, pool, storage = createStorage(config
       }
     },
   );
+
+  // Tenant admin: public gate (password + embed control).
+
+  router.get('/t/:tenant/gate', requireRightOrPlatform(pool, 'admin'), async (req, res, next) => {
+    try {
+      const { rows } = await withTenant(pool, req.tenant.id, (client) =>
+        client.query(
+          'SELECT public_gate_password_hash IS NOT NULL AS password_set, public_gate_allow_embed FROM tenants WHERE id = $1',
+          [req.tenant.id],
+        ),
+      );
+      const row = rows[0];
+      res.set('Cache-Control', 'no-store');
+      res.json({
+        gate: {
+          passwordSet: Boolean(row?.password_set),
+          allowEmbed: row?.public_gate_allow_embed !== false,
+        },
+      });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  router.put('/t/:tenant/gate', requireRightOrPlatform(pool, 'admin'), async (req, res, next) => {
+    try {
+      const body = parseBody(tenantGateSchema, req.body);
+      const gate = await withTenant(pool, req.tenant.id, async (client) => {
+        const { rows: currentRows } = await client.query(
+          'SELECT public_gate_password_hash, public_gate_allow_embed FROM tenants WHERE id = $1',
+          [req.tenant.id],
+        );
+        const current = currentRows[0];
+        let nextHash = current?.public_gate_password_hash ?? null;
+        if (body.password === null) {
+          nextHash = null;
+        } else if (typeof body.password === 'string') {
+          nextHash = hashGatePassword(body.password);
+        }
+        const nextAllowEmbed =
+          body.allowEmbed !== undefined
+            ? body.allowEmbed
+            : current?.public_gate_allow_embed !== false;
+        const { rows: updated } = await client.query(
+          `UPDATE tenants
+              SET public_gate_password_hash = $2,
+                  public_gate_allow_embed = $3
+            WHERE id = $1
+          RETURNING public_gate_password_hash IS NOT NULL AS password_set, public_gate_allow_embed`,
+          [req.tenant.id, nextHash, nextAllowEmbed],
+        );
+        await record(client, {
+          tenantId: req.tenant.id,
+          actorSub: req.user.sub,
+          action: 'tenant.public_gate_update',
+          target: req.tenant.slug,
+          after: {
+            passwordChanged: body.password !== undefined,
+            passwordCleared: body.password === null,
+            allowEmbed: nextAllowEmbed,
+          },
+        });
+        return {
+          passwordSet: Boolean(updated[0]?.password_set),
+          allowEmbed: updated[0]?.public_gate_allow_embed !== false,
+        };
+      });
+      res.set('Cache-Control', 'no-store');
+      res.json({ gate });
+    } catch (err) {
+      next(err);
+    }
+  });
 
   // Tenant admin: graveyards.
 

@@ -1,4 +1,4 @@
-import { requestJson, requestText } from './api.js';
+import { getTenantGateToken, requestJson, requestText } from './api.js';
 import { renderTdmNotice } from './tdmNotice.js';
 import { hasKey, t } from './i18n/index.js';
 import { MAP_VIEW_CSS } from './mapViewStyles.js';
@@ -382,7 +382,9 @@ export async function mountMapView(container, options) {
           image.setAttribute('width', String(tile.width));
           image.setAttribute('height', String(tile.height));
           image.setAttribute('preserveAspectRatio', 'none');
-          image.setAttribute('href', `${base}/assets/${encodeURIComponent(tile.asset)}`);
+          const token = getTenantGateToken(options.apiBase, options.tenant);
+          const suffix = token ? `?gate_token=${encodeURIComponent(token)}` : '';
+          image.setAttribute('href', `${base}/assets/${encodeURIComponent(tile.asset)}${suffix}`);
           tsGroup.appendChild(image);
         }
         group.appendChild(tsGroup);
@@ -393,7 +395,9 @@ export async function mountMapView(container, options) {
         image.setAttribute('y', '0');
         image.setAttribute('width', String(bg.width));
         image.setAttribute('height', String(bg.height));
-        image.setAttribute('href', `${base}/assets/${encodeURIComponent(bg.asset)}`);
+        const token = getTenantGateToken(options.apiBase, options.tenant);
+        const suffix = token ? `?gate_token=${encodeURIComponent(token)}` : '';
+        image.setAttribute('href', `${base}/assets/${encodeURIComponent(bg.asset)}${suffix}`);
         image.setAttribute('transform', `translate(${bg.dx} ${bg.dy}) scale(${bg.scale})`);
         image.setAttribute('opacity', String(bg.opacity));
         group.appendChild(image);

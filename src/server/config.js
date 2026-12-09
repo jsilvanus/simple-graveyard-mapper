@@ -243,6 +243,7 @@ export function loadConfig(env = process.env) {
     problems.push('STAFF_NOTIFY_EMAIL must be one or more comma-separated email addresses');
   }
   const retentionDisabled = readBool('RETENTION_DISABLED', false);
+  const gatePassword = read('GATE_PASSWORD');
 
   if (problems.length > 0) throw new ConfigError(problems);
 
@@ -254,6 +255,7 @@ export function loadConfig(env = process.env) {
     baseUrl,
     database,
     sessionSecret,
+    gatePassword,
     auth: Object.freeze({ mode: authMode, adminPassword, oidc }),
     mcp: Object.freeze({ oauthIssuer: mcpOauthIssuer }),
     storage: Object.freeze({

@@ -1,8 +1,24 @@
-import { Router } from 'express';
+import express, { Router } from 'express';
 import { resolveGraveyard } from '../auth/db.js';
+import {
+  GATE_RATE_LIMIT,
+  GATE_TTL_MS,
+  gateVersion,
+  isTenantGateUnlocked,
+  loadTenantGate,
+  renderGateHtml,
+  sanitizeNextUrl,
+  sealGateToken,
+  tenantGateCookieName,
+  verifyGatePassword,
+} from '../auth/gate.js';
+import { createLoginGuard } from '../auth/local.js';
+import { requireSameOrigin } from '../auth/middleware.js';
+import { cookieOptions } from '../auth/session.js';
+import { rateLimit } from '../middleware/rateLimit.js';
 import { SLUG_PATTERN } from '../services/tenancy.js';
 import { entryAssets, readViteManifest } from '../web/manifest.js';
-import { policyUrl, TDM_RESERVATION } from '../tdm/notice.js';
+import { basePath, policyUrl, TDM_RESERVATION } from '../tdm/notice.js';
 import { loadTenantRights } from '../tdm/service.js';
 import { DEFAULT_LANG, t } from '../../web/shared/i18n/index.js';
 import { applyLangChoice, requestLang } from '../i18n/request.js';
@@ -15,6 +31,16 @@ export const PUBLIC_PAGE_CSP = [
   "script-src 'self'",
   "connect-src 'self'",
   'frame-ancestors *',
+].join('; ');
+
+/** Content-Security-Policy when the tenant forbids embedding. */
+export const PUBLIC_PAGE_NO_EMBED_CSP = [
+  "default-src 'self'",
+  "img-src 'self' data:",
+  "style-src 'self'",
+  "script-src 'self'",
+  "connect-src 'self'",
+  "frame-ancestors 'none'",
 ].join('; ');
 
 /**
@@ -85,11 +111,44 @@ export function renderPublicPage({
 /**
  * Server-rendered public page at /m/:tenant/:graveyard.
  *
- * @param {{ pool: import('pg').Pool, baseUrl?: string, distDir: string }} deps
+ * @param {{
+ *   pool: import('pg').Pool,
+ *   baseUrl?: string,
+ *   secret?: string,
+ *   isProduction?: boolean,
+ *   distDir: string,
+ * }} deps
  * @returns {import('express').Router}
  */
-export function createPublicPageRouter({ pool, baseUrl, distDir }) {
+export function createPublicPageRouter({
+  pool,
+  baseUrl,
+  secret,
+  isProduction = false,
+  distDir,
+}) {
   const router = Router();
+  const prefix = baseUrl ? basePath(baseUrl) : '';
+  const guard = createLoginGuard();
+  const gateLimit = rateLimit(GATE_RATE_LIMIT);
+  const formBody = express.urlencoded({ extended: false, limit: '8kb' });
+
+  /**
+   * Renders the tenant password gate HTML page.
+   */
+  const renderTenantGate = (req, { tenant, tenantName, errorMessage, next }) => {
+    const lang = requestLang(req);
+    return renderGateHtml({
+      action: `${prefix}/gate/t/${encodeURIComponent(tenant)}`,
+      title: tenantName || tenant,
+      subtitle: t('gate.tenantSubtitle', undefined, lang),
+      passwordLabel: t('gate.passwordLabel', undefined, lang),
+      submitLabel: t('gate.submit', undefined, lang),
+      errorMessage,
+      next: next ?? sanitizeNextUrl(req.originalUrl, prefix),
+      lang,
+    });
+  };
 
   /** Sends the public shell for a graveyard; `search` adds the search page. */
   const sendShell =
@@ -107,6 +166,24 @@ export function createPublicPageRouter({ pool, baseUrl, distDir }) {
           res.status(404).type('text/plain').send('Not found');
           return;
         }
+        const gate = await loadTenantGate(pool, tenant);
+        const allowEmbed = gate ? gate.allowEmbed : true;
+        const csp = allowEmbed ? PUBLIC_PAGE_CSP : PUBLIC_PAGE_NO_EMBED_CSP;
+
+        if (gate?.passwordHash && secret) {
+          if (!isTenantGateUnlocked(req, { secret, tenantSlug: tenant, passwordHash: gate.passwordHash })) {
+            const lang = requestLang(req);
+            applyLangChoice(req, res);
+            res.set('Content-Security-Policy', csp);
+            res.set('Cache-Control', 'no-store');
+            res
+              .status(401)
+              .type('text/html; charset=utf-8')
+              .send(renderTenantGate(req, { tenant, tenantName: gate.tenantName, lang }));
+            return;
+          }
+        }
+
         const entry = entryAssets(readViteManifest(distDir), 'public/main.js');
         if (!entry) {
           res
@@ -132,13 +209,90 @@ export function createPublicPageRouter({ pool, baseUrl, distDir }) {
             customUrl: rights?.tdm_policy_url,
           }),
         });
-        res.set('Content-Security-Policy', PUBLIC_PAGE_CSP);
-        res.set('Cache-Control', 'public, max-age=60');
+        res.set('Content-Security-Policy', csp);
+        res.set('Cache-Control', gate?.passwordHash ? 'private, no-store' : 'public, max-age=60');
         res.type('text/html; charset=utf-8').send(html);
       } catch (err) {
         next(err);
       }
     };
+
+  const gateMiddlewares = [gateLimit, formBody];
+  if (baseUrl) gateMiddlewares.push(requireSameOrigin(baseUrl));
+
+  router.post('/gate/t/:tenant', ...gateMiddlewares, async (req, res, next) => {
+    try {
+      const { tenant } = req.params;
+      if (!SLUG_PATTERN.test(tenant)) {
+        res.status(404).type('text/plain').send('Not found');
+        return;
+      }
+      const gate = await loadTenantGate(pool, tenant);
+      if (!gate) {
+        res.status(404).type('text/plain').send('Not found');
+        return;
+      }
+      const target = sanitizeNextUrl(req.body?.next, prefix);
+      if (!gate.passwordHash || !secret) {
+        res.redirect(302, target);
+        return;
+      }
+
+      const lang = requestLang(req);
+      const csp = gate.allowEmbed ? PUBLIC_PAGE_CSP : PUBLIC_PAGE_NO_EMBED_CSP;
+      const key = `tenant:${tenant}:${req.ip ?? 'unknown'}`;
+      const state = guard.check(key);
+      if (state.locked) {
+        res.set('Retry-After', String(state.retryAfterSeconds));
+        res.set('Content-Security-Policy', csp);
+        res.set('Cache-Control', 'no-store');
+        res
+          .status(429)
+          .type('text/html; charset=utf-8')
+          .send(
+            renderTenantGate(req, {
+              tenant,
+              tenantName: gate.tenantName,
+              errorMessage: t('gate.tooManyAttempts', undefined, lang),
+              next: target,
+            }),
+          );
+        return;
+      }
+
+      if (!verifyGatePassword(req.body?.password, gate.passwordHash)) {
+        guard.fail(key);
+        res.set('Content-Security-Policy', csp);
+        res.set('Cache-Control', 'no-store');
+        res
+          .status(401)
+          .type('text/html; charset=utf-8')
+          .send(
+            renderTenantGate(req, {
+              tenant,
+              tenantName: gate.tenantName,
+              errorMessage: t('gate.invalidPassword', undefined, lang),
+              next: target,
+            }),
+          );
+        return;
+      }
+
+      guard.succeed(key);
+      const sealed = sealGateToken(
+        secret,
+        `tenant-gate:${tenant}`,
+        gateVersion(gate.passwordHash),
+      );
+      res.cookie(tenantGateCookieName(tenant), sealed, {
+        ...cookieOptions({ baseUrl: baseUrl ?? 'http://localhost', isProduction }),
+        maxAge: GATE_TTL_MS,
+      });
+      res.redirect(302, target);
+    } catch (err) {
+      next(err);
+    }
+  });
 
   // A tenant with its own public host (public_base_url) serves its map at
   // /m/<graveyard> on that host; the tenant comes from the request host.

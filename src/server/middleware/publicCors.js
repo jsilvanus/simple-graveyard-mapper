@@ -34,7 +34,7 @@ export function publicCors(origins) {
     if (req.method === 'OPTIONS') {
       if (origin) {
         res.set('Access-Control-Allow-Methods', 'GET, HEAD');
-        res.set('Access-Control-Allow-Headers', 'If-None-Match');
+        res.set('Access-Control-Allow-Headers', 'If-None-Match, X-Sigma-Gate-Token');
         res.set('Access-Control-Max-Age', '600');
         res.status(204).end();
         return;

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { requestJson } from '../shared/api.js';
+import { ApiError, requestJson } from '../shared/api.js';
 import { getLang, setLang, SUPPORTED, t } from '../shared/i18n/index.js';
 import { LANG_NAMES } from '../shared/langSwitch.js';
 
@@ -17,6 +17,10 @@ export function App() {
   const [searching, setSearching] = useState(false);
   const [searchError, setSearchError] = useState('');
   const [results, setResults] = useState(null);
+  const [gateTenant, setGateTenant] = useState('');
+  const [gatePassword, setGatePassword] = useState('');
+  const [gateError, setGateError] = useState('');
+  const [unlocking, setUnlocking] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -67,10 +71,38 @@ export function App() {
       const url = `api/public/${encodeURIComponent(tenantSlug)}/${encodeURIComponent(graveyardSlug)}/graves/search?${params.toString()}`;
       const data = await requestJson(url);
       setResults(data.items ?? []);
-    } catch {
-      setSearchError(t('search.failed'));
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401 && err.data?.gateRequired) {
+        setGateTenant(tenantSlug);
+        setGateError('');
+      } else {
+        setSearchError(t('search.failed'));
+      }
     } finally {
       setSearching(false);
+    }
+  }
+
+  async function handleUnlock(event) {
+    event.preventDefault();
+    if (!gateTenant) return;
+    setUnlocking(true);
+    setGateError('');
+    try {
+      await requestJson(`api/public/${encodeURIComponent(gateTenant)}/gate`, {
+        method: 'POST',
+        body: { password: gatePassword },
+      });
+      setGateTenant('');
+      setGatePassword('');
+    } catch (err) {
+      setGateError(
+        err instanceof ApiError && err.status === 429
+          ? t('gate.tooManyAttempts')
+          : t('gate.invalidPassword'),
+      );
+    } finally {
+      setUnlocking(false);
     }
   }
 
@@ -126,6 +158,8 @@ export function App() {
                     onChange={(e) => {
                       setSelected(e.target.value);
                       setResults(null);
+                      setGateTenant('');
+                      setGateError('');
                     }}
                   >
                     {tenants.map((tenant) =>
@@ -206,6 +240,33 @@ export function App() {
                 </div>
               </form>
             </section>
+
+            {gateTenant && (
+              <section className="search-card">
+                <form className="search-form" onSubmit={handleUnlock}>
+                  <p>{t('gate.tenantSubtitle')}</p>
+                  <label>
+                    {t('gate.passwordLabel')}
+                    <input
+                      type="password"
+                      value={gatePassword}
+                      required
+                      onChange={(e) => setGatePassword(e.target.value)}
+                    />
+                  </label>
+                  <div className="search-actions">
+                    <button type="submit" className="btn-primary" disabled={unlocking}>
+                      {t('gate.submit')}
+                    </button>
+                  </div>
+                  {gateError && (
+                    <p className="status-line error" role="alert">
+                      {gateError}
+                    </p>
+                  )}
+                </form>
+              </section>
+            )}
 
             {searchError && (
               <p className="status-line error" role="status">

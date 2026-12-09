@@ -547,4 +547,25 @@ export const strings = {
   snapNone: 'Ei kulmia kohdistusetäisyydellä.',
   previewWorking: 'Esikatsele työkopiota',
   previewTitle: 'Työkopion esikatselu (ei julkaistu)',
+
+  // Public & app gates
+  'gate.appTitle': 'Salasana vaaditaan',
+  'gate.appSubtitle': 'Sivusto on suojattu tietojen valmistelun ajaksi.',
+  'gate.tenantSubtitle': 'Syötä salasana nähdäksesi tämän hautausmaan.',
+  'gate.passwordLabel': 'Salasana',
+  'gate.submit': 'Jatka',
+  'gate.invalidPassword': 'Virheellinen salasana.',
+  'gate.tooManyAttempts': 'Liian monta epäonnistunutta yritystä. Yritä myöhemmin uudelleen.',
+  'gate.embedDisabled': 'Upotus on estetty tälle hautausmaalle.',
+  'gate.adminTitle': 'Julkinen suojaus',
+  'gate.adminHint':
+    'Suojaa julkiset sivut ja rajapinnat yhdellä salasanalla valmistelun ajaksi tai estä ulkoiset upotukset.',
+  'gate.passwordStatusSet': 'Salasana on asetettu.',
+  'gate.passwordStatusUnset': 'Salasanaa ei ole asetettu (avoin).',
+  'gate.newPassword': 'Uusi salasana (jätä tyhjäksi säilyttääksesi nykyisen)',
+  'gate.allowEmbed':
+    'Salli ulkoiset upotukset (jos salasana on asetettu, upotukset vaativat sen myös)',
+  'gate.save': 'Tallenna suojausasetukset',
+  'gate.clearPassword': 'Poista salasana',
+  'gate.saved': 'Julkisen suojauksen asetukset tallennettu.',
 };

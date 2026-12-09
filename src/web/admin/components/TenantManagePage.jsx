@@ -58,11 +58,20 @@ export function TenantManagePage({
   const [name, setName] = useState('');
   const [sort, setSort] = useState('0');
   const [message, setMessage] = useState('');
+  const [gatePasswordSet, setGatePasswordSet] = useState(false);
+  const [gateAllowEmbed, setGateAllowEmbed] = useState(true);
+  const [gateNewPassword, setGateNewPassword] = useState('');
+  const [gateMessage, setGateMessage] = useState('');
 
   const load = useCallback(async () => {
     try {
-      const data = await api(`${tenantPath}/graveyards`);
+      const [data, gateData] = await Promise.all([
+        api(`${tenantPath}/graveyards`),
+        api(`${tenantPath}/gate`),
+      ]);
       setGraveyards(data.graveyards ?? []);
+      setGatePasswordSet(Boolean(gateData?.gate?.passwordSet));
+      setGateAllowEmbed(gateData?.gate?.allowEmbed !== false);
     } catch (err) {
       setMessage(err instanceof ApiError ? err.message : t('loadFailed'));
     }
@@ -116,6 +125,40 @@ export function TenantManagePage({
       await load();
     } catch (err) {
       setMessage(err instanceof ApiError ? err.message : t('error'));
+    }
+  }
+
+  async function handleSaveGate(event) {
+    event.preventDefault();
+    setGateMessage('');
+    try {
+      const body = { allowEmbed: gateAllowEmbed };
+      if (gateNewPassword.trim() !== '') {
+        body.password = gateNewPassword.trim();
+      }
+      const res = await api(`${tenantPath}/gate`, { method: 'PUT', body });
+      setGatePasswordSet(Boolean(res?.gate?.passwordSet));
+      setGateAllowEmbed(res?.gate?.allowEmbed !== false);
+      setGateNewPassword('');
+      setGateMessage(t('gate.saved'));
+    } catch (err) {
+      setGateMessage(err instanceof ApiError ? err.message : t('error'));
+    }
+  }
+
+  async function handleClearGatePassword() {
+    setGateMessage('');
+    try {
+      const res = await api(`${tenantPath}/gate`, {
+        method: 'PUT',
+        body: { password: null, allowEmbed: gateAllowEmbed },
+      });
+      setGatePasswordSet(Boolean(res?.gate?.passwordSet));
+      setGateAllowEmbed(res?.gate?.allowEmbed !== false);
+      setGateNewPassword('');
+      setGateMessage(t('gate.saved'));
+    } catch (err) {
+      setGateMessage(err instanceof ApiError ? err.message : t('error'));
     }
   }
 
@@ -192,6 +235,38 @@ export function TenantManagePage({
               </tbody>
             </table>
           )}
+        </div>
+
+        <div className="oidc-box">
+          <h3>{t('gate.adminTitle')}</h3>
+          <p>{t('gate.adminHint')}</p>
+          <p>{gatePasswordSet ? t('gate.passwordStatusSet') : t('gate.passwordStatusUnset')}</p>
+          <form className="admin-form-inline" onSubmit={handleSaveGate}>
+            <label>
+              {t('gate.newPassword')}
+              <input
+                type="password"
+                maxLength={200}
+                value={gateNewPassword}
+                onChange={(e) => setGateNewPassword(e.target.value)}
+              />
+            </label>
+            <label>
+              <input
+                type="checkbox"
+                checked={gateAllowEmbed}
+                onChange={(e) => setGateAllowEmbed(e.target.checked)}
+              />{' '}
+              {t('gate.allowEmbed')}
+            </label>
+            <button type="submit">{t('gate.save')}</button>
+            {gatePasswordSet && (
+              <button type="button" className="danger" onClick={handleClearGatePassword}>
+                {t('gate.clearPassword')}
+              </button>
+            )}
+          </form>
+          {gateMessage && <p role="status">{gateMessage}</p>}
         </div>
 
         <div className="oidc-box">

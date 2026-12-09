@@ -549,4 +549,24 @@ export const strings = {
   snapNone: 'No corners within snap distance.',
   previewWorking: 'Preview working',
   previewTitle: 'Working copy preview (not published)',
+
+  // Public & app gates
+  'gate.appTitle': 'Password required',
+  'gate.appSubtitle': 'This site is protected while data is being prepared.',
+  'gate.tenantSubtitle': 'Enter the password to view this graveyard.',
+  'gate.passwordLabel': 'Password',
+  'gate.submit': 'Continue',
+  'gate.invalidPassword': 'Invalid password.',
+  'gate.tooManyAttempts': 'Too many failed attempts. Please try again later.',
+  'gate.embedDisabled': 'Embedding is disabled for this graveyard.',
+  'gate.adminTitle': 'Public gate',
+  'gate.adminHint':
+    'Protect public pages and APIs with a single password while preparing data, or disable external embeds.',
+  'gate.passwordStatusSet': 'Password is currently set.',
+  'gate.passwordStatusUnset': 'No password is set (publicly open).',
+  'gate.newPassword': 'New password (leave blank to keep current)',
+  'gate.allowEmbed': 'Allow external embeds (when password is set, embeds also require it)',
+  'gate.save': 'Save gate settings',
+  'gate.clearPassword': 'Remove password',
+  'gate.saved': 'Public gate settings saved.',
 };

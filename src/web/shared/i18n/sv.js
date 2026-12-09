@@ -548,4 +548,25 @@ export const strings = {
   snapNone: 'Inga hörn inom avståndet.',
   previewWorking: 'Förhandsgranska arbetskopia',
   previewTitle: 'Förhandsgranskning av arbetskopia (ej publicerad)',
+
+  // Public & app gates
+  'gate.appTitle': 'Lösenord krävs',
+  'gate.appSubtitle': 'Webbplatsen är skyddad medan data förbereds.',
+  'gate.tenantSubtitle': 'Ange lösenordet för att visa denna begravningsplats.',
+  'gate.passwordLabel': 'Lösenord',
+  'gate.submit': 'Fortsätt',
+  'gate.invalidPassword': 'Felaktigt lösenord.',
+  'gate.tooManyAttempts': 'För många misslyckade försök. Försök igen senare.',
+  'gate.embedDisabled': 'Inbäddning är inaktiverad för denna begravningsplats.',
+  'gate.adminTitle': 'Offentligt skydd',
+  'gate.adminHint':
+    'Skydda offentliga sidor och API:er med ett lösenord under förberedelsen, eller inaktivera extern inbäddning.',
+  'gate.passwordStatusSet': 'Lösenord är inställt.',
+  'gate.passwordStatusUnset': 'Inget lösenord är inställt (öppen).',
+  'gate.newPassword': 'Nytt lösenord (lämna tomt för att behålla nuvarande)',
+  'gate.allowEmbed':
+    'Tillåt extern inbäddning (om lösenord är inställt krävs det även för inbäddning)',
+  'gate.save': 'Spara skyddsinställningar',
+  'gate.clearPassword': 'Ta bort lösenord',
+  'gate.saved': 'Inställningar för offentligt skydd sparade.',
 };

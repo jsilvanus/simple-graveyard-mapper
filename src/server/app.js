@@ -3,6 +3,7 @@ import express from 'express';
 import pinoHttp from 'pino-http';
 import { createErrorHandler, notFoundHandler } from './middleware/errors.js';
 import { securityHeaders } from './middleware/security.js';
+import { createAppGateRouter } from './auth/gate.js';
 import { createAuthRouter } from './auth/router.js';
 import { sessionMiddleware } from './auth/session.js';
 import { createAdminRouter } from './routes/admin.js';
@@ -61,15 +62,16 @@ export function buildApp({
   // TDM reservation: tdm-reservation on every response, tdm-policy on tenant paths (P12).
   app.use(tdmHeaders({ pool, baseUrl: config.baseUrl }));
   app.use(metrics.middleware);
-  app.use(createStaticRouter({ distDir }));
   const jsonBody = express.json({ limit: '100kb' });
   app.use((req, res, next) =>
     req.method === 'PUT' && MAP_SAVE_PATH.test(req.path) ? next() : jsonBody(req, res, next),
   );
 
   app.use(createHealthRouter({ pool }));
-  app.use(createWellKnownRouter({ pool, baseUrl: config.baseUrl }));
   app.use(createMetricsRouter({ config, metrics }));
+  app.use(createAppGateRouter({ config }));
+  app.use(createStaticRouter({ distDir }));
+  app.use(createWellKnownRouter({ pool, baseUrl: config.baseUrl }));
   // Public MCP server and its OAuth server (P12c): no session, bearer tokens only.
   app.use(
     createMcpRouter({
@@ -91,10 +93,20 @@ export function buildApp({
       corsOrigins: config.corsOrigins,
       mail: config.mail,
       baseUrl: config.baseUrl,
+      secret: config.sessionSecret,
+      isProduction: config.isProduction,
       logger,
     }),
   );
-  app.use(createPublicPageRouter({ pool, baseUrl: config.baseUrl, distDir }));
+  app.use(
+    createPublicPageRouter({
+      pool,
+      baseUrl: config.baseUrl,
+      secret: config.sessionSecret,
+      isProduction: config.isProduction,
+      distDir,
+    }),
+  );
   app.use(createAdminWebRouter({ distDir, baseUrl: config.baseUrl, authMode: config.auth?.mode }));
 
   app.use(notFoundHandler);

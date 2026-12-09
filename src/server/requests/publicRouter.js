@@ -7,6 +7,7 @@
  */
 import { Router } from 'express';
 import { resolveGraveyard } from '../auth/db.js';
+import { checkTenantPublicAccess } from '../auth/gate.js';
 import { withTenant } from '../db/withTenant.js';
 import { createTokenBucket } from '../middleware/rateLimit.js';
 import { matchAllowedOrigin } from '../middleware/publicCors.js';
@@ -43,6 +44,7 @@ export function createPublicRequestRouter({
   corsOrigins = [],
   mail = {},
   baseUrl = 'http://localhost:3000',
+  secret,
   logger,
   notify = notifyStaff,
 }) {
@@ -61,7 +63,7 @@ export function createPublicRequestRouter({
     if (req.method === 'OPTIONS') {
       if (origin) {
         res.set('Access-Control-Allow-Methods', 'POST');
-        res.set('Access-Control-Allow-Headers', 'Content-Type');
+        res.set('Access-Control-Allow-Headers', 'Content-Type, X-Sigma-Gate-Token');
         res.set('Access-Control-Max-Age', '600');
       }
       res.status(204).end();
@@ -96,6 +98,8 @@ export function createPublicRequestRouter({
       res.status(404).json({ error: 'Not found' });
       return null;
     }
+    const access = await checkTenantPublicAccess(req, res, { pool, secret, baseUrl, tenant });
+    if (!access.ok) return null;
     if (isHoneypotFilled(req.body)) {
       // Bots get the same answer as people, and nothing is stored.
       res.status(202).json({});
