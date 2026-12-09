@@ -18,11 +18,7 @@ import { t } from '../../shared/i18n/index.js';
 import { createHistory } from '../core/commands.js';
 import { createAutosave } from '../core/autosave.js';
 import { snapPoint } from '../core/snap.js';
-import {
-  detectRowBlockFromPatch,
-  findNearestInkSnap,
-  rgbaToGray,
-} from '../core/backgroundInk.js';
+import { detectRowBlockFromPatch, findNearestInkSnap, rgbaToGray } from '../core/backgroundInk.js';
 import { getPathPoints } from '../core/geometry.js';
 import {
   addBackgroundItemCommand,

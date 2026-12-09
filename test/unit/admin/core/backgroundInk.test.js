@@ -12,12 +12,7 @@ function makePatch(w, h, fill = 250) {
 function drawRect(gray, w, h, x1, y1, x2, y2, thickness = 2, val = 20) {
   for (let y = Math.max(0, y1); y <= Math.min(h - 1, y2); y++) {
     for (let x = Math.max(0, x1); x <= Math.min(w - 1, x2); x++) {
-      if (
-        x - x1 < thickness ||
-        x2 - x < thickness ||
-        y - y1 < thickness ||
-        y2 - y < thickness
-      ) {
+      if (x - x1 < thickness || x2 - x < thickness || y - y1 < thickness || y2 - y < thickness) {
         gray[y * w + x] = val;
       }
     }
