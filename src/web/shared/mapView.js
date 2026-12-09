@@ -363,19 +363,44 @@ export async function mountMapView(container, options) {
   const renderBackground = () => {
     state.bgEl?.remove();
     state.bgEl = null;
-    const bg = state.meta?.background;
-    if (!bg || !state.bgOn) return;
-    const image = doc.createElementNS(SVG_NS, 'image');
-    image.setAttribute('class', 'sm-background');
-    image.setAttribute('x', '0');
-    image.setAttribute('y', '0');
-    image.setAttribute('width', String(bg.width));
-    image.setAttribute('height', String(bg.height));
-    image.setAttribute('href', `${base}/assets/${encodeURIComponent(bg.asset)}`);
-    image.setAttribute('transform', `translate(${bg.dx} ${bg.dy}) scale(${bg.scale})`);
-    image.setAttribute('opacity', String(bg.opacity));
-    svg.insertBefore(image, svg.firstChild);
-    state.bgEl = image;
+    const items =
+      state.meta?.backgrounds ?? (state.meta?.background ? [state.meta.background] : []);
+    if (items.length === 0 || !state.bgOn) return;
+    const group = doc.createElementNS(SVG_NS, 'g');
+    group.setAttribute('class', 'sm-background-group');
+    for (const bg of items) {
+      if (bg.visible_default === false) continue;
+      if (bg.type === 'tileset' || Array.isArray(bg.tiles)) {
+        const tsGroup = doc.createElementNS(SVG_NS, 'g');
+        tsGroup.setAttribute('class', 'sm-background sm-background-tileset');
+        tsGroup.setAttribute('transform', `translate(${bg.dx} ${bg.dy}) scale(${bg.scale})`);
+        tsGroup.setAttribute('opacity', String(bg.opacity));
+        for (const tile of bg.tiles ?? []) {
+          const image = doc.createElementNS(SVG_NS, 'image');
+          image.setAttribute('x', String(tile.x));
+          image.setAttribute('y', String(tile.y));
+          image.setAttribute('width', String(tile.width));
+          image.setAttribute('height', String(tile.height));
+          image.setAttribute('preserveAspectRatio', 'none');
+          image.setAttribute('href', `${base}/assets/${encodeURIComponent(tile.asset)}`);
+          tsGroup.appendChild(image);
+        }
+        group.appendChild(tsGroup);
+      } else if (bg.asset) {
+        const image = doc.createElementNS(SVG_NS, 'image');
+        image.setAttribute('class', 'sm-background');
+        image.setAttribute('x', '0');
+        image.setAttribute('y', '0');
+        image.setAttribute('width', String(bg.width));
+        image.setAttribute('height', String(bg.height));
+        image.setAttribute('href', `${base}/assets/${encodeURIComponent(bg.asset)}`);
+        image.setAttribute('transform', `translate(${bg.dx} ${bg.dy}) scale(${bg.scale})`);
+        image.setAttribute('opacity', String(bg.opacity));
+        group.appendChild(image);
+      }
+    }
+    svg.insertBefore(group, svg.firstChild);
+    state.bgEl = group;
   };
 
   /**
@@ -427,7 +452,7 @@ export async function mountMapView(container, options) {
       });
       boxes.push(ui.make('label', {}, [input, layerLabel(layer)]));
     }
-    if (meta.background) {
+    if ((meta.backgrounds?.length ?? 0) > 0 || meta.background) {
       const input = ui.make('input', { type: 'checkbox', value: 'background' });
       input.checked = state.bgOn;
       input.addEventListener('change', () => {

@@ -20,19 +20,23 @@ import { createAutosave } from '../core/autosave.js';
 import { snapPoint } from '../core/snap.js';
 import { getPathPoints } from '../core/geometry.js';
 import {
+  addBackgroundItemCommand,
   convertPathToPolygonCommand,
   createSectionCommand,
   deleteVertexCommand,
   formatPoints,
   getPoints,
   insertVertexCommand,
+  listBackgroundItems,
   moveElementCommand,
   moveVertexCommand,
+  removeBackgroundItemCommand,
   removeElementCommand,
+  reorderBackgroundItemCommand,
   resolve,
   setAttributesCommand,
-  setBackgroundCommand,
   snapNearbyCornersCommand,
+  updateBackgroundItemCommand,
   DEFAULT_CONVERT_TOLERANCE,
 } from '../core/editOps.js';
 import { createCanvas, parseForCanvas } from './canvas.js';
@@ -105,7 +109,12 @@ export function mountEditor(container, ctx) {
     visible: /** @type {Record<string, boolean>} */ ({}),
     locked: /** @type {Set<string>} */ (new Set()),
     validation: { errors: [], warnings: [] },
-    bg: /** @type {{ id: string, w: number, h: number } | null} */ (null),
+    bgAssets: /** @type {Map<string, { w: number, h: number }>} */ (new Map()),
+    bgTilesets:
+      /** @type {Map<string, { id: string, name: string, w: number, h: number, tiles: Array<{ x: number, y: number, width: number, height: number, asset: string }> }>} */ (
+        new Map()
+      ),
+    activeBg: /** @type {string | null | undefined} */ (undefined),
     drag: /** @type {null | { kind: string, id?: string, index?: number, last?: {x:number,y:number}, start?: any }} */ (
       null
     ),
@@ -207,7 +216,9 @@ export function mountEditor(container, ctx) {
       save: saveWorking,
       onChange: () => updateStatus(),
     });
-    state.bg = null;
+    state.bgAssets.clear();
+    state.bgTilesets.clear();
+    state.activeBg = undefined;
     await refreshFeatures().catch(() => {});
     await loadBackgroundImage();
     const vb = (doc.documentElement.getAttribute('viewBox') ?? '0 0 1000 1000')
@@ -302,32 +313,81 @@ export function mountEditor(container, ctx) {
     }
   }
 
-  /** Background image, placed by data-dx/dy/scale and drawn at data-opacity. */
-  function drawBackground(layer) {
-    const assetId = layer.getAttribute('data-asset');
-    if (!assetId || !state.bg || state.bg.id !== assetId || state.visible.background === false)
-      return;
-    const scale = Number(layer.getAttribute('data-scale') ?? 1);
-    const img = document.createElementNS('http://www.w3.org/2000/svg', 'image');
-    img.setAttribute('href', assetUrl(assetId));
-    img.setAttribute('x', String(Number(layer.getAttribute('data-dx') ?? 0)));
-    img.setAttribute('y', String(Number(layer.getAttribute('data-dy') ?? 0)));
-    img.setAttribute('width', String(state.bg.w * scale));
-    img.setAttribute('height', String(state.bg.h * scale));
-    img.setAttribute('opacity', layer.getAttribute('data-opacity') ?? '0.6');
-    img.setAttribute('data-role', 'bg');
-    img.setAttribute('preserveAspectRatio', 'none');
-    canvas.background.append(img);
-    const corner = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
-    const hx = Number(layer.getAttribute('data-dx') ?? 0) + state.bg.w * scale;
-    const hy = Number(layer.getAttribute('data-dy') ?? 0) + state.bg.h * scale;
-    corner.setAttribute('x', String(hx - 6 / canvas.viewport.zoom));
-    corner.setAttribute('y', String(hy - 6 / canvas.viewport.zoom));
-    corner.setAttribute('width', String(12 / canvas.viewport.zoom));
-    corner.setAttribute('height', String(12 / canvas.viewport.zoom));
-    corner.setAttribute('class', 'bg-handle');
-    corner.setAttribute('data-role', 'bg-scale');
-    canvas.background.append(corner);
+  function activeBackgroundItem() {
+    const items = listBackgroundItems(doc);
+    if (items.length === 0) return null;
+    if (state.activeBg === undefined) return items[0];
+    return items.find((item) => item.id === state.activeBg) ?? items[0];
+  }
+
+  function bgDimensions(item) {
+    if (item.tileset) {
+      const ts = state.bgTilesets.get(item.tileset);
+      return ts ? { w: ts.w, h: ts.h, tiles: ts.tiles } : null;
+    }
+    if (item.asset) {
+      const a = state.bgAssets.get(item.asset);
+      return a ? { w: a.w, h: a.h, tiles: null } : null;
+    }
+    return null;
+  }
+
+  /** Background images and tilesets, placed by data-dx/dy/scale and drawn at data-opacity. */
+  function drawBackground() {
+    if (state.visible.background === false) return;
+    const NS = 'http://www.w3.org/2000/svg';
+    const items = listBackgroundItems(doc);
+    const active = activeBackgroundItem();
+    for (const item of items) {
+      if (!item.visible) continue;
+      const dims = bgDimensions(item);
+      if (!dims) continue;
+      const bgIdAttr = item.id ?? '';
+      if (dims.tiles) {
+        const group = document.createElementNS(NS, 'g');
+        group.setAttribute('transform', `translate(${item.dx} ${item.dy}) scale(${item.scale})`);
+        group.setAttribute('opacity', String(item.opacity));
+        group.setAttribute('data-role', 'bg');
+        group.setAttribute('data-bg-id', bgIdAttr);
+        for (const tile of dims.tiles) {
+          const img = document.createElementNS(NS, 'image');
+          img.setAttribute('href', assetUrl(tile.asset));
+          img.setAttribute('x', String(tile.x));
+          img.setAttribute('y', String(tile.y));
+          img.setAttribute('width', String(tile.width));
+          img.setAttribute('height', String(tile.height));
+          img.setAttribute('preserveAspectRatio', 'none');
+          group.append(img);
+        }
+        canvas.background.append(group);
+      } else if (item.asset) {
+        const img = document.createElementNS(NS, 'image');
+        img.setAttribute('href', assetUrl(item.asset));
+        img.setAttribute('x', String(item.dx));
+        img.setAttribute('y', String(item.dy));
+        img.setAttribute('width', String(dims.w * item.scale));
+        img.setAttribute('height', String(dims.h * item.scale));
+        img.setAttribute('opacity', String(item.opacity));
+        img.setAttribute('data-role', 'bg');
+        img.setAttribute('data-bg-id', bgIdAttr);
+        img.setAttribute('preserveAspectRatio', 'none');
+        canvas.background.append(img);
+      }
+
+      if (active && active.id === item.id) {
+        const corner = document.createElementNS(NS, 'rect');
+        const hx = item.dx + dims.w * item.scale;
+        const hy = item.dy + dims.h * item.scale;
+        corner.setAttribute('x', String(hx - 6 / canvas.viewport.zoom));
+        corner.setAttribute('y', String(hy - 6 / canvas.viewport.zoom));
+        corner.setAttribute('width', String(12 / canvas.viewport.zoom));
+        corner.setAttribute('height', String(12 / canvas.viewport.zoom));
+        corner.setAttribute('class', 'bg-handle');
+        corner.setAttribute('data-role', 'bg-scale');
+        corner.setAttribute('data-bg-id', bgIdAttr);
+        canvas.background.append(corner);
+      }
+    }
   }
 
   function renderOverlay() {
@@ -530,11 +590,20 @@ export function mountEditor(container, ctx) {
       return;
     }
     if (target?.getAttribute?.('data-role') === 'bg-scale' && state.tool === 'select') {
-      state.drag = { kind: 'bg-scale', start: v };
+      const bgId = target.getAttribute('data-bg-id') || null;
+      state.activeBg = bgId;
+      state.drag = { kind: 'bg-scale', bgId, start: v };
+      render();
+      renderPanels();
       return;
     }
-    if (target?.getAttribute?.('data-role') === 'bg' && state.tool === 'select') {
-      state.drag = { kind: 'bg-move', last: v };
+    const bgTarget = target?.closest?.('[data-role="bg"]');
+    if (bgTarget && state.tool === 'select') {
+      const bgId = bgTarget.getAttribute('data-bg-id') || null;
+      state.activeBg = bgId;
+      state.drag = { kind: 'bg-move', bgId, last: v };
+      render();
+      renderPanels();
       return;
     }
     if (state.tool === 'feature' || state.tool === 'grave') {
@@ -598,20 +667,22 @@ export function mountEditor(container, ctx) {
       const dx = v.x - d.last.x;
       const dy = v.y - d.last.y;
       d.last = v;
-      const layer = resolve(doc, { layer: 'background' });
+      const item = listBackgroundItems(doc).find((b) => b.id === d.bgId);
+      if (!item) return;
       commit(
-        setBackgroundCommand(doc, {
-          'data-dx': String(Number(layer.getAttribute('data-dx') ?? 0) + dx),
-          'data-dy': String(Number(layer.getAttribute('data-dy') ?? 0) + dy),
+        updateBackgroundItemCommand(doc, d.bgId, {
+          'data-dx': String(item.dx + dx),
+          'data-dy': String(item.dy + dy),
         }),
       );
       renderPanels();
-    } else if (d.kind === 'bg-scale' && canWrite && state.bg) {
-      const layer = resolve(doc, { layer: 'background' });
-      const dx = Number(layer.getAttribute('data-dx') ?? 0);
-      const scale = Math.max(0.01, (v.x - dx) / state.bg.w);
+    } else if (d.kind === 'bg-scale' && canWrite) {
+      const item = listBackgroundItems(doc).find((b) => b.id === d.bgId);
+      const dims = item ? bgDimensions(item) : null;
+      if (!item || !dims) return;
+      const scale = Math.max(0.01, (v.x - item.dx) / dims.w);
       commit(
-        setBackgroundCommand(doc, {
+        updateBackgroundItemCommand(doc, d.bgId, {
           'data-scale': scale.toFixed(4).replace(/0+$/, '').replace(/\.$/, ''),
         }),
       );
@@ -1133,6 +1204,8 @@ export function mountEditor(container, ctx) {
         ]),
       );
     }
+    const bgItems = listBackgroundItems(doc);
+    const activeBg = activeBackgroundItem();
     const bgField = (name, label, value) =>
       el('label', {}, [
         label,
@@ -1140,45 +1213,176 @@ export function mountEditor(container, ctx) {
           type: 'number',
           step: '0.5',
           value,
-          disabled: canWrite ? undefined : '',
-          onchange: (e) =>
-            commit(setBackgroundCommand(doc, { [name]: String(Number(e.target.value)) })),
+          disabled: canWrite && activeBg ? undefined : '',
+          onchange: (e) => {
+            if (!activeBg) return;
+            commit(
+              updateBackgroundItemCommand(doc, activeBg.id, {
+                [name]: String(Number(e.target.value)),
+              }),
+            );
+          },
         }),
       ]);
-    const bgLayer = resolve(doc, { layer: 'background' });
+
+    const bgRows = bgItems.map((item, idx) => {
+      const isSelected = activeBg && activeBg.id === item.id;
+      const dims = item.tileset ? state.bgTilesets.get(item.tileset) : null;
+      const titleText =
+        item.name || dims?.name || (item.tileset ? 'Tileset' : `Background ${idx + 1}`);
+      const badge = dims ? ` (${t('backgroundTilesetBadge', { n: dims.tiles.length })})` : '';
+      return el('li', { class: isSelected ? 'bg-item active' : 'bg-item' }, [
+        el('label', { class: 'bg-item-vis' }, [
+          el('input', {
+            type: 'checkbox',
+            checked: item.visible ? '' : undefined,
+            disabled: canWrite ? undefined : '',
+            onchange: (e) =>
+              commit(
+                updateBackgroundItemCommand(doc, item.id, {
+                  'data-visible-default': e.target.checked ? 'true' : 'false',
+                }),
+              ),
+          }),
+        ]),
+        el('button', {
+          type: 'button',
+          class: 'bg-item-select',
+          text: `${titleText}${badge}`,
+          onclick: () => {
+            state.activeBg = item.id;
+            render();
+            renderPanels();
+          },
+        }),
+        item.id
+          ? el('button', {
+              type: 'button',
+              class: 'bg-item-act',
+              'aria-label': t('layerDown'),
+              text: '↓',
+              disabled: canWrite && idx > 0 ? undefined : '',
+              onclick: () => {
+                const cmd = reorderBackgroundItemCommand(doc, item.id, -1);
+                if (cmd) commit(cmd);
+              },
+            })
+          : '',
+        item.id
+          ? el('button', {
+              type: 'button',
+              class: 'bg-item-act',
+              'aria-label': t('layerUp'),
+              text: '↑',
+              disabled: canWrite && idx < bgItems.length - 1 ? undefined : '',
+              onclick: () => {
+                const cmd = reorderBackgroundItemCommand(doc, item.id, 1);
+                if (cmd) commit(cmd);
+              },
+            })
+          : '',
+        el('button', {
+          type: 'button',
+          class: 'bg-item-act',
+          'aria-label': t('backgroundDelete'),
+          text: '×',
+          disabled: canWrite ? undefined : '',
+          onclick: () => {
+            commit(removeBackgroundItemCommand(doc, item.id));
+            if (state.activeBg === item.id) state.activeBg = undefined;
+            render();
+            renderPanels();
+          },
+        }),
+      ]);
+    });
+
+    const infoIcon = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    infoIcon.setAttribute('viewBox', '0 0 20 20');
+    infoIcon.setAttribute('width', '16');
+    infoIcon.setAttribute('height', '16');
+    infoIcon.setAttribute('aria-hidden', 'true');
+    const infoCircle = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+    infoCircle.setAttribute('cx', '10');
+    infoCircle.setAttribute('cy', '10');
+    infoCircle.setAttribute('r', '8.5');
+    infoCircle.setAttribute('fill', 'none');
+    infoCircle.setAttribute('stroke', 'currentColor');
+    infoCircle.setAttribute('stroke-width', '1.5');
+    const infoDot = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+    infoDot.setAttribute('cx', '10');
+    infoDot.setAttribute('cy', '6.2');
+    infoDot.setAttribute('r', '1.1');
+    infoDot.setAttribute('fill', 'currentColor');
+    const infoStem = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+    infoStem.setAttribute('d', 'M10 9.2v5.3');
+    infoStem.setAttribute('stroke', 'currentColor');
+    infoStem.setAttribute('stroke-width', '1.7');
+    infoStem.setAttribute('stroke-linecap', 'round');
+    infoIcon.append(infoCircle, infoDot, infoStem);
+
     left.replaceChildren(
       el('h2', { text: t('layers') }),
       el('ul', { class: 'layers' }, items),
-      el('h2', { text: t('background') }),
+      el('div', { class: 'bg-heading' }, [
+        el('h2', { text: t('background') }),
+        el(
+          'button',
+          {
+            type: 'button',
+            class: 'icon-btn',
+            'aria-label': t('sigmaInfoAria'),
+            title: t('sigmaInfoTitle'),
+            onclick: openSigmaInfoDialog,
+          },
+          [infoIcon],
+        ),
+      ]),
       el('label', { class: 'button' }, [
         t('uploadBackground'),
         el('input', {
           type: 'file',
-          accept: 'image/png,image/jpeg,image/webp',
+          accept: 'image/png,image/jpeg,image/webp,.sigma,application/zip',
           hidden: '',
           disabled: canWrite ? undefined : '',
           onchange: onBackgroundPicked,
         }),
       ]),
-      el('label', {}, [
-        t('backgroundOpacity'),
-        el('input', {
-          type: 'range',
-          min: '0',
-          max: '1',
-          step: '0.05',
-          value: bgLayer.getAttribute('data-opacity') ?? '0.6',
-          oninput: (e) => {
-            bgLayer.setAttribute('data-opacity', e.target.value);
-            render();
-          },
-          onchange: (e) => commit(setBackgroundCommand(doc, { 'data-opacity': e.target.value })),
-        }),
-      ]),
-      bgField('data-dx', t('alignDx'), bgLayer.getAttribute('data-dx') ?? '0'),
-      bgField('data-dy', t('alignDy'), bgLayer.getAttribute('data-dy') ?? '0'),
-      bgField('data-scale', t('alignScale'), bgLayer.getAttribute('data-scale') ?? '1'),
-      el('p', { class: 'hint', text: t('alignHint') }),
+      bgRows.length > 0
+        ? el('ul', { class: 'bg-list' }, bgRows)
+        : el('p', { class: 'hint', text: t('backgroundEmpty') }),
+      ...(activeBg
+        ? [
+            el('label', {}, [
+              t('backgroundOpacity'),
+              el('input', {
+                type: 'range',
+                min: '0',
+                max: '1',
+                step: '0.05',
+                value: String(activeBg.opacity),
+                disabled: canWrite ? undefined : '',
+                oninput: (e) => {
+                  const targetNode = activeBg.id
+                    ? resolve(doc, activeBg.id)
+                    : resolve(doc, { layer: 'background' });
+                  targetNode?.setAttribute('data-opacity', e.target.value);
+                  render();
+                },
+                onchange: (e) =>
+                  commit(
+                    updateBackgroundItemCommand(doc, activeBg.id, {
+                      'data-opacity': e.target.value,
+                    }),
+                  ),
+              }),
+            ]),
+            bgField('data-dx', t('alignDx'), String(activeBg.dx)),
+            bgField('data-dy', t('alignDy'), String(activeBg.dy)),
+            bgField('data-scale', t('alignScale'), String(activeBg.scale)),
+            el('p', { class: 'hint', text: t('alignHint') }),
+          ]
+        : []),
     );
     if (doc) {
       const overlaps = findOverlaps(doc);
@@ -1579,45 +1783,241 @@ export function mountEditor(container, ctx) {
   }
 
   async function loadBackgroundImage() {
-    const layer = resolve(doc, { layer: 'background' });
-    const id = layer?.getAttribute('data-asset');
-    if (!id) return;
-    await new Promise((resolve) => {
-      const img = new Image();
-      img.onload = () => {
-        state.bg = { id, w: img.naturalWidth, h: img.naturalHeight };
-        resolve();
-      };
-      img.onerror = () => resolve();
-      img.src = assetUrl(id);
-    });
+    const items = listBackgroundItems(doc);
+    await Promise.all(
+      items.map(async (item) => {
+        if (item.tileset && !state.bgTilesets.has(item.tileset)) {
+          try {
+            const { tileset } = await api(`${base}tilesets/${item.tileset}`, {
+              signal: ctx.signal,
+            });
+            state.bgTilesets.set(tileset.id, {
+              id: tileset.id,
+              name: tileset.name,
+              w: tileset.width,
+              h: tileset.height,
+              tiles: tileset.manifest?.tiles ?? [],
+            });
+          } catch {
+            // keep unloaded tileset non-fatal
+          }
+        } else if (item.asset && !state.bgAssets.has(item.asset)) {
+          await new Promise((done) => {
+            const img = new Image();
+            img.onload = () => {
+              state.bgAssets.set(item.asset, { w: img.naturalWidth, h: img.naturalHeight });
+              done();
+            };
+            img.onerror = () => done();
+            img.src = assetUrl(item.asset);
+          });
+        }
+      }),
+    );
   }
 
   async function onBackgroundPicked(e) {
     const file = e.target.files?.[0];
     if (!file) return;
+    const hadBackgrounds = listBackgroundItems(doc).length > 0;
+    const isSigma =
+      file.name.toLowerCase().endsWith('.sigma') ||
+      file.type === 'application/zip' ||
+      file.type === 'application/x-zip-compressed';
     const form = new FormData();
     form.append('file', file);
-    form.append('kind', 'background');
     try {
-      const { asset } = await api(`${base}assets`, { method: 'POST', form, signal: ctx.signal });
-      state.bg = { id: asset.id, w: asset.width, h: asset.height };
-      state.visible.background = true;
-      commit(
-        setBackgroundCommand(doc, {
-          'data-asset': asset.id,
+      if (isSigma) {
+        const { tileset } = await api(`${base}tilesets`, {
+          method: 'POST',
+          form,
+          signal: ctx.signal,
+        });
+        state.bgTilesets.set(tileset.id, {
+          id: tileset.id,
+          name: tileset.name,
+          w: tileset.width,
+          h: tileset.height,
+          tiles: tileset.manifest?.tiles ?? [],
+        });
+        state.visible.background = true;
+        const cmd = addBackgroundItemCommand(doc, {
+          'data-tileset': tileset.id,
+          'data-name': tileset.name,
           'data-dx': '0',
           'data-dy': '0',
           'data-scale': '1',
           'data-opacity': '0.6',
           'data-visible-default': 'true',
-        }),
-      );
-      canvas.fit({ minX: 0, minY: 0, maxX: asset.width, maxY: asset.height });
+        });
+        state.activeBg = cmd.itemId;
+        commit(cmd);
+        if (!hadBackgrounds) {
+          canvas.fit({ minX: 0, minY: 0, maxX: tileset.width, maxY: tileset.height });
+        }
+      } else {
+        form.append('kind', 'background');
+        const { asset } = await api(`${base}assets`, {
+          method: 'POST',
+          form,
+          signal: ctx.signal,
+        });
+        state.bgAssets.set(asset.id, { w: asset.width, h: asset.height });
+        state.visible.background = true;
+        const label = file.name.replace(/\.[^.]+$/, '').slice(0, 80) || 'Background';
+        const cmd = addBackgroundItemCommand(doc, {
+          'data-asset': asset.id,
+          'data-name': label,
+          'data-dx': '0',
+          'data-dy': '0',
+          'data-scale': '1',
+          'data-opacity': '0.6',
+          'data-visible-default': 'true',
+        });
+        state.activeBg = cmd.itemId;
+        commit(cmd);
+        if (!hadBackgrounds) {
+          canvas.fit({ minX: 0, minY: 0, maxX: asset.width, maxY: asset.height });
+        }
+      }
       render();
+      renderPanels();
     } catch (err) {
       showBanner(err.message);
+    } finally {
+      e.target.value = '';
     }
+  }
+
+  function legacyCopyText(text) {
+    const previousFocus = document.activeElement;
+    const field = Object.assign(document.createElement('textarea'), { value: text });
+    field.setAttribute('readonly', '');
+    field.style.cssText = 'position:fixed;inset-block-start:0;opacity:0';
+    document.body.append(field);
+    field.select();
+    try {
+      return document.execCommand('copy');
+    } finally {
+      field.remove();
+      previousFocus?.focus?.({ preventScroll: true });
+    }
+  }
+
+  function openSigmaInfoDialog() {
+    const specText = [
+      '.sigma tileset specification (renamed .zip archive)',
+      '====================================================',
+      '1. Archive structure:',
+      '   - manifest.json (at archive root)',
+      '   - tiles/<row>_<col>.webp (or .png / .jpg; any relative path without "..")',
+      '',
+      '2. manifest.json schema:',
+      '{',
+      '  "format": "sigma-tileset",',
+      '  "version": 1,',
+      '  "name": "My Graveyard Map",',
+      '  "width": 11950,',
+      '  "height": 8944,',
+      '  "tileWidth": 2048,',
+      '  "tileHeight": 2048,',
+      '  "tiles": [',
+      '    { "x": 0, "y": 0, "width": 2048, "height": 2048, "file": "tiles/0_0.webp" }',
+      '  ]',
+      '}',
+      '',
+      '3. Limits:',
+      '   - Max archive size: 100 MB; max tiles: 500; max single tile: 25 MB.',
+      '   - Tile images must be PNG, JPEG, or WebP (checked by magic bytes).',
+      '',
+      '4. Example Python script (using ffmpeg + zipfile):',
+      'python -c "',
+      'import json, os, subprocess, tempfile, zipfile',
+      'src, dst = \\"large_map.png\\", \\"large_map.sigma\\"',
+      'W, H, TW, TH = 11950, 8944, 2048, 2048',
+      'tiles = []',
+      'with tempfile.TemporaryDirectory() as tmp:',
+      '    os.makedirs(os.path.join(tmp, \\"tiles\\"), exist_ok=True)',
+      '    for y in range(0, H, TH):',
+      '        for x in range(0, W, TW):',
+      '            w, h = min(TW, W - x), min(TH, H - y)',
+      '            rel = f\\"tiles/{y//TH}_{x//TW}.webp\\"',
+      '            subprocess.run([\\"ffmpeg\\", \\"-v\\", \\"error\\", \\"-y\\", \\"-i\\", src,',
+      '                \\"-vf\\", f\\"crop={w}:{h}:{x}:{y}\\", \\"-c:v\\", \\"libwebp\\", \\"-lossless\\", \\"1\\",',
+      '                os.path.join(tmp, rel)], check=True)',
+      '            tiles.append({\\"x\\": x, \\"y\\": y, \\"width\\": w, \\"height\\": h, \\"file\\": rel})',
+      '    m = {\\"format\\": \\"sigma-tileset\\", \\"version\\": 1, \\"width\\": W, \\"height\\": H, \\"tileWidth\\": TW, \\"tileHeight\\": TH, \\"tiles\\": tiles}',
+      '    with zipfile.ZipFile(dst, \\"w\\", zipfile.ZIP_STORED) as zf:',
+      '        zf.writestr(\\"manifest.json\\", json.dumps(m, indent=2))',
+      '        for t in tiles: zf.write(os.path.join(tmp, t[\\"file\\"]), t[\\"file\\"])',
+      '"',
+    ].join('\n');
+
+    const snippet = el('code', { id: 'sigma-spec-snippet', text: specText });
+    const statusTip = el('span', { class: 'copy-tip', role: 'status' });
+    let copyTimer = null;
+    const copyBtn = el('button', {
+      type: 'button',
+      class: 'copy-button',
+      text: t('copyForAgent'),
+      onclick: async () => {
+        clearTimeout(copyTimer);
+        let ok = false;
+        try {
+          await navigator.clipboard.writeText(specText);
+          ok = true;
+        } catch {
+          ok = legacyCopyText(specText);
+        }
+        statusTip.textContent = ok ? t('copied') : t('copyFailed');
+        copyTimer = setTimeout(() => {
+          statusTip.textContent = '';
+        }, 2000);
+      },
+    });
+
+    const dialog = el(
+      'dialog',
+      {
+        class: 'sigma-info-dialog',
+        closedby: 'any',
+        'aria-labelledby': 'sigma-info-title',
+      },
+      [
+        el('h1', { id: 'sigma-info-title', text: t('sigmaInfoTitle') }),
+        el('p', { text: t('sigmaInfoIntro') }),
+        el('div', { class: 'sigma-spec-actions' }, [copyBtn, statusTip]),
+        el('pre', { class: 'sigma-spec-pre' }, [snippet]),
+        el('menu', { class: 'dialog-actions' }, [
+          el('button', {
+            type: 'button',
+            text: t('close'),
+            autofocus: '',
+            onclick: () => dialog.close(),
+          }),
+        ]),
+      ],
+    );
+
+    if (!('closedBy' in HTMLDialogElement.prototype)) {
+      let pressedOutside = false;
+      const outside = (ev) => {
+        const r = dialog.getBoundingClientRect();
+        return (
+          ev.clientX < r.left || ev.clientX > r.right || ev.clientY < r.top || ev.clientY > r.bottom
+        );
+      };
+      dialog.addEventListener('pointerdown', (ev) => {
+        pressedOutside = outside(ev);
+      });
+      dialog.addEventListener('pointerup', (ev) => {
+        if (pressedOutside && outside(ev)) dialog.close();
+      });
+    }
+
+    dialog.addEventListener('close', () => dialog.remove());
+    document.body.append(dialog);
+    dialog.showModal();
   }
 
   async function onImportPicked(e) {
@@ -1659,17 +2059,35 @@ export function mountEditor(container, ctx) {
     for (const layer of parsed.childNodes) {
       if (layer.nodeType !== 1 || !layer.getAttribute('data-layer')) continue;
       if (layer.getAttribute('data-layer') === 'background') {
-        const assetId = layer.getAttribute('data-asset');
-        if (assetId && state.bg && state.bg.id === assetId) {
-          const scale = Number(layer.getAttribute('data-scale') ?? 1);
-          const img = document.createElementNS('http://www.w3.org/2000/svg', 'image');
-          img.setAttribute('href', assetUrl(assetId));
-          img.setAttribute('x', String(Number(layer.getAttribute('data-dx') ?? 0)));
-          img.setAttribute('y', String(Number(layer.getAttribute('data-dy') ?? 0)));
-          img.setAttribute('width', String(state.bg.w * scale));
-          img.setAttribute('height', String(state.bg.h * scale));
-          img.setAttribute('opacity', layer.getAttribute('data-opacity') ?? '0.6');
-          previewCanvas.background.append(img);
+        for (const item of listBackgroundItems(doc)) {
+          if (!item.visible) continue;
+          const dims = bgDimensions(item);
+          if (!dims) continue;
+          if (dims.tiles) {
+            const g = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+            g.setAttribute('transform', `translate(${item.dx} ${item.dy}) scale(${item.scale})`);
+            g.setAttribute('opacity', String(item.opacity));
+            for (const tile of dims.tiles) {
+              const img = document.createElementNS('http://www.w3.org/2000/svg', 'image');
+              img.setAttribute('href', assetUrl(tile.asset));
+              img.setAttribute('x', String(tile.x));
+              img.setAttribute('y', String(tile.y));
+              img.setAttribute('width', String(tile.width));
+              img.setAttribute('height', String(tile.height));
+              img.setAttribute('preserveAspectRatio', 'none');
+              g.append(img);
+            }
+            previewCanvas.background.append(g);
+          } else if (item.asset) {
+            const img = document.createElementNS('http://www.w3.org/2000/svg', 'image');
+            img.setAttribute('href', assetUrl(item.asset));
+            img.setAttribute('x', String(item.dx));
+            img.setAttribute('y', String(item.dy));
+            img.setAttribute('width', String(dims.w * item.scale));
+            img.setAttribute('height', String(dims.h * item.scale));
+            img.setAttribute('opacity', String(item.opacity));
+            previewCanvas.background.append(img);
+          }
         }
         continue;
       }

@@ -1,11 +1,41 @@
 import { createHash } from 'node:crypto';
+import { z } from 'zod';
 import { index } from '../../shared/svg/index.js';
 import { HttpError } from '../middleware/errors.js';
 import { detectImage } from '../storage/images.js';
+import { readZip, ZipError } from '../storage/zip.js';
 import { inspectStored } from './documents.js';
 
-export const ASSET_KINDS = ['background', 'photo'];
+export const ASSET_KINDS = ['background', 'photo', 'tile'];
 export const MAX_ASSET_BYTES = 25 * 1024 * 1024;
+export const MAX_SIGMA_BYTES = 100 * 1024 * 1024;
+const MAX_TILESET_TILES = 500;
+const MAX_MANIFEST_BYTES = 1024 * 1024;
+
+const tileSchema = z.object({
+  x: z.number().int().min(0),
+  y: z.number().int().min(0),
+  width: z.number().int().min(1),
+  height: z.number().int().min(1),
+  file: z
+    .string()
+    .min(1)
+    .max(300)
+    .refine((f) => !f.startsWith('/') && !f.includes('\\') && !f.split('/').includes('..'), {
+      message: 'Tile file path must be a safe relative path',
+    }),
+});
+
+const manifestSchema = z.object({
+  format: z.literal('sigma-tileset').optional(),
+  version: z.literal(1),
+  name: z.string().trim().min(1).max(200).optional(),
+  width: z.number().int().min(1).max(200000),
+  height: z.number().int().min(1).max(200000),
+  tileWidth: z.number().int().min(1).optional(),
+  tileHeight: z.number().int().min(1).optional(),
+  tiles: z.array(tileSchema).min(1).max(MAX_TILESET_TILES),
+});
 
 /**
  * Stores an uploaded image after checking its bytes. The name and the client's
@@ -20,7 +50,9 @@ export async function storeAsset(
   client,
   { tenantId, graveyardId, userSub, kind, buffer, storage },
 ) {
-  if (!ASSET_KINDS.includes(kind)) throw new HttpError(400, 'kind must be background or photo');
+  if (!ASSET_KINDS.includes(kind)) {
+    throw new HttpError(400, 'kind must be background, photo or tile');
+  }
   if (buffer.byteLength === 0) throw new HttpError(400, 'The file is empty');
   if (buffer.byteLength > MAX_ASSET_BYTES) throw new HttpError(413, 'File is too large');
 
@@ -54,8 +86,106 @@ export async function storeAsset(
 }
 
 /**
- * Asset ids that the given published SVG refers to. Today that is the
- * background layer only; feature photos join in P7.
+ * Unpacks a `.sigma` archive (ZIP containing `manifest.json` and tile images),
+ * stores every tile as a `tile` asset, and records the tileset row.
+ *
+ * @param {import('pg').PoolClient} client
+ * @param {{ tenantId: string, graveyardId: string, userSub: string, buffer: Buffer,
+ *   storage: { put: (key: string, body: Buffer, mime: string) => Promise<void> },
+ *   defaultName?: string }} input
+ */
+export async function storeTileset(
+  client,
+  { tenantId, graveyardId, userSub, buffer, storage, defaultName = 'Tileset' },
+) {
+  if (buffer.byteLength === 0) throw new HttpError(400, 'The file is empty');
+  if (buffer.byteLength > MAX_SIGMA_BYTES) throw new HttpError(413, 'Tileset archive is too large');
+
+  let entries;
+  try {
+    entries = readZip(buffer, {
+      maxEntries: MAX_TILESET_TILES + 10,
+      maxEntryBytes: MAX_ASSET_BYTES,
+      maxTotalBytes: MAX_SIGMA_BYTES * 2,
+    });
+  } catch (err) {
+    if (err instanceof ZipError) throw new HttpError(400, err.message);
+    throw err;
+  }
+
+  const manifestBuf = entries.get('manifest.json') ?? entries.get('./manifest.json');
+  if (!manifestBuf) {
+    throw new HttpError(400, 'The .sigma archive must contain manifest.json at the root');
+  }
+  if (manifestBuf.byteLength > MAX_MANIFEST_BYTES) {
+    throw new HttpError(400, 'manifest.json is too large');
+  }
+
+  let parsedJson;
+  try {
+    parsedJson = JSON.parse(manifestBuf.toString('utf8'));
+  } catch {
+    throw new HttpError(400, 'manifest.json is not valid JSON');
+  }
+
+  const checked = manifestSchema.safeParse(parsedJson);
+  if (!checked.success) {
+    const first = checked.error.issues[0];
+    throw new HttpError(
+      400,
+      `Invalid manifest.json: ${first?.path?.join('.') || 'root'} ${first?.message ?? ''}`.trim(),
+    );
+  }
+
+  const m = checked.data;
+  const name = (m.name || defaultName || 'Tileset').slice(0, 200);
+  const storedTiles = [];
+  for (const tile of m.tiles) {
+    const cleanPath = tile.file.replace(/^\.\//, '');
+    const tileBuf = entries.get(cleanPath) ?? entries.get(`./${cleanPath}`);
+    if (!tileBuf) {
+      throw new HttpError(400, `Missing tile file in archive: ${tile.file}`);
+    }
+    const { row } = await storeAsset(client, {
+      tenantId,
+      graveyardId,
+      userSub,
+      kind: 'tile',
+      buffer: tileBuf,
+      storage,
+    });
+    storedTiles.push({
+      x: tile.x,
+      y: tile.y,
+      width: tile.width,
+      height: tile.height,
+      asset: row.id,
+    });
+  }
+
+  const manifest = {
+    format: 'sigma-tileset',
+    version: 1,
+    name,
+    width: m.width,
+    height: m.height,
+    ...(m.tileWidth ? { tileWidth: m.tileWidth } : {}),
+    ...(m.tileHeight ? { tileHeight: m.tileHeight } : {}),
+    tiles: storedTiles,
+  };
+
+  const { rows } = await client.query(
+    `INSERT INTO background_tilesets
+       (tenant_id, graveyard_id, name, width, height, manifest, created_by)
+     VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7)
+     RETURNING id, name, width, height, manifest, created_at`,
+    [tenantId, graveyardId, name, m.width, m.height, JSON.stringify(manifest), userSub],
+  );
+  return { tileset: rows[0] };
+}
+
+/**
+ * Asset ids that the given SVG refers to directly in its background layer.
  *
  * @param {string} svgText
  * @returns {Set<string>}
@@ -64,7 +194,30 @@ export function referencedAssetIds(svgText) {
   const { doc } = inspectStored(svgText);
   const ids = new Set();
   for (const layer of index(doc).layers) {
-    if (layer.layer === 'background' && typeof layer.asset === 'string') ids.add(layer.asset);
+    if (layer.layer !== 'background') continue;
+    if (typeof layer.asset === 'string') ids.add(layer.asset);
+    for (const bg of layer.backgrounds ?? []) {
+      if (typeof bg.asset === 'string') ids.add(bg.asset);
+    }
+  }
+  return ids;
+}
+
+/**
+ * Tileset ids that the given SVG refers to in its background layer.
+ *
+ * @param {string} svgText
+ * @returns {Set<string>}
+ */
+export function referencedTilesetIds(svgText) {
+  const { doc } = inspectStored(svgText);
+  const ids = new Set();
+  for (const layer of index(doc).layers) {
+    if (layer.layer !== 'background') continue;
+    if (typeof layer.tileset === 'string') ids.add(layer.tileset);
+    for (const bg of layer.backgrounds ?? []) {
+      if (typeof bg.tileset === 'string') ids.add(bg.tileset);
+    }
   }
   return ids;
 }

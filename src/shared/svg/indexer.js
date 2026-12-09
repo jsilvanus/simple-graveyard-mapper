@@ -35,12 +35,48 @@ export function index(doc) {
       sort: toNumber(attr(layerEl, 'data-sort')) ?? 0,
     };
     if (layer === 'background') {
+      const childItems = childElements(layerEl)
+        .filter((el) => el.nodeName === 'g')
+        .map((el) => ({
+          id: attr(el, 'id'),
+          name: attr(el, 'data-name'),
+          asset: attr(el, 'data-asset'),
+          tileset: attr(el, 'data-tileset'),
+          dx: toNumber(attr(el, 'data-dx')) ?? 0,
+          dy: toNumber(attr(el, 'data-dy')) ?? 0,
+          scale: toNumber(attr(el, 'data-scale')) ?? 1,
+          opacity: toNumber(attr(el, 'data-opacity')) ?? 1,
+          visibleDefault: attr(el, 'data-visible-default') !== 'false',
+        }));
+      const rootAsset = attr(layerEl, 'data-asset');
+      const rootTileset = attr(layerEl, 'data-tileset');
+      const backgrounds =
+        childItems.length > 0
+          ? childItems
+          : rootAsset || rootTileset
+            ? [
+                {
+                  id: attr(layerEl, 'id'),
+                  name: attr(layerEl, 'data-name'),
+                  asset: rootAsset,
+                  tileset: rootTileset,
+                  dx: toNumber(attr(layerEl, 'data-dx')) ?? 0,
+                  dy: toNumber(attr(layerEl, 'data-dy')) ?? 0,
+                  scale: toNumber(attr(layerEl, 'data-scale')) ?? 1,
+                  opacity: toNumber(attr(layerEl, 'data-opacity')) ?? 1,
+                  visibleDefault: entry.visibleDefault,
+                },
+              ]
+            : [];
+      const primary = backgrounds[0] ?? null;
       Object.assign(entry, {
-        asset: attr(layerEl, 'data-asset'),
-        dx: toNumber(attr(layerEl, 'data-dx')) ?? 0,
-        dy: toNumber(attr(layerEl, 'data-dy')) ?? 0,
-        scale: toNumber(attr(layerEl, 'data-scale')) ?? 1,
-        opacity: toNumber(attr(layerEl, 'data-opacity')) ?? 1,
+        asset: primary?.asset ?? rootAsset,
+        tileset: primary?.tileset ?? rootTileset,
+        dx: primary?.dx ?? toNumber(attr(layerEl, 'data-dx')) ?? 0,
+        dy: primary?.dy ?? toNumber(attr(layerEl, 'data-dy')) ?? 0,
+        scale: primary?.scale ?? toNumber(attr(layerEl, 'data-scale')) ?? 1,
+        opacity: primary?.opacity ?? toNumber(attr(layerEl, 'data-opacity')) ?? 1,
+        backgrounds,
       });
     }
     out.layers.push(entry);

@@ -97,6 +97,7 @@ export const DATA_ATTRIBUTES = [
   'data-visible-default',
   'data-sort',
   'data-asset',
+  'data-tileset',
   'data-dx',
   'data-dy',
   'data-scale',
