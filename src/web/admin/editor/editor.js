@@ -101,6 +101,9 @@ export function mountEditor(container, ctx) {
 
   const history = createHistory();
   /** @type {any} */ let doc = null;
+  let docRevision = 0;
+  let lastBgSig = null;
+  let snapCache = null;
   let autosave = null;
   const state = {
     tool: 'select',
@@ -250,18 +253,21 @@ export function mountEditor(container, ctx) {
 
   // Commands.
 
-  /** @param {any} command @param {{ rerender?: boolean, mergeSync?: string }} [opts] */
+  /** @param {any} command @param {{ rerender?: boolean, mergeSync?: string | string[], mergeSyncBg?: string, skipPanels?: boolean }} [opts] */
   function commit(command, opts = {}) {
     if (!canWrite) return;
     history.execute(command, doc);
+    docRevision++;
     autosave.markDirty();
     if (opts.mergeSync) syncElement(opts.mergeSync);
+    else if (opts.mergeSyncBg) syncBackgroundItem(opts.mergeSyncBg);
     else render();
-    renderPanels();
+    if (!opts.skipPanels) renderPanels();
   }
 
   function undo() {
     if (history.undo(doc)) {
+      docRevision++;
       autosave.markDirty();
       render();
       renderPanels();
@@ -269,6 +275,7 @@ export function mountEditor(container, ctx) {
   }
   function redo() {
     if (history.redo(doc)) {
+      docRevision++;
       autosave.markDirty();
       render();
       renderPanels();
@@ -277,20 +284,33 @@ export function mountEditor(container, ctx) {
 
   // Rendering.
 
+  function backgroundSignature() {
+    if (state.visible.background === false) return 'hidden';
+    const items = listBackgroundItems(doc);
+    const active = activeBackgroundItem();
+    const locked = state.locked.has('background') ? '1' : '0';
+    return `${locked}|${active?.id ?? ''}|${canvas.viewport.zoom}|${items
+      .map(
+        (i) =>
+          `${i.id}:${i.visible}:${i.dx}:${i.dy}:${i.scale}:${i.opacity}:${i.asset ?? ''}:${i.tileset ?? ''}`,
+      )
+      .join(';')}`;
+  }
+
   /** Full redraw of layers and overlay from the document. */
   function render() {
     if (!doc) return;
-    const bg = canvas.background;
-    bg.replaceChildren();
+    const bgSig = backgroundSignature();
+    if (bgSig !== lastBgSig) {
+      canvas.background.replaceChildren();
+      drawBackground();
+      lastBgSig = bgSig;
+    }
     canvas.layers.replaceChildren();
-    const parsed = parseForCanvas(serialize(doc));
-    for (const layer of parsed.childNodes) {
+    for (const layer of doc.documentElement.childNodes) {
       if (layer.nodeType !== 1 || !layer.getAttribute('data-layer')) continue;
       const kind = layer.getAttribute('data-layer');
-      if (kind === 'background') {
-        drawBackground(layer);
-        continue;
-      }
+      if (kind === 'background') continue;
       const g = document.createElementNS('http://www.w3.org/2000/svg', 'g');
       g.setAttribute('data-layer', kind);
       if (state.visible[kind] === false) g.setAttribute('display', 'none');
@@ -304,13 +324,45 @@ export function mountEditor(container, ctx) {
     renderOverlay();
   }
 
-  /** Updates one element's attributes in place, for smooth dragging. */
-  function syncElement(id) {
-    const docEl = resolve(doc, id);
-    const shown = canvas.layers.querySelector(`[id="${CSS.escape(id)}"]`);
-    if (!docEl || !shown) return render();
-    for (const name of attributeNames(docEl)) shown.setAttribute(name, docEl.getAttribute(name));
+  /** Updates one or more elements' attributes in place, for smooth dragging. */
+  function syncElement(ids) {
+    const list = Array.isArray(ids) ? ids : [ids];
+    for (const id of list) {
+      const docEl = resolve(doc, id);
+      const shown = canvas.layers.querySelector(`[id="${CSS.escape(id)}"]`);
+      if (!docEl || !shown) return render();
+      for (const name of attributeNames(docEl)) shown.setAttribute(name, docEl.getAttribute(name));
+    }
     renderOverlay();
+  }
+
+  /** Updates a background element's position/scale in place during drag. */
+  function syncBackgroundItem(bgId) {
+    const item = listBackgroundItems(doc).find((b) => b.id === bgId);
+    const dims = item ? bgDimensions(item) : null;
+    const node = canvas.background.querySelector(
+      `[data-role="bg"][data-bg-id="${CSS.escape(bgId)}"]`,
+    );
+    if (!item || !dims || !node) return render();
+    if (dims.tiles) {
+      node.setAttribute('transform', `translate(${item.dx} ${item.dy}) scale(${item.scale})`);
+    } else {
+      node.setAttribute('x', String(item.dx));
+      node.setAttribute('y', String(item.dy));
+      node.setAttribute('width', String(dims.w * item.scale));
+      node.setAttribute('height', String(dims.h * item.scale));
+    }
+    const handle = canvas.background.querySelector(
+      `[data-role="bg-scale"][data-bg-id="${CSS.escape(bgId)}"]`,
+    );
+    if (handle) {
+      const hx = item.dx + dims.w * item.scale;
+      const hy = item.dy + dims.h * item.scale;
+      const z = canvas.viewport.zoom;
+      handle.setAttribute('x', String(hx - 6 / z));
+      handle.setAttribute('y', String(hy - 6 / z));
+    }
+    lastBgSig = backgroundSignature();
   }
 
   function markSelection() {
@@ -675,13 +727,17 @@ export function mountEditor(container, ctx) {
       const p = snapWithInk(v, scene);
       commit(moveVertexCommand(doc, d.id, d.index, p, `vtx:${d.id}:${d.index}`), {
         mergeSync: d.id,
+        skipPanels: true,
       });
     } else if (d.kind === 'move' && canWrite) {
       const dx = v.x - d.last.x;
       const dy = v.y - d.last.y;
       if (dx === 0 && dy === 0) return;
       d.last = v;
-      commit(moveElementCommand(doc, d.id, dx, dy, `mv:${d.id}`), { mergeSync: d.id });
+      commit(moveElementCommand(doc, d.id, dx, dy, `mv:${d.id}`), {
+        mergeSync: d.id,
+        skipPanels: true,
+      });
     } else if (d.kind === 'move-sections' && canWrite) {
       if (state.locked.has('sections')) return;
       const dx = v.x - d.last.x;
@@ -696,7 +752,10 @@ export function mountEditor(container, ctx) {
         }
       }
       if (refs.length > 0) {
-        commit(moveElementsCommand(doc, refs, dx, dy, 'mv:sections-group'));
+        commit(moveElementsCommand(doc, refs, dx, dy, 'mv:sections-group'), {
+          mergeSync: refs,
+          skipPanels: true,
+        });
       }
     } else if (d.kind === 'bg-move' && canWrite && !state.locked.has('background')) {
       const dx = v.x - d.last.x;
@@ -709,8 +768,8 @@ export function mountEditor(container, ctx) {
           'data-dx': String(item.dx + dx),
           'data-dy': String(item.dy + dy),
         }),
+        { mergeSyncBg: d.bgId, skipPanels: true },
       );
-      renderPanels();
     } else if (d.kind === 'bg-scale' && canWrite && !state.locked.has('background')) {
       const item = listBackgroundItems(doc).find((b) => b.id === d.bgId);
       const dims = item ? bgDimensions(item) : null;
@@ -720,6 +779,7 @@ export function mountEditor(container, ctx) {
         updateBackgroundItemCommand(doc, d.bgId, {
           'data-scale': scale.toFixed(4).replace(/0+$/, '').replace(/\.$/, ''),
         }),
+        { mergeSyncBg: d.bgId, skipPanels: true },
       );
     }
   }
@@ -962,11 +1022,25 @@ export function mountEditor(container, ctx) {
     renderPanels();
   }
 
-  /** Snap targets from visible, unlocked geometry. */
+  /** Snap targets from visible, unlocked geometry (cached per doc revision & tool). */
   function snapScene(excludeId) {
+    if (!doc) return { vertices: [], segments: [] };
+    const lockedKey = [...state.locked].sort().join(',');
+    const visKey = Object.entries(state.visible)
+      .filter(([, v]) => v === false)
+      .map(([k]) => k)
+      .sort()
+      .join(',');
+    const cacheKey = `${docRevision}|${excludeId ?? ''}|${state.tool}|${lockedKey}|${visKey}`;
+    if (snapCache && snapCache.key === cacheKey) return snapCache.result;
+    const result = computeSnapScene(excludeId);
+    snapCache = { key: cacheKey, result };
+    return result;
+  }
+
+  function computeSnapScene(excludeId) {
     const vertices = [];
     const segments = [];
-    if (!doc) return { vertices, segments };
 
     // Collect from polygons and polylines (sections, lines, features)
     for (const node of walkElements(doc.documentElement)) {
