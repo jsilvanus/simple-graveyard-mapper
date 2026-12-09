@@ -82,13 +82,17 @@ export function createRowFeaturePanels(deps) {
   function draftForm() {
     const tool = deps.tool();
     if (tool === 'line' || tool === 'pair') return rowForm(tool === 'pair');
+    if (tool === 'wand') {
+      const prop = deps.wandProposal?.();
+      return rowForm(Boolean(prop?.isPair), prop?.graveCount ?? null);
+    }
     if (tool === 'grave') return graveForm();
     if (tool === 'feature') return featureForm(deps.featureKind(), null);
     if (tool === 'road' || tool === 'pathway') return roadForm(tool === 'pathway');
     return null;
   }
 
-  function rowForm(pair) {
+  function rowForm(pair, initialGraveCount = null) {
     const points = deps.draft();
     const guess = points?.length ? (sectionAt(deps.doc(), points[0]) ?? '') : '';
     const section = el('input', {
@@ -116,6 +120,7 @@ export function createRowFeaturePanels(deps) {
       type: 'number',
       min: '1',
       step: '1',
+      value: initialGraveCount ? String(initialGraveCount) : '',
       'aria-label': t('rowGravesPerRow'),
     });
     const msg = el('p', { class: 'error', role: 'alert' });

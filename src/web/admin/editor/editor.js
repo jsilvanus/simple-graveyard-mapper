@@ -18,6 +18,11 @@ import { t } from '../../shared/i18n/index.js';
 import { createHistory } from '../core/commands.js';
 import { createAutosave } from '../core/autosave.js';
 import { snapPoint } from '../core/snap.js';
+import {
+  detectRowBlockFromPatch,
+  findNearestInkSnap,
+  rgbaToGray,
+} from '../core/backgroundInk.js';
 import { getPathPoints } from '../core/geometry.js';
 import {
   addBackgroundItemCommand,
@@ -105,7 +110,7 @@ export function mountEditor(container, ctx) {
     vertex: /** @type {number | null} */ (null),
     draft: /** @type {{ x: number, y: number }[] | null} */ (null),
     pointer: { x: 0, y: 0 },
-    snap: { vertices: true, edges: true, grid: false, gridSize: 1 },
+    snap: { vertices: true, edges: true, grid: false, ink: false, gridSize: 1 },
     visible: /** @type {Record<string, boolean>} */ ({}),
     locked: /** @type {Set<string>} */ (new Set()),
     validation: { errors: [], warnings: [] },
@@ -127,6 +132,7 @@ export function mountEditor(container, ctx) {
     curveHandles: /** @type {{ x: number, y: number }[]} */ ([]),
     pendingPoint: /** @type {{ x: number, y: number } | null} */ (null),
     pendingGrave: /** @type {{ x: number, y: number } | null} */ (null),
+    wandProposal: /** @type {{ isPair: boolean, graveCount: number } | null} */ (null),
     features: /** @type {any[]} */ ([]),
   };
 
@@ -139,6 +145,7 @@ export function mountEditor(container, ctx) {
     curveHandles: () => state.curveHandles,
     pendingPoint: () => state.pendingPoint,
     pendingGrave: () => state.pendingGrave,
+    wandProposal: () => state.wandProposal,
     features: () => state.features,
     commit,
     canWrite,
@@ -163,6 +170,7 @@ export function mountEditor(container, ctx) {
       state.curveHandles = [];
       state.pendingPoint = null;
       state.pendingGrave = null;
+      state.wandProposal = null;
     }
     if (selection !== undefined) {
       state.selection = selection;
@@ -554,7 +562,7 @@ export function mountEditor(container, ctx) {
       const id = edgeHandle.getAttribute('data-owner');
       const edgeIndex = Number(edgeHandle.getAttribute('data-edge'));
       const scene = snapScene(id);
-      const p = snapPoint(v, { zoom: canvas.viewport.zoom, ...scene }, state.snap);
+      const p = snapWithInk(v, scene);
       commit(insertVertexCommand(doc, id, edgeIndex, p));
       state.selection = id;
       state.vertex = edgeIndex + 1;
@@ -579,6 +587,10 @@ export function mountEditor(container, ctx) {
     }
     if (state.tool === 'line' || state.tool === 'pair') {
       if (canWrite) addDraftPoint(v);
+      return;
+    }
+    if (state.tool === 'wand') {
+      if (canWrite) void runMagicWand(v);
       return;
     }
     if (state.tool === 'road' || state.tool === 'pathway') {
@@ -608,7 +620,7 @@ export function mountEditor(container, ctx) {
     }
     if (state.tool === 'feature' || state.tool === 'grave') {
       if (canWrite) {
-        const p = snapPoint(v, { zoom: canvas.viewport.zoom, ...snapScene(null) }, state.snap);
+        const p = snapWithInk(v, snapScene(null));
         state.draft = null;
         if (state.tool === 'feature') {
           state.pendingPoint = { x: p.x, y: p.y };
@@ -653,7 +665,7 @@ export function mountEditor(container, ctx) {
       renderOverlay();
     } else if (d.kind === 'vertex' && canWrite) {
       const scene = snapScene(d.id);
-      const p = snapPoint(v, { zoom: canvas.viewport.zoom, ...scene }, state.snap);
+      const p = snapWithInk(v, scene);
       commit(moveVertexCommand(doc, d.id, d.index, p, `vtx:${d.id}:${d.index}`), {
         mergeSync: d.id,
       });
@@ -710,7 +722,7 @@ export function mountEditor(container, ctx) {
   function addDraftPoint(v) {
     if (state.draftClosed) return;
     const scene = snapScene(null);
-    const p = snapPoint(v, { zoom: canvas.viewport.zoom, ...scene }, state.snap);
+    const p = snapWithInk(v, scene);
     if (!state.draft) {
       state.draft = [];
       state.draftClosed = false;
@@ -761,6 +773,170 @@ export function mountEditor(container, ctx) {
       });
     }
     return handles;
+  }
+
+  /** Cache of loaded background/tile HTMLImageElements for pixel sampling. */
+  const bgImagePromises = new Map();
+  const bgLoadedImages = new Map();
+
+  function loadBgImage(assetId) {
+    if (bgImagePromises.has(assetId)) return bgImagePromises.get(assetId);
+    const prom = new Promise((resolve, reject) => {
+      const img = new Image();
+      img.onload = () => {
+        bgLoadedImages.set(assetId, img);
+        resolve(img);
+      };
+      img.onerror = reject;
+      img.src = assetUrl(assetId);
+    });
+    bgImagePromises.set(assetId, prom);
+    return prom;
+  }
+
+  function activeBgTarget() {
+    if (!doc || state.visible.background === false) return null;
+    const item = activeBackgroundItem();
+    if (!item || !item.visible) return null;
+    const dims = bgDimensions(item);
+    if (!dims) return null;
+    return { item, dims };
+  }
+
+  function samplePatchSync(v, halfSizeBgPx) {
+    const target = activeBgTarget();
+    if (!target) return null;
+    const { item, dims } = target;
+    const scale = item.scale || 1;
+    const bx = (v.x - item.dx) / scale;
+    const by = (v.y - item.dy) / scale;
+    const R = Math.max(8, Math.round(halfSizeBgPx));
+    const originBx = Math.round(bx - R);
+    const originBy = Math.round(by - R);
+    const pw = R * 2;
+    const ph = R * 2;
+
+    const c = document.createElement('canvas');
+    c.width = pw;
+    c.height = ph;
+    const ctx = c.getContext('2d');
+    if (!ctx) return null;
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, pw, ph);
+
+    let drew = false;
+    if (dims.tiles) {
+      for (const tile of dims.tiles) {
+        if (
+          tile.x + tile.width < originBx ||
+          tile.x > originBx + pw ||
+          tile.y + tile.height < originBy ||
+          tile.y > originBy + ph
+        ) {
+          continue;
+        }
+        const img = bgLoadedImages.get(tile.asset);
+        if (!img) {
+          void loadBgImage(tile.asset);
+          continue;
+        }
+        ctx.drawImage(img, tile.x - originBx, tile.y - originBy, tile.width, tile.height);
+        drew = true;
+      }
+    } else if (item.asset) {
+      const img = bgLoadedImages.get(item.asset);
+      if (!img) {
+        void loadBgImage(item.asset);
+      } else {
+        ctx.drawImage(img, -originBx, -originBy, dims.w, dims.h);
+        drew = true;
+      }
+    }
+    if (!drew) return null;
+    const data = ctx.getImageData(0, 0, pw, ph).data;
+    return { gray: rgbaToGray(data, pw, ph), w: pw, h: ph, originBx, originBy, bx, by, item };
+  }
+
+  async function samplePatchAsync(v, halfSizeBgPx) {
+    const target = activeBgTarget();
+    if (!target) return null;
+    const { item, dims } = target;
+    const scale = item.scale || 1;
+    const bx = (v.x - item.dx) / scale;
+    const by = (v.y - item.dy) / scale;
+    const R = Math.max(8, Math.round(halfSizeBgPx));
+    const originBx = Math.round(bx - R);
+    const originBy = Math.round(by - R);
+    const pw = R * 2;
+    const ph = R * 2;
+
+    if (dims.tiles) {
+      const needed = dims.tiles.filter(
+        (t) =>
+          t.x + t.width >= originBx &&
+          t.x <= originBx + pw &&
+          t.y + t.height >= originBy &&
+          t.y <= originBy + ph,
+      );
+      await Promise.all(needed.map((t) => loadBgImage(t.asset).catch(() => null)));
+    } else if (item.asset) {
+      await loadBgImage(item.asset).catch(() => null);
+    }
+    return samplePatchSync(v, halfSizeBgPx);
+  }
+
+  function snapWithInk(v, scene) {
+    const p = snapPoint(v, { zoom: canvas.viewport.zoom, ...scene }, state.snap);
+    if (p.kind !== null || !state.snap.ink) return p;
+    const target = activeBgTarget();
+    if (!target) return p;
+    const scale = target.item.scale || 1;
+    const maxRadiusBg = Math.max(6, Math.min(28, 12 / (canvas.viewport.zoom * scale)));
+    const patch = samplePatchSync(v, maxRadiusBg + 4);
+    if (!patch) return p;
+    const hit = findNearestInkSnap(
+      patch.gray,
+      patch.w,
+      patch.h,
+      patch.bx - patch.originBx,
+      patch.by - patch.originBy,
+      { maxRadiusPx: maxRadiusBg },
+    );
+    if (!hit) return p;
+    return {
+      x: target.item.dx + (patch.originBx + hit.x) * scale,
+      y: target.item.dy + (patch.originBy + hit.y) * scale,
+      kind: 'ink',
+    };
+  }
+
+  async function runMagicWand(v) {
+    const patch = await samplePatchAsync(v, 450);
+    if (!patch) {
+      showBanner(t('wandNoRow'));
+      return;
+    }
+    const res = detectRowBlockFromPatch(
+      patch.gray,
+      patch.w,
+      patch.h,
+      patch.bx - patch.originBx,
+      patch.by - patch.originBy,
+    );
+    if (!res) {
+      showBanner(t('wandNoRow'));
+      return;
+    }
+    const scale = patch.item.scale || 1;
+    state.draft = res.corners.map((c) => ({
+      x: patch.item.dx + (patch.originBx + c.x) * scale,
+      y: patch.item.dy + (patch.originBy + c.y) * scale,
+    }));
+    state.draftClosed = true;
+    state.wandProposal = { isPair: res.isPair, graveCount: res.graveCount };
+    setStatus(t('wandProposed'));
+    renderOverlay();
+    renderPanels();
   }
 
   /** Snap targets from visible, unlocked geometry. */
@@ -1027,7 +1203,7 @@ export function mountEditor(container, ctx) {
         disabled: canWrite ? undefined : '',
         onclick: () => setTool('section'),
       }),
-      ...['line', 'pair', 'grave', 'feature', 'road', 'pathway'].map((tool) =>
+      ...['line', 'pair', 'wand', 'grave', 'feature', 'road', 'pathway'].map((tool) =>
         el('button', {
           type: 'button',
           'data-tool': tool,
@@ -1036,6 +1212,7 @@ export function mountEditor(container, ctx) {
             {
               line: 'toolLine',
               pair: 'toolPair',
+              wand: 'toolWand',
               grave: 'toolGrave',
               feature: 'toolFeature',
               road: 'toolRoad',
@@ -1093,6 +1270,7 @@ export function mountEditor(container, ctx) {
       snapToggle('vertices', t('snapVertex')),
       snapToggle('edges', t('snapEdge')),
       snapToggle('grid', t('snapGrid')),
+      snapToggle('ink', t('snapInk')),
       el('label', {}, [
         t('gridSize') + ' ',
         el('input', {
