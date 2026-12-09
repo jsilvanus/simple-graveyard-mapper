@@ -32,5 +32,5 @@ export {
 } from './geometry.js';
 export { parseGraveCode, formatGraveCode } from './graveCode.js';
 export { diff } from './diff.js';
-export { legacyImport } from './legacy.js';
+export { importSvgMap, legacyImport, preserveBackgroundLayer } from './legacy.js';
 export { publicView } from './publicView.js';

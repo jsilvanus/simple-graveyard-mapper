@@ -3,7 +3,7 @@ import { uploadLimit } from '../middleware/uploadLimit.js';
 import { invalidateGraveyardMaps } from '../services/publicMapCache.js';
 import multer from 'multer';
 import { z } from 'zod';
-import { legacyImport } from '../../shared/svg/index.js';
+import { importSvgMap, preserveBackgroundLayer } from '../../shared/svg/index.js';
 import { record } from '../audit/audit.js';
 import { requireRight } from '../auth/middleware.js';
 import { withTenant } from '../db/withTenant.js';
@@ -284,7 +284,7 @@ export function createMapRouter({ pool, storage }) {
       if (!req.file) throw new HttpError(400, 'A file field named "file" is required');
       let legacy;
       try {
-        legacy = legacyImport(req.file.buffer.toString('utf8'));
+        legacy = importSvgMap(req.file.buffer.toString('utf8'));
       } catch (err) {
         rethrowSvgError(err);
       }
@@ -295,11 +295,18 @@ export function createMapRouter({ pool, storage }) {
           : undefined;
 
       const saved = await withTenant(pool, req.tenant.id, async (client) => {
+        let svgText = legacy.svgText;
+        if (legacy.isSchema1) {
+          const existing = await findWorking(client, req.graveyard.id);
+          if (existing?.svg) {
+            svgText = preserveBackgroundLayer(existing.svg, svgText);
+          }
+        }
         const result = await saveWorkingText(client, {
           tenantId: req.tenant.id,
           graveyardId: req.graveyard.id,
           userSub: req.user.sub,
-          svgText: legacy.svgText,
+          svgText,
           expectedLock,
         });
         await record(client, {
@@ -334,7 +341,7 @@ export function createMapRouter({ pool, storage }) {
       if (!req.file) throw new HttpError(400, 'A file field named "file" is required');
       let legacy;
       try {
-        legacy = legacyImport(req.file.buffer.toString('utf8'));
+        legacy = importSvgMap(req.file.buffer.toString('utf8'));
       } catch (err) {
         rethrowSvgError(err);
       }

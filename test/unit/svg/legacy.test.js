@@ -1,6 +1,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { SvgError, legacyImport, parse, validate } from '../../../src/shared/svg/index.js';
+import {
+  SvgError,
+  importSvgMap,
+  legacyImport,
+  parse,
+  preserveBackgroundLayer,
+  validate,
+} from '../../../src/shared/svg/index.js';
 import { fixture } from './helpers.js';
 
 test('legacy import of a three-section fixture with a wrong viewBox', () => {
@@ -87,4 +94,25 @@ test('legacy import refuses a DOCTYPE, like parse does', () => {
     () => legacyImport(fixture('doctype.svg')),
     (e) => e.code === 'doctype',
   );
+});
+
+test('importSvgMap accepts schema-1 SVG with lines and no sections, preserving existing background', () => {
+  const schema1 = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 11950 8944" data-sigma-schema="1">
+    <g data-layer="background" data-name="Background" data-visible-default="true" data-sort="0"/>
+    <g data-layer="sections" data-name="Sections" data-visible-default="true" data-sort="1"/>
+    <g data-layer="lines" data-name="Lines" data-visible-default="true" data-sort="2">
+      <polygon id="l-UNLABELED-1-single" data-kind="line" data-section="UNLABELED" data-line="1" data-side="single" data-start="0" data-end="2" data-grave-count="10" points="10,10 100,10 100,40 10,40"/>
+    </g>
+  </svg>`;
+  const existing = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 1000" data-sigma-schema="1">
+    <g data-layer="background" data-name="Background" data-visible-default="true" data-sort="0" data-tileset="ts-1" data-dx="0" data-dy="0" data-scale="1" data-opacity="0.8"/>
+  </svg>`;
+  const res = importSvgMap(schema1);
+  assert.equal(res.isSchema1, true);
+  assert.equal(res.report.validation.errors.length, 0);
+  assert.match(res.svgText, /l-UNLABELED-1-single/);
+
+  const merged = preserveBackgroundLayer(existing, res.svgText);
+  assert.match(merged, /data-tileset="ts-1"/);
+  assert.match(merged, /l-UNLABELED-1-single/);
 });

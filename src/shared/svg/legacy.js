@@ -166,3 +166,68 @@ function polygonToPath(points) {
   for (const p of rest) segments.push(`L${formatNumber(p.x)} ${formatNumber(p.y)}`);
   return `${segments.join(' ')} Z`;
 }
+
+/**
+ * Imports either a Sigma schema-v1 SVG (preserving all layers) or a legacy
+ * `data-osasto` section SVG via `legacyImport`.
+ *
+ * @param {string} svgText
+ */
+export function importSvgMap(svgText) {
+  const doc = parse(svgText);
+  const root = doc.documentElement;
+  if (root.nodeName === 'svg' && attr(root, 'data-sigma-schema') === SCHEMA_VERSION) {
+    const { removed } = sanitize(doc, { mode: 'import' });
+    const validation = validate(doc);
+    if (validation.errors.length > 0) {
+      throw new SvgError(validation.errors[0].message || 'invalid schema 1 SVG', {
+        code: 'validation',
+      });
+    }
+    return {
+      svgText: serialize(doc),
+      isSchema1: true,
+      report: {
+        schema: Number(SCHEMA_VERSION),
+        removed,
+        validation,
+      },
+    };
+  }
+  return { ...legacyImport(svgText), isSchema1: false };
+}
+
+/**
+ * Copies the background layer from `existingSvgText` into `nextSvgText` when
+ * the incoming SVG has an empty background layer and the existing map has one.
+ *
+ * @param {string} existingSvgText
+ * @param {string} nextSvgText
+ * @returns {string}
+ */
+export function preserveBackgroundLayer(existingSvgText, nextSvgText) {
+  const existingDoc = parse(existingSvgText);
+  const nextDoc = parse(nextSvgText);
+  const findBg = (d) => {
+    for (const node of d.documentElement.childNodes) {
+      if (node.nodeType === 1 && node.getAttribute('data-layer') === 'background') return node;
+    }
+    return null;
+  };
+  const oldBg = findBg(existingDoc);
+  const newBg = findBg(nextDoc);
+  if (!oldBg || !newBg) return nextSvgText;
+
+  const hasContent = (bg) => {
+    if (bg.getAttribute('data-asset') || bg.getAttribute('data-tileset')) return true;
+    for (const ch of bg.childNodes) {
+      if (ch.nodeType === 1) return true;
+    }
+    return false;
+  };
+  if (!hasContent(oldBg) || hasContent(newBg)) return nextSvgText;
+
+  const importedBg = nextDoc.importNode(oldBg, true);
+  nextDoc.documentElement.replaceChild(importedBg, newBg);
+  return serialize(nextDoc);
+}
