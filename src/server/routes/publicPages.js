@@ -120,13 +120,7 @@ export function renderPublicPage({
  * }} deps
  * @returns {import('express').Router}
  */
-export function createPublicPageRouter({
-  pool,
-  baseUrl,
-  secret,
-  isProduction = false,
-  distDir,
-}) {
+export function createPublicPageRouter({ pool, baseUrl, secret, isProduction = false, distDir }) {
   const router = Router();
   const prefix = baseUrl ? basePath(baseUrl) : '';
   const guard = createLoginGuard();
@@ -171,7 +165,13 @@ export function createPublicPageRouter({
         const csp = allowEmbed ? PUBLIC_PAGE_CSP : PUBLIC_PAGE_NO_EMBED_CSP;
 
         if (gate?.passwordHash && secret) {
-          if (!isTenantGateUnlocked(req, { secret, tenantSlug: tenant, passwordHash: gate.passwordHash })) {
+          if (
+            !isTenantGateUnlocked(req, {
+              secret,
+              tenantSlug: tenant,
+              passwordHash: gate.passwordHash,
+            })
+          ) {
             const lang = requestLang(req);
             applyLangChoice(req, res);
             res.set('Content-Security-Policy', csp);
@@ -279,11 +279,7 @@ export function createPublicPageRouter({
       }
 
       guard.succeed(key);
-      const sealed = sealGateToken(
-        secret,
-        `tenant-gate:${tenant}`,
-        gateVersion(gate.passwordHash),
-      );
+      const sealed = sealGateToken(secret, `tenant-gate:${tenant}`, gateVersion(gate.passwordHash));
       res.cookie(tenantGateCookieName(tenant), sealed, {
         ...cookieOptions({ baseUrl: baseUrl ?? 'http://localhost', isProduction }),
         maxAge: GATE_TTL_MS,

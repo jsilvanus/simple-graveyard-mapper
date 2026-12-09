@@ -87,12 +87,7 @@ export async function requestText(url, { signal, accept = '*/*' } = {}) {
     } catch {
       data = null;
     }
-    throw new ApiError(
-      response.status,
-      errorMessage(data, response.status),
-      data?.details,
-      data,
-    );
+    throw new ApiError(response.status, errorMessage(data, response.status), data?.details, data);
   }
   return text;
 }

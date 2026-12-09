@@ -31,7 +31,10 @@ function createDistDir() {
   mkdirSync(join(distDir, 'embed'));
   mkdirSync(join(distDir, '.vite'));
   writeFileSync(join(distDir, 'admin', 'index.html'), '<!doctype html><title>admin</title>');
-  writeFileSync(join(distDir, 'home', 'index.html'), '<!doctype html><head></head><title>home</title>');
+  writeFileSync(
+    join(distDir, 'home', 'index.html'),
+    '<!doctype html><head></head><title>home</title>',
+  );
   writeFileSync(join(distDir, 'embed', 'sigma-embed.js'), 'console.log("embed");');
   writeFileSync(
     join(distDir, '.vite', 'manifest.json'),

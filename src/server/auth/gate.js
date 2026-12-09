@@ -160,7 +160,9 @@ export async function checkTenantPublicAccess(req, res, { pool, secret, baseUrl,
     return { ok: false };
   }
   if (gate.passwordHash && secret) {
-    if (!isTenantGateUnlocked(req, { secret, tenantSlug: tenant, passwordHash: gate.passwordHash })) {
+    if (
+      !isTenantGateUnlocked(req, { secret, tenantSlug: tenant, passwordHash: gate.passwordHash })
+    ) {
       res.set('Cache-Control', 'no-store');
       res.status(401).json({ error: 'Gate password required', gateRequired: true, tenant });
       return { ok: false };
