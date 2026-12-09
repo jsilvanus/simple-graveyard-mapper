@@ -58,4 +58,18 @@ describe('CSV reader', () => {
     const { rows: back } = parseCsv(writeCsv(rows));
     assert.deepEqual(back, rows);
   });
+
+  it('detects tab-delimited files and keeps commas inside cells', () => {
+    const { delimiter, rows } = parseCsv(
+      'Lista\t\nNimi\tHauta\nSURNAME, FRONTNAME\tR,  2,   33,   21, 21\n',
+    );
+    assert.equal(delimiter, '\t');
+    assert.deepEqual(rows[2], ['SURNAME, FRONTNAME', 'R,  2,   33,   21, 21']);
+  });
+
+  it('preserves blank lines when keepEmptyRows is true', () => {
+    const { rows } = parseCsv('a\tb\n\nc\td\n', { keepEmptyRows: true });
+    assert.equal(rows.length, 3);
+    assert.deepEqual(rows[1], ['']);
+  });
 });
