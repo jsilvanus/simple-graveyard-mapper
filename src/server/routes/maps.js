@@ -296,11 +296,9 @@ export function createMapRouter({ pool, storage }) {
 
       const saved = await withTenant(pool, req.tenant.id, async (client) => {
         let svgText = legacy.svgText;
-        if (legacy.isSchema1) {
-          const existing = await findWorking(client, req.graveyard.id);
-          if (existing?.svg) {
-            svgText = preserveBackgroundLayer(existing.svg, svgText);
-          }
+        const existing = await findWorking(client, req.graveyard.id);
+        if (existing?.svg) {
+          svgText = preserveBackgroundLayer(existing.svg, svgText);
         }
         const result = await saveWorkingText(client, {
           tenantId: req.tenant.id,

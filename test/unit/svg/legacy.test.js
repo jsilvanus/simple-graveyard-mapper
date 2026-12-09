@@ -115,4 +115,10 @@ test('importSvgMap accepts schema-1 SVG with lines and no sections, preserving e
   const merged = preserveBackgroundLayer(existing, res.svgText);
   assert.match(merged, /data-tileset="ts-1"/);
   assert.match(merged, /l-UNLABELED-1-single/);
+
+  const legacyOut = importSvgMap(fixture('legacy-three-sections.svg'));
+  assert.equal(legacyOut.isSchema1, false);
+  const mergedLegacy = preserveBackgroundLayer(existing, legacyOut.svgText);
+  assert.match(mergedLegacy, /data-tileset="ts-1"/);
+  assert.match(mergedLegacy, /data-layer="sections"/);
 });

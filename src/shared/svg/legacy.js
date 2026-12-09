@@ -216,7 +216,7 @@ export function preserveBackgroundLayer(existingSvgText, nextSvgText) {
   };
   const oldBg = findBg(existingDoc);
   const newBg = findBg(nextDoc);
-  if (!oldBg || !newBg) return nextSvgText;
+  if (!oldBg) return nextSvgText;
 
   const hasContent = (bg) => {
     if (bg.getAttribute('data-asset') || bg.getAttribute('data-tileset')) return true;
@@ -225,9 +225,13 @@ export function preserveBackgroundLayer(existingSvgText, nextSvgText) {
     }
     return false;
   };
-  if (!hasContent(oldBg) || hasContent(newBg)) return nextSvgText;
+  if (!hasContent(oldBg) || (newBg && hasContent(newBg))) return nextSvgText;
 
   const importedBg = nextDoc.importNode(oldBg, true);
-  nextDoc.documentElement.replaceChild(importedBg, newBg);
+  if (newBg) {
+    nextDoc.documentElement.replaceChild(importedBg, newBg);
+  } else {
+    nextDoc.documentElement.insertBefore(importedBg, nextDoc.documentElement.firstChild);
+  }
   return serialize(nextDoc);
 }
