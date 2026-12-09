@@ -297,6 +297,19 @@ export function mountEditor(container, ctx) {
       .join(';')}`;
   }
 
+  function toSvgDomNode(xmlNode) {
+    const elNode = document.createElementNS('http://www.w3.org/2000/svg', xmlNode.nodeName);
+    for (const name of attributeNames(xmlNode)) {
+      elNode.setAttribute(name, xmlNode.getAttribute(name));
+    }
+    for (const ch of xmlNode.childNodes) {
+      if (ch.nodeType === 1) elNode.append(toSvgDomNode(ch));
+      else if (ch.nodeType === 3 && ch.nodeValue)
+        elNode.append(document.createTextNode(ch.nodeValue));
+    }
+    return elNode;
+  }
+
   /** Full redraw of layers and overlay from the document. */
   function render() {
     if (!doc) return;
@@ -315,8 +328,8 @@ export function mountEditor(container, ctx) {
       g.setAttribute('data-layer', kind);
       if (state.visible[kind] === false) g.setAttribute('display', 'none');
       if (state.locked.has(kind)) g.setAttribute('class', 'locked');
-      for (const child of [...layer.childNodes]) {
-        if (child.nodeType === 1) g.append(document.importNode(child, true));
+      for (const child of layer.childNodes) {
+        if (child.nodeType === 1) g.append(toSvgDomNode(child));
       }
       canvas.layers.append(g);
     }
