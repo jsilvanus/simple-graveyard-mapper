@@ -469,6 +469,222 @@ export function setBackgroundCommand(doc, changes) {
   return setAttributesCommand(doc, { layer: 'background' }, changes, 'Taustakuva');
 }
 
+const BG_ITEM_ATTRS = [
+  'data-name',
+  'data-asset',
+  'data-tileset',
+  'data-dx',
+  'data-dy',
+  'data-scale',
+  'data-opacity',
+  'data-visible-default',
+];
+
+function childBackgroundGroups(bgLayer) {
+  const list = [];
+  for (const child of Array.from(bgLayer.childNodes ?? [])) {
+    if (child.nodeType === 1 && child.nodeName === 'g') list.push(child);
+  }
+  return list;
+}
+
+/**
+ * Lists all background items in bottom-to-top render order. Supports both the
+ * legacy single-layer attributes on `<g data-layer="background">` and the
+ * multi-layer child `<g>` group format.
+ *
+ * @param {any} doc
+ * @returns {Array<{ id: string | null, name: string, asset: string | null, tileset: string | null, dx: number, dy: number, scale: number, opacity: number, visible: boolean, isLegacy: boolean }>}
+ */
+export function listBackgroundItems(doc) {
+  const bgLayer = doc ? resolve(doc, { layer: 'background' }) : null;
+  if (!bgLayer) return [];
+  const children = childBackgroundGroups(bgLayer);
+  if (children.length > 0) {
+    return children.map((el) => ({
+      id: el.getAttribute('id'),
+      name: el.getAttribute('data-name') ?? '',
+      asset: el.getAttribute('data-asset'),
+      tileset: el.getAttribute('data-tileset'),
+      dx: Number(el.getAttribute('data-dx') ?? 0),
+      dy: Number(el.getAttribute('data-dy') ?? 0),
+      scale: Number(el.getAttribute('data-scale') ?? 1),
+      opacity: Number(el.getAttribute('data-opacity') ?? 0.6),
+      visible: el.getAttribute('data-visible-default') !== 'false',
+      isLegacy: false,
+    }));
+  }
+  const asset = bgLayer.getAttribute('data-asset');
+  const tileset = bgLayer.getAttribute('data-tileset');
+  if (!asset && !tileset) return [];
+  return [
+    {
+      id: null,
+      name: bgLayer.getAttribute('data-name') ?? '',
+      asset,
+      tileset,
+      dx: Number(bgLayer.getAttribute('data-dx') ?? 0),
+      dy: Number(bgLayer.getAttribute('data-dy') ?? 0),
+      scale: Number(bgLayer.getAttribute('data-scale') ?? 1),
+      opacity: Number(bgLayer.getAttribute('data-opacity') ?? 0.6),
+      visible: bgLayer.getAttribute('data-visible-default') !== 'false',
+      isLegacy: true,
+    },
+  ];
+}
+
+/**
+ * Adds a background image or tileset as a new child `<g>` in the background
+ * layer group. If the layer still uses legacy root attributes, migrates them
+ * into the first child `<g>` so all layers share one group.
+ *
+ * @param {any} doc
+ * @param {Record<string, string>} attrs
+ * @returns {Command & { itemId: string }}
+ */
+export function addBackgroundItemCommand(doc, attrs) {
+  const bgLayer = mustResolve(doc, { layer: 'background' });
+  const existingChildren = childBackgroundGroups(bgLayer);
+  const needsMigration =
+    existingChildren.length === 0 &&
+    Boolean(bgLayer.getAttribute('data-asset') || bgLayer.getAttribute('data-tileset'));
+  const legacySnapshot = {};
+  if (needsMigration) {
+    for (const k of BG_ITEM_ATTRS) {
+      const v = bgLayer.getAttribute(k);
+      if (v !== null) legacySnapshot[k] = v;
+    }
+  }
+  const legacyId = needsMigration ? uniqueId(doc, 'bg') : null;
+  const itemId = uniqueId(doc, legacyId ? 'bg-2' : 'bg');
+  let migratedNode = null;
+  let addedNode = null;
+
+  return {
+    label: 'Lisää taustakuva',
+    itemId,
+    do(target) {
+      const layer = mustResolve(target, { layer: 'background' });
+      if (needsMigration) {
+        if (!migratedNode) {
+          migratedNode = target.createElementNS(SVG_NAMESPACE, 'g');
+          migratedNode.setAttribute('id', legacyId);
+          for (const [k, v] of Object.entries(legacySnapshot)) {
+            migratedNode.setAttribute(k, v);
+          }
+        }
+        for (const k of BG_ITEM_ATTRS) {
+          if (k !== 'data-visible-default') layer.removeAttribute(k);
+        }
+        layer.appendChild(migratedNode);
+      }
+      if (!addedNode) {
+        addedNode = target.createElementNS(SVG_NAMESPACE, 'g');
+        addedNode.setAttribute('id', itemId);
+        for (const [k, v] of Object.entries(attrs)) {
+          if (v !== undefined && v !== null) addedNode.setAttribute(k, String(v));
+        }
+      }
+      layer.setAttribute('data-visible-default', 'true');
+      layer.appendChild(addedNode);
+    },
+    undo(target) {
+      const layer = mustResolve(target, { layer: 'background' });
+      if (addedNode?.parentNode) addedNode.parentNode.removeChild(addedNode);
+      if (needsMigration) {
+        if (migratedNode?.parentNode) migratedNode.parentNode.removeChild(migratedNode);
+        for (const [k, v] of Object.entries(legacySnapshot)) {
+          layer.setAttribute(k, v);
+        }
+      }
+    },
+  };
+}
+
+/**
+ * Updates attributes on a specific background item (or the legacy background
+ * layer when `itemId` is null).
+ *
+ * @param {any} doc
+ * @param {string | null} itemId
+ * @param {Record<string, string | null>} changes
+ * @returns {Command}
+ */
+export function updateBackgroundItemCommand(doc, itemId, changes) {
+  const ref = itemId === null ? { layer: 'background' } : itemId;
+  return setAttributesCommand(doc, ref, changes, 'Taustakuva');
+}
+
+/**
+ * Removes a background item from the background layer group.
+ *
+ * @param {any} doc
+ * @param {string | null} itemId
+ * @returns {Command}
+ */
+export function removeBackgroundItemCommand(doc, itemId) {
+  if (itemId === null) {
+    const bgLayer = mustResolve(doc, { layer: 'background' });
+    const cleared = {};
+    for (const k of BG_ITEM_ATTRS) {
+      if (k === 'data-visible-default') continue;
+      if (bgLayer.getAttribute(k) !== null) cleared[k] = null;
+    }
+    return setAttributesCommand(doc, { layer: 'background' }, cleared, 'Poista taustakuva');
+  }
+  const el = mustResolve(doc, itemId);
+  const parent = el.parentNode;
+  const next = el.nextSibling;
+  return {
+    label: 'Poista taustakuva',
+    do() {
+      if (el.parentNode) el.parentNode.removeChild(el);
+    },
+    undo() {
+      parent.insertBefore(el, next);
+    },
+  };
+}
+
+/**
+ * Moves a child background item up (+1, later in render order / on top) or
+ * down (-1, earlier in render order / underneath).
+ *
+ * @param {any} doc
+ * @param {string} itemId
+ * @param {-1 | 1} direction
+ * @returns {Command | null}
+ */
+export function reorderBackgroundItemCommand(doc, itemId, direction) {
+  const bgLayer = mustResolve(doc, { layer: 'background' });
+  const children = childBackgroundGroups(bgLayer);
+  const idx = children.findIndex((c) => c.getAttribute('id') === itemId);
+  const targetIdx = idx + direction;
+  if (idx < 0 || targetIdx < 0 || targetIdx >= children.length) return null;
+  const a = children[idx];
+  const b = children[targetIdx];
+  const swap = (layer) => {
+    const cur = childBackgroundGroups(layer);
+    const ia = cur.indexOf(a);
+    const ib = cur.indexOf(b);
+    if (ia < 0 || ib < 0) return;
+    if (ia < ib) {
+      layer.insertBefore(b, a);
+    } else {
+      layer.insertBefore(a, b);
+    }
+  };
+  return {
+    label: 'Järjestä taustakuvat',
+    do(target) {
+      swap(mustResolve(target, { layer: 'background' }));
+    },
+    undo(target) {
+      swap(mustResolve(target, { layer: 'background' }));
+    },
+  };
+}
+
 /**
  * @param {any} doc
  * @param {string} base

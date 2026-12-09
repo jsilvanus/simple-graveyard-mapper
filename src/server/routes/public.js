@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { withTenant } from '../db/withTenant.js';
 import { findTenantBySlug, resolveGraveyard, withPlatformAdmin } from '../auth/db.js';
-import { referencedAssetIds } from '../maps/assets.js';
+import { referencedAssetIds, referencedTilesetIds } from '../maps/assets.js';
 import { publicFeature, publicPhotoAssetIds } from '../features/service.js';
 import { publicCors } from '../middleware/publicCors.js';
 import { rateLimit } from '../middleware/rateLimit.js';
@@ -199,31 +199,83 @@ export function createPublicRouter({ pool, storage, corsOrigins = [], mail, base
             visible_default: entry.visibleDefault,
           }));
 
-        let background = null;
-        const bg = entries.find((entry) => entry.layer === 'background');
-        if (bg && typeof bg.asset === 'string' && UUID_PATTERN.test(bg.asset)) {
+        const bgLayer = entries.find((entry) => entry.layer === 'background');
+        const bgItems = bgLayer?.backgrounds ?? [];
+        const assetIds = [
+          ...new Set(
+            bgItems
+              .map((item) => item.asset)
+              .filter((id) => typeof id === 'string' && UUID_PATTERN.test(id)),
+          ),
+        ];
+        const tilesetIds = [
+          ...new Set(
+            bgItems
+              .map((item) => item.tileset)
+              .filter((id) => typeof id === 'string' && UUID_PATTERN.test(id)),
+          ),
+        ];
+
+        const assetMap = new Map();
+        if (assetIds.length > 0) {
           const { rows } = await client.query(
-            'SELECT width, height FROM assets WHERE id = $1 AND graveyard_id = $2',
-            [bg.asset, resolved.graveyardId],
+            'SELECT id, width, height FROM assets WHERE id = ANY($1::uuid[]) AND graveyard_id = $2',
+            [assetIds, resolved.graveyardId],
           );
-          if (rows[0]) {
-            background = {
-              asset: bg.asset,
-              dx: bg.dx,
-              dy: bg.dy,
-              scale: bg.scale,
-              opacity: bg.opacity,
-              visible_default: bg.visibleDefault,
-              width: rows[0].width,
-              height: rows[0].height,
-            };
+          for (const row of rows) assetMap.set(row.id, row);
+        }
+
+        const tilesetMap = new Map();
+        if (tilesetIds.length > 0) {
+          const { rows } = await client.query(
+            'SELECT id, name, width, height, manifest FROM background_tilesets WHERE id = ANY($1::uuid[]) AND graveyard_id = $2',
+            [tilesetIds, resolved.graveyardId],
+          );
+          for (const row of rows) tilesetMap.set(row.id, row);
+        }
+
+        const backgrounds = [];
+        for (const item of bgItems) {
+          if (item.tileset && tilesetMap.has(item.tileset)) {
+            const ts = tilesetMap.get(item.tileset);
+            backgrounds.push({
+              id: item.id ?? ts.id,
+              name: item.name ?? ts.name,
+              type: 'tileset',
+              tileset: ts.id,
+              dx: item.dx,
+              dy: item.dy,
+              scale: item.scale,
+              opacity: item.opacity,
+              visible_default: item.visibleDefault,
+              width: ts.width,
+              height: ts.height,
+              tiles: ts.manifest?.tiles ?? [],
+            });
+          } else if (item.asset && assetMap.has(item.asset)) {
+            const a = assetMap.get(item.asset);
+            backgrounds.push({
+              id: item.id ?? item.asset,
+              name: item.name ?? null,
+              type: 'image',
+              asset: item.asset,
+              dx: item.dx,
+              dy: item.dy,
+              scale: item.scale,
+              opacity: item.opacity,
+              visible_default: item.visibleDefault,
+              width: a.width,
+              height: a.height,
+            });
           }
         }
+        const background = backgrounds[0] ?? null;
         return {
           version_no: version.version_no,
           published_at: version.created_at,
           layers,
           background,
+          backgrounds,
         };
       });
       if (!meta) {
@@ -308,8 +360,26 @@ export function createPublicRouter({ pool, storage, corsOrigins = [], mail, base
           fromSvg = referencedAssetIds(rows[0].svg);
           assetReferenceCache.set(refKey, fromSvg);
         }
+        const tsIds = [...referencedTilesetIds(rows[0].svg)].filter((tid) =>
+          UUID_PATTERN.test(tid),
+        );
+        let tileAllowed = false;
+        if (!fromSvg.has(id) && tsIds.length > 0) {
+          const { rows: tsRows } = await client.query(
+            `SELECT 1 FROM background_tilesets
+             WHERE id = ANY($1::uuid[]) AND graveyard_id = $2
+               AND EXISTS (
+                 SELECT 1 FROM jsonb_array_elements(manifest->'tiles') AS tile
+                 WHERE tile->>'asset' = $3
+               )
+             LIMIT 1`,
+            [tsIds, resolved.graveyardId, id],
+          );
+          tileAllowed = tsRows.length > 0;
+        }
         const allowed =
           fromSvg.has(id) ||
+          tileAllowed ||
           (await publicPhotoAssetIds(client, resolved.graveyardId, rows[0].svg)).has(id);
         if (!allowed) return null;
         const found = await client.query(

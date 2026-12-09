@@ -9,7 +9,7 @@ import { requireRight } from '../auth/middleware.js';
 import { withTenant } from '../db/withTenant.js';
 import { HttpError } from '../middleware/errors.js';
 import { emptyMapSvg, inspectStored, rethrowSvgError } from '../maps/documents.js';
-import { MAX_ASSET_BYTES, storeAsset } from '../maps/assets.js';
+import { MAX_ASSET_BYTES, MAX_SIGMA_BYTES, storeAsset, storeTileset } from '../maps/assets.js';
 import {
   diffRefs,
   findVersion,
@@ -432,6 +432,67 @@ export function createMapRouter({ pool, storage }) {
       res.set('ETag', `"${row.sha256}"`);
       res.set('Cache-Control', 'private, no-cache');
       res.send(object.body);
+    }),
+  );
+
+  // Tilesets (.sigma archives).
+
+  router.post(
+    `${base}/tilesets`,
+    mapRight,
+    uploadLimit,
+    singleFile('file', MAX_SIGMA_BYTES),
+    handle(async (req, res) => {
+      if (!req.file) throw new HttpError(400, 'A file field named "file" is required');
+      const rawName = typeof req.file.originalname === 'string' ? req.file.originalname : '';
+      const defaultName = rawName.replace(/\.sigma$/i, '').trim() || 'Tileset';
+      const tileset = await withTenant(pool, req.tenant.id, async (client) => {
+        const stored = await storeTileset(client, {
+          tenantId: req.tenant.id,
+          graveyardId: req.graveyard.id,
+          userSub: req.user.sub,
+          buffer: req.file.buffer,
+          storage,
+          defaultName,
+        });
+        await record(client, {
+          tenantId: req.tenant.id,
+          graveyardId: req.graveyard.id,
+          actorSub: req.user.sub,
+          action: 'tileset.upload',
+          target: req.params.graveyard,
+          after: {
+            tileset_id: stored.tileset.id,
+            name: stored.tileset.name,
+            width: stored.tileset.width,
+            height: stored.tileset.height,
+            tile_count: stored.tileset.manifest?.tiles?.length ?? 0,
+          },
+        });
+        return stored.tileset;
+      });
+      res.status(201).json({ tileset });
+    }),
+  );
+
+  router.get(
+    `${base}/tilesets/:id`,
+    view,
+    handle(async (req, res) => {
+      const id = req.params.id;
+      if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) {
+        throw new HttpError(404, 'Tileset not found');
+      }
+      const row = await withTenant(pool, req.tenant.id, async (client) => {
+        const { rows } = await client.query(
+          `SELECT id, name, width, height, manifest, created_at
+           FROM background_tilesets WHERE id = $1 AND graveyard_id = $2`,
+          [id, req.graveyard.id],
+        );
+        return rows[0] ?? null;
+      });
+      if (!row) throw new HttpError(404, 'Tileset not found');
+      res.json({ tileset: row });
     }),
   );
 
