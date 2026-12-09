@@ -232,6 +232,11 @@ button.linkish {
   padding-left: 0;
   list-style: none;
 }
+ul.layers {
+  padding-left: 0;
+  list-style: none;
+  margin: 0;
+}
 .layer-row {
   display: flex;
   align-items: center;
