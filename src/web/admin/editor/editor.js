@@ -163,6 +163,7 @@ export function mountEditor(container, ctx) {
     // Multi-user editing: track who last edited the working copy
     lastEditedBy: /** @type {string | null} */ (null),
     lastEditedAt: /** @type {Date | null} */ (null),
+    workingBaseSvg: /** @type {string | null} */ (null),
   };
 
   // Throttle overlay rendering during drag operations to maintain smooth performance
@@ -283,6 +284,7 @@ export function mountEditor(container, ctx) {
     setStatus(t('loading'));
     const data = await api(`${base}map/working`, { signal: ctx.signal });
     doc = parse(data.svg);
+    state.workingBaseSvg = data.svg;
     history.clear();
     state.validation = data.validation ?? { errors: [], warnings: [] };
     state.lastEditedBy = data.updated_by ?? null;
@@ -319,12 +321,15 @@ export function mountEditor(container, ctx) {
   }
 
   async function saveWorking(lockVersion) {
+    const baseSvg = state.workingBaseSvg ?? serialize(doc);
+    const nextSvg = serialize(doc);
     const res = await api(`${base}map/working`, {
       method: 'PUT',
-      body: { svg: serialize(doc), lock_version: lockVersion },
+      body: { svg: nextSvg, lock_version: lockVersion, base_svg: baseSvg },
       signal: ctx.signal,
     });
     state.validation = res.validation ?? { errors: [], warnings: [] };
+    if (typeof res.svg === 'string') state.workingBaseSvg = res.svg;
     renderValidation();
     return res;
   }
@@ -701,11 +706,17 @@ export function mountEditor(container, ctx) {
       });
     }
 
-    if (sel && sel.nodeName === 'polygon') {
-      const pts = getPoints(sel);
-      if (sel.getAttribute('data-kind') === 'line') {
-        const startIdx = Number(sel.getAttribute('data-start') ?? 0);
-        const endIdx = Number(sel.getAttribute('data-end') ?? 0);
+    const selectedShape =
+      sel?.nodeName === 'polygon'
+        ? sel
+        : sel?.nodeName === 'g'
+          ? [...sel.children].find((child) => child.nodeName === 'polygon')
+          : null;
+    if (selectedShape) {
+      const pts = getPoints(selectedShape);
+      if (selectedShape.getAttribute('data-kind') === 'line') {
+        const startIdx = Number(selectedShape.getAttribute('data-start') ?? 0);
+        const endIdx = Number(selectedShape.getAttribute('data-end') ?? 0);
         const cl = centreLine(pts, startIdx, endIdx);
         if (cl) {
           const dirLine = document.createElementNS(NS, 'line');
@@ -3037,6 +3048,7 @@ export function mountEditor(container, ctx) {
   async function reloadFromServer() {
     const data = await api(`${base}map/working`, { signal: ctx.signal });
     doc = parse(data.svg);
+    state.workingBaseSvg = data.svg;
     history.clear();
     autosave.acceptServerVersion(data.lock_version);
     state.validation = data.validation ?? state.validation;
@@ -3048,6 +3060,7 @@ export function mountEditor(container, ctx) {
   async function keepMine() {
     if (!confirm(t('conflictKeepConfirm'))) return;
     const data = await api(`${base}map/working`, { signal: ctx.signal });
+    state.workingBaseSvg = data.svg;
     hideBanner();
     await autosave.keepMine(data.lock_version);
   }

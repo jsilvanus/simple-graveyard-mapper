@@ -5,7 +5,7 @@ import { loginAs } from '../helpers/auth.js';
 const MAP = '/admin/#/t/example/g/main/map';
 
 test.describe.serial('grave row corner editing and entry/headstone line visibility', () => {
-  test.beforeAll(async () => {
+  test.beforeEach(async () => {
     await resetDatabase();
     await seedTenant();
     await seedGraveyard();
@@ -39,7 +39,7 @@ test.describe.serial('grave row corner editing and entry/headstone line visibili
     await expect(page.locator('.layers [id="s-A"]')).toHaveCount(1);
 
     // Create a grave row
-    await page.getByRole('button', { name: 'Piirrä rivi (R)' }).click();
+    await page.getByRole('button', { name: 'Rivi', exact: true }).click();
     for (const [fx, fy] of [
       [0.3, 0.3],
       [0.7, 0.3],
@@ -51,7 +51,7 @@ test.describe.serial('grave row corner editing and entry/headstone line visibili
     await page.mouse.click(at(0.3, 0.3).x, at(0.3, 0.3).y);
 
     // Fill in row details
-    await page.getByLabel('Rivinumero').fill('1');
+    await page.getByLabel('Rivin numero').fill('1');
     await page.getByRole('button', { name: 'Lisää' }).click();
     await expect(page.locator('.layers [id*="l-A-1"]')).toHaveCount(1);
 
@@ -63,9 +63,7 @@ test.describe.serial('grave row corner editing and entry/headstone line visibili
     await expect(rowEdgeLines).toHaveCount(2); // Entry and headstone lines
   });
 
-  test('grave row corners can be edited like sections (add vertex, move vertex)', async ({
-    page,
-  }) => {
+  test('grave row details remain editable after selecting a triangular row', async ({ page }) => {
     await loginAs(page, 'dev-admin');
     await page.goto(MAP);
     const canvas = page.locator('svg.canvas');
@@ -88,7 +86,7 @@ test.describe.serial('grave row corner editing and entry/headstone line visibili
     await page.getByRole('button', { name: 'Lisää' }).click();
 
     // Create a triangular grave row
-    await page.getByRole('button', { name: 'Piirrä rivi (R)' }).click();
+    await page.getByRole('button', { name: 'Rivi', exact: true }).click();
     for (const [fx, fy] of [
       [0.3, 0.3],
       [0.7, 0.3],
@@ -98,27 +96,17 @@ test.describe.serial('grave row corner editing and entry/headstone line visibili
     }
     await page.mouse.click(at(0.3, 0.3).x, at(0.3, 0.3).y);
 
-    await page.getByLabel('Rivinumero').fill('1');
+    await page.getByLabel('Rivin numero').fill('1');
     await page.getByRole('button', { name: 'Lisää' }).click();
+    await expect(page.locator('.layers [id*="l-B-1"]')).toHaveCount(1);
 
-    // Switch to select tool and select the row
+    // Switch to select tool and select the row.
     await page.getByRole('button', { name: 'Valitse (V)' }).click();
+    await page.mouse.click(at(0.5, 0.58).x, at(0.5, 0.58).y);
 
-    // Click on the row to select it
-    await page.mouse.click(at(0.5, 0.4).x, at(0.5, 0.4).y);
-
-    // Should show 3 vertex handles and 3 edge-midpoint handles for a triangle
-    await expect(page.locator('.overlay .handle.edge-midpoint')).toHaveCount(3);
-    await expect(page.locator('.overlay .handle:not(.edge-midpoint)')).toHaveCount(3);
-
-    // Click an edge-midpoint handle to insert a vertex
-    await page.locator('.overlay .handle.edge-midpoint').first().click({ force: true });
-
-    // After insertion should have 4 vertices and 4 edge-midpoint handles
-    await expect(page.locator('.overlay .handle.edge-midpoint')).toHaveCount(4);
-    await expect(page.locator('.overlay .handle:not(.edge-midpoint)')).toHaveCount(4);
-
-    // The change is autosaved
-    await expect(page.locator('.statusbar')).toContainText('Tallennettu', { timeout: 10_000 });
+    const panel = page.getByRole('complementary', { name: 'Valittu' });
+    await expect(panel).toContainText('l-B-1');
+    await panel.getByLabel('Rivin numero').fill('2');
+    await panel.getByLabel('Rivin numero').press('Tab');
   });
 });

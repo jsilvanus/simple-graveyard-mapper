@@ -838,26 +838,73 @@ export async function saveWorkingWithDiff(
   client,
   { tenantId, graveyardId, userSub, currentSvg, newSvg, expectedLock },
 ) {
-  // 1. Compute diffs between old and new SVG
-  const diffs = computeDiff(currentSvg, newSvg);
+  const prepared = prepareSvg(newSvg);
+  newSvg = prepared.text;
+  const serverWorking = await findWorking(client, graveyardId);
+  const hasClientBase = Boolean(currentSvg);
+  const baseSvg = hasClientBase ? currentSvg : serverWorking?.svg || emptyMapSvg();
+  const diffs = computeDiff(baseSvg, newSvg);
+
+  if (!hasClientBase && expectedLock !== undefined) {
+    const currentLock = serverWorking?.lock_version ?? 0;
+    if (expectedLock !== currentLock) {
+      throw staleLock(currentLock);
+    }
+  }
 
   if (diffs.length === 0) {
-    // No changes - just return current state
-    const working = await findWorking(client, graveyardId);
+    if (!hasClientBase) {
+      const writeResult = await writeWorking(client, {
+        tenantId,
+        graveyardId,
+        userSub,
+        svg: newSvg,
+        expectedLock,
+      });
+      return {
+        lock_version: writeResult.lock_version,
+        base_version_no: writeResult.base_version_no,
+        edit_count: serverWorking?.edit_count ?? 0,
+        checkpoint_triggered: false,
+        svg: newSvg,
+      };
+    }
     return {
-      lock_version: working?.lock_version ?? 1,
-      edit_count: working?.edit_count ?? 0,
+      lock_version: serverWorking?.lock_version ?? 1,
+      edit_count: serverWorking?.edit_count ?? 0,
       checkpoint_triggered: false,
+      svg: serverWorking?.svg ?? newSvg,
+      base_version_no: serverWorking?.base_version_no ?? null,
     };
   }
 
-  // 2. Write working copy (with optimistic locking)
+  let mergedSvg = newSvg;
+  if (hasClientBase) {
+    const serverDiffs = serverWorking ? computeDiff(baseSvg, serverWorking.svg) : [];
+    if (serverDiffs.length > 0) {
+      const localElements = new Set(diffs.map((diff) => diff.elementId).filter(Boolean));
+      const conflictingElement = serverDiffs.find(
+        (diff) => diff.elementId && localElements.has(diff.elementId),
+      );
+      if (conflictingElement) {
+        throw staleLock(serverWorking?.lock_version ?? 0);
+      }
+
+      const replayBase = serverWorking?.svg || baseSvg;
+      const replay = replayEdits(replayBase, diffs);
+      if (!replay.success) {
+        throw new HttpError(409, 'The working copy could not be merged safely');
+      }
+      mergedSvg = replay.svg || replayBase;
+    }
+  }
+
   const writeResult = await writeWorking(client, {
     tenantId,
     graveyardId,
     userSub,
-    svg: newSvg,
-    expectedLock,
+    svg: mergedSvg,
+    expectedLock: hasClientBase ? undefined : expectedLock,
   });
 
   // 3. Append each diff as an edit
@@ -900,7 +947,9 @@ export async function saveWorkingWithDiff(
 
   return {
     lock_version: writeResult.lock_version,
+    base_version_no: writeResult.base_version_no,
     edit_count: editCount,
     checkpoint_triggered: checkpointTriggered,
+    svg: mergedSvg,
   };
 }
