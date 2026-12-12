@@ -1,0 +1,373 @@
+/**
+ * Export dialog for sigma file download.
+ * Modal UI for configuring export options (type, backgrounds, edit history).
+ */
+import { api, mapPath } from '../api.js';
+
+/**
+ * Create export dialog element.
+ *
+ * @param {string} _graveyardId - Graveyard UUID
+ * @param {string} _graveyardName - Display name
+ * @returns {HTMLElement} Dialog element
+ */
+export function createExportDialog(_graveyardId, _graveyardName) {
+  const dialog = document.createElement('dialog');
+  dialog.className = 'export-dialog modal-dialog';
+
+  // Export options state
+  const options = {
+    export_type: 'full',
+    include_backgrounds: true,
+    include_edit_log: true,
+    edit_log_depth: 100,
+  };
+
+  // Build form using DOM API to avoid JSX parser issues
+  const form = document.createElement('form');
+  form.className = 'export-form';
+
+  // Header
+  const header = document.createElement('header');
+  header.className = 'modal-header';
+  const title = document.createElement('h2');
+  title.textContent = 'Export Graveyard Map';
+  const closeBtn = document.createElement('button');
+  closeBtn.type = 'button';
+  closeBtn.className = 'close-btn';
+  closeBtn.setAttribute('aria-label', 'Close');
+  closeBtn.textContent = '✕';
+  header.appendChild(title);
+  header.appendChild(closeBtn);
+
+  // Content section
+  const content = document.createElement('section');
+  content.className = 'export-content';
+
+  // Export Type section
+  const typeSection = document.createElement('div');
+  typeSection.className = 'export-section';
+  const typeTitle = document.createElement('h3');
+  typeTitle.textContent = 'Export Type';
+  const optionGroup = document.createElement('div');
+  optionGroup.className = 'option-group';
+
+  const fullLabel = document.createElement('label');
+  const fullRadio = document.createElement('input');
+  fullRadio.type = 'radio';
+  fullRadio.name = 'export_type';
+  fullRadio.value = 'full';
+  fullRadio.checked = true;
+  const fullSpan = document.createElement('span');
+  fullSpan.textContent = 'Full Export (complete map with all data)';
+  fullLabel.appendChild(fullRadio);
+  fullLabel.appendChild(fullSpan);
+
+  const partialLabel = document.createElement('label');
+  const partialRadio = document.createElement('input');
+  partialRadio.type = 'radio';
+  partialRadio.name = 'export_type';
+  partialRadio.value = 'partial';
+  const partialSpan = document.createElement('span');
+  partialSpan.textContent = 'Partial Export (map geometry only)';
+  partialLabel.appendChild(partialRadio);
+  partialLabel.appendChild(partialSpan);
+
+  optionGroup.appendChild(fullLabel);
+  optionGroup.appendChild(partialLabel);
+  typeSection.appendChild(typeTitle);
+  typeSection.appendChild(optionGroup);
+
+  // Content Options section
+  const contentSection = document.createElement('div');
+  contentSection.className = 'export-section';
+  const contentTitle = document.createElement('h3');
+  contentTitle.textContent = 'Content Options';
+  const checkboxGroup = document.createElement('div');
+  checkboxGroup.className = 'checkbox-group';
+
+  const bgLabel = document.createElement('label');
+  const bgCheckbox = document.createElement('input');
+  bgCheckbox.type = 'checkbox';
+  bgCheckbox.name = 'include_backgrounds';
+  bgCheckbox.checked = true;
+  const bgSpan = document.createElement('span');
+  bgSpan.textContent = 'Include Background Photos & Tilesets';
+  bgLabel.appendChild(bgCheckbox);
+  bgLabel.appendChild(bgSpan);
+
+  const logLabel = document.createElement('label');
+  const logCheckbox = document.createElement('input');
+  logCheckbox.type = 'checkbox';
+  logCheckbox.name = 'include_edit_log';
+  logCheckbox.checked = true;
+  const logSpan = document.createElement('span');
+  logSpan.textContent = 'Include Edit History';
+  logLabel.appendChild(logCheckbox);
+  logLabel.appendChild(logSpan);
+
+  checkboxGroup.appendChild(bgLabel);
+  checkboxGroup.appendChild(logLabel);
+  contentSection.appendChild(contentTitle);
+  contentSection.appendChild(checkboxGroup);
+
+  // Edit History Depth section
+  const historySection = document.createElement('div');
+  historySection.className = 'export-section edit-history-section';
+  historySection.style.display = 'none';
+  const historyTitle = document.createElement('h3');
+  historyTitle.textContent = 'Edit History Depth';
+  const sliderGroup = document.createElement('div');
+  sliderGroup.className = 'slider-group';
+
+  const slider = document.createElement('input');
+  slider.type = 'range';
+  slider.name = 'edit_log_depth';
+  slider.min = '0';
+  slider.max = '500';
+  slider.value = '100';
+  slider.className = 'edit-depth-slider';
+
+  const sliderInfo = document.createElement('div');
+  sliderInfo.className = 'slider-info';
+  const depthValue = document.createElement('span');
+  depthValue.className = 'edit-depth-value';
+  depthValue.textContent = '100';
+  const depthHint = document.createElement('span');
+  depthHint.className = 'edit-depth-hint';
+  depthHint.textContent = ' (0 = none, 500 = all)';
+  sliderInfo.appendChild(depthValue);
+  sliderInfo.appendChild(document.createTextNode(' edits'));
+  sliderInfo.appendChild(depthHint);
+
+  const historyHint = document.createElement('small');
+  historyHint.textContent = 'Recent edits are included first. 0 to exclude history entirely.';
+
+  sliderGroup.appendChild(slider);
+  sliderGroup.appendChild(sliderInfo);
+  historySection.appendChild(historyTitle);
+  historySection.appendChild(sliderGroup);
+  historySection.appendChild(historyHint);
+
+  // Preview section
+  const preview = document.createElement('div');
+  preview.className = 'export-preview';
+  const previewItem = document.createElement('div');
+  previewItem.className = 'preview-item';
+  const previewLabel = document.createElement('span');
+  previewLabel.className = 'preview-label';
+  previewLabel.textContent = 'Estimated File Size:';
+  const previewValue = document.createElement('span');
+  previewValue.className = 'preview-value loading';
+  previewValue.textContent = 'Calculating...';
+  previewItem.appendChild(previewLabel);
+  previewItem.appendChild(previewValue);
+  preview.appendChild(previewItem);
+
+  // Info section
+  const info = document.createElement('div');
+  info.className = 'export-info';
+  const infoTitle = document.createElement('strong');
+  infoTitle.textContent = 'Note: ';
+  const infoText = document.createTextNode('Export creates a .sigma file containing:');
+  const infoList = document.createElement('ul');
+  const items = [
+    'SVG map geometry and elements',
+    'Background tilesets and photos (if selected)',
+    'Edit history timeline (if selected)',
+    'Metadata and format specifications',
+  ];
+  items.forEach((item) => {
+    const li = document.createElement('li');
+    li.textContent = item;
+    infoList.appendChild(li);
+  });
+  info.appendChild(infoTitle);
+  info.appendChild(infoText);
+  info.appendChild(infoList);
+
+  // Add sections to content
+  content.appendChild(typeSection);
+  content.appendChild(contentSection);
+  content.appendChild(historySection);
+  content.appendChild(preview);
+  content.appendChild(info);
+
+  // Footer
+  const footer = document.createElement('footer');
+  footer.className = 'modal-footer';
+  const cancelBtn = document.createElement('button');
+  cancelBtn.type = 'button';
+  cancelBtn.className = 'btn-secondary cancel-btn';
+  cancelBtn.textContent = 'Cancel';
+  const exportBtn = document.createElement('button');
+  exportBtn.type = 'submit';
+  exportBtn.className = 'btn-primary export-btn';
+  exportBtn.disabled = true;
+  const exportText = document.createElement('span');
+  exportText.className = 'btn-text';
+  exportText.textContent = 'Export';
+  const spinner = document.createElement('span');
+  spinner.className = 'btn-spinner';
+  spinner.style.display = 'none';
+  spinner.textContent = '⟳';
+  exportBtn.appendChild(exportText);
+  exportBtn.appendChild(spinner);
+  footer.appendChild(cancelBtn);
+  footer.appendChild(exportBtn);
+
+  // Assemble form
+  form.appendChild(header);
+  form.appendChild(content);
+  form.appendChild(footer);
+  dialog.appendChild(form);
+
+  // Update preview on option changes
+  async function updatePreview() {
+    try {
+      previewValue.textContent = 'Calculating...';
+      previewValue.className = 'preview-value loading';
+
+      const result = await api(`${mapPath()}/export-preview`, {
+        method: 'GET',
+        query: {
+          edit_log_depth: options.edit_log_depth,
+          include_backgrounds: options.include_backgrounds ? 'true' : 'false',
+        },
+      });
+
+      if (result.success) {
+        previewValue.textContent = result.formatted_size;
+        previewValue.className = 'preview-value';
+      } else {
+        previewValue.textContent = 'Unable to estimate';
+        previewValue.className = 'preview-value error';
+      }
+    } catch (err) {
+      previewValue.textContent = 'Error calculating';
+      previewValue.className = 'preview-value error';
+      console.error('Preview error:', err);
+    }
+  }
+
+  // Show/hide edit history options
+  function updateEditHistoryVisibility() {
+    historySection.style.display = options.include_edit_log ? 'block' : 'none';
+  }
+
+  // Event listeners
+  form.querySelectorAll('input[name="export_type"]').forEach((radio) => {
+    radio.addEventListener('change', (e) => {
+      options.export_type = e.target.value;
+      updatePreview();
+    });
+  });
+
+  form.querySelectorAll('input[name="include_backgrounds"]').forEach((checkbox) => {
+    checkbox.addEventListener('change', (e) => {
+      options.include_backgrounds = e.checked;
+      updatePreview();
+    });
+  });
+
+  logCheckbox.addEventListener('change', (e) => {
+    options.include_edit_log = e.checked;
+    updateEditHistoryVisibility();
+    updatePreview();
+  });
+
+  slider.addEventListener('input', (e) => {
+    options.edit_log_depth = parseInt(e.target.value);
+    depthValue.textContent = options.edit_log_depth;
+    updatePreview();
+  });
+
+  closeBtn.addEventListener('click', () => dialog.close());
+  cancelBtn.addEventListener('click', () => dialog.close());
+
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+
+    // Disable and show spinner
+    exportBtn.disabled = true;
+    exportText.style.display = 'none';
+    spinner.style.display = 'inline';
+
+    try {
+      // Send export request as blob
+      const response = await fetch(`${mapPath()}/export`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(options),
+      });
+
+      if (!response.ok) {
+        throw new Error(`Export failed: ${response.statusText}`);
+      }
+
+      const blob = await response.blob();
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `graveyard-${Date.now()}.sigma`;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      URL.revokeObjectURL(url);
+
+      dialog.close();
+    } catch (err) {
+      previewValue.textContent = 'Export failed';
+      previewValue.className = 'preview-value error';
+      console.error('Export error:', err);
+      exportBtn.disabled = false;
+      exportText.style.display = 'inline';
+      spinner.style.display = 'none';
+    }
+  });
+
+  // Initial preview and visibility
+  updateEditHistoryVisibility();
+  updatePreview();
+
+  // Enable export button when ready
+  setTimeout(() => {
+    exportBtn.disabled = false;
+  }, 500);
+
+  return dialog;
+}
+
+/**
+ * Show export dialog in page.
+ *
+ * @param {string} graveyardId - Graveyard UUID
+ * @param {string} graveyardName - Display name
+ */
+export function showExportDialog(graveyardId, graveyardName) {
+  const dialog = createExportDialog(graveyardId, graveyardName);
+  document.body.appendChild(dialog);
+  dialog.showModal();
+}
+
+/**
+ * Add export button to toolbar.
+ *
+ * @param {HTMLElement} toolbar - Toolbar element
+ * @param {string} graveyardId - Graveyard UUID
+ * @param {string} graveyardName - Display name
+ */
+export function addExportButton(toolbar, graveyardId, graveyardName) {
+  const exportBtn = document.createElement('button');
+  exportBtn.id = 'export-btn';
+  exportBtn.className = 'toolbar-btn';
+  exportBtn.setAttribute('aria-label', 'Export map as sigma file');
+  exportBtn.title = 'Export map as sigma file';
+  exportBtn.innerHTML = '⬇️ Export';
+
+  exportBtn.addEventListener('click', () => {
+    showExportDialog(graveyardId, graveyardName);
+  });
+
+  toolbar.appendChild(exportBtn);
+}

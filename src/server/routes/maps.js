@@ -3,7 +3,7 @@ import { uploadLimit } from '../middleware/uploadLimit.js';
 import { invalidateGraveyardMaps } from '../services/publicMapCache.js';
 import multer from 'multer';
 import { z } from 'zod';
-import { importSvgMap, preserveBackgroundLayer } from '../../shared/svg/index.js';
+import { importSvgMap, preserveBackgroundLayer, parse } from '../../shared/svg/index.js';
 import { record } from '../audit/audit.js';
 import { requireRight } from '../auth/middleware.js';
 import { withTenant } from '../db/withTenant.js';
@@ -22,7 +22,9 @@ import {
   listDrafts,
   findDraft,
   publishDraft,
+  getEditHistory,
 } from '../maps/service.js';
+import { exportSigma, estimateExportSize, formatFileSize } from '../maps/sigmaExporter.js';
 
 /** Largest SVG body the save route accepts (the SVG core refuses anything above 5 MB). */
 const SAVE_BODY_LIMIT = '6mb';
@@ -914,6 +916,144 @@ export function createMapRouter({ pool, storage }) {
       });
 
       res.json(result);
+    }),
+  );
+
+  // Phase 3: Export to Sigma format
+  // POST /map/export - Export graveyard to .sigma file
+  router.post(
+    '/export',
+    mapRight,
+    express.json({ limit: '10mb' }),
+    handle(async (req, res) => {
+      const schema = z.object({
+        export_type: z.enum(['full', 'partial']).default('full'),
+        include_backgrounds: z.boolean().default(true),
+        include_edit_log: z.boolean().default(true),
+        edit_log_depth: z.number().int().min(0).max(500).default(100),
+        version_id: z.string().uuid().optional(),
+      });
+
+      let options;
+      try {
+        options = schema.parse(req.body);
+      } catch (err) {
+        throw new HttpError(400, `Invalid export options: ${err.message}`);
+      }
+
+      await withTenant(pool, req.tenant.id, async (client) => {
+        // Get working copy
+        const working = await findWorking(client, req.graveyard.id);
+        if (!working) {
+          throw new HttpError(404, 'Map not found');
+        }
+
+        try {
+          // Create sigma export stream
+          const sigmaStream = await exportSigma({
+            graveyardId: req.graveyard.id,
+            graveyardName: req.graveyard.name,
+            userId: req.user.email || req.user.sub,
+            baseUrl: `${req.protocol}://${req.get('host')}`,
+            getGraveyardData: async () => {
+              const work = await findWorking(client, req.graveyard.id);
+              if (!work) throw new Error('Graveyard not found');
+              return parse(work.svg);
+            },
+            getEditHistory: async (graveyardId, limit) => {
+              const history = await getEditHistory(client, graveyardId, limit);
+              return history || [];
+            },
+            getBackgrounds: async () => {
+              // TODO: Fetch background tilesets from database
+              return [];
+            },
+            getBackgroundTiles: async () => {
+              // TODO: Fetch tile images
+              return null;
+            },
+            getBackgroundPhotos: async () => {
+              // TODO: Fetch background photos
+              return [];
+            },
+            includeBackgrounds: options.include_backgrounds,
+            includeEditLog: options.include_edit_log,
+            editLogDepth: options.edit_log_depth,
+            versionId: options.version_id,
+          });
+
+          // Set response headers for file download
+          const filename = `${req.graveyard.name.replace(/[^a-z0-9]/gi, '-')}_${new Date().toISOString().split('T')[0]}.sigma`;
+          res.setHeader('Content-Type', 'application/sigma+zip');
+          res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+          res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+
+          // Record audit log
+          await record(client, {
+            tenantId: req.tenant.id,
+            graveyardId: req.graveyard.id,
+            actorSub: req.user.sub,
+            action: 'map.export',
+            target: req.params.graveyard,
+            after: {
+              export_type: options.export_type,
+              include_backgrounds: options.include_backgrounds,
+              include_edit_log: options.include_edit_log,
+              edit_log_depth: options.edit_log_depth,
+            },
+          });
+
+          // Stream the sigma file
+          sigmaStream.pipe(res);
+
+          sigmaStream.on('error', (err) => {
+            console.error('Export error:', err);
+            if (!res.headersSent) {
+              res.status(500).json({ success: false, error: 'Export failed' });
+            }
+          });
+        } catch (err) {
+          console.error('Export error:', err);
+          throw new HttpError(500, `Export failed: ${err.message}`);
+        }
+      });
+    }),
+  );
+
+  // GET /map/export-preview - Get file size estimate
+  router.get(
+    '/export-preview',
+    view,
+    handle(async (req, res) => {
+      await withTenant(pool, req.tenant.id, async (client) => {
+        const working = await findWorking(client, req.graveyard.id);
+        if (!working) {
+          throw new HttpError(404, 'Map not found');
+        }
+
+        const svgSize = working.svg.length;
+        const editLogDepth = Math.min(parseInt(req.query.edit_log_depth || 100), 500);
+        const includeBackgrounds = req.query.include_backgrounds !== 'false';
+
+        // Estimate based on current SVG size
+        // Rough estimate: 10 backgrounds with 100 tiles each at 150KB per tile
+        const backgroundCount = includeBackgrounds ? 10 : 0;
+        const tileCount = includeBackgrounds ? 1000 : 0;
+
+        const estimatedSize = estimateExportSize({
+          svgSize,
+          editLogCount: editLogDepth,
+          backgroundCount,
+          tileCount,
+        });
+
+        res.json({
+          success: true,
+          estimated_size: estimatedSize,
+          formatted_size: formatFileSize(estimatedSize),
+          svg_size: svgSize,
+        });
+      });
     }),
   );
 

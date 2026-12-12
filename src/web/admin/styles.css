@@ -1553,3 +1553,265 @@ input[type="color"]:disabled {
   border-radius: 50%;
   animation: pulse 2s infinite;
 }
+
+/* Export dialog styles */
+.export-dialog {
+  border: 1px solid var(--line);
+  border-radius: 0.4em;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.2);
+  max-width: 500px;
+  padding: 0;
+  background: var(--panel);
+}
+
+.export-dialog::backdrop {
+  background: rgba(0, 0, 0, 0.5);
+}
+
+.export-form {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+
+.modal-header {
+  padding: 1em;
+  border-bottom: 1px solid var(--line);
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.modal-header h2 {
+  margin: 0;
+  font-size: 1.2em;
+}
+
+.close-btn {
+  background: none;
+  border: none;
+  font-size: 1.5em;
+  cursor: pointer;
+  padding: 0;
+  width: 2em;
+  height: 2em;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 0.2em;
+  transition: background-color 150ms ease;
+}
+
+.close-btn:hover {
+  background-color: rgba(0, 0, 0, 0.1);
+}
+
+.export-content {
+  flex: 1;
+  overflow-y: auto;
+  padding: 1.5em;
+  display: flex;
+  flex-direction: column;
+  gap: 1.5em;
+}
+
+.export-section {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5em;
+}
+
+.export-section h3 {
+  margin: 0 0 0.5em 0;
+  font-size: 0.95em;
+  font-weight: 600;
+  color: var(--fg);
+}
+
+.option-group,
+.checkbox-group {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5em;
+}
+
+.option-group label,
+.checkbox-group label {
+  display: flex;
+  align-items: center;
+  gap: 0.5em;
+  cursor: pointer;
+  padding: 0.3em 0;
+  user-select: none;
+}
+
+.option-group input[type='radio'],
+.checkbox-group input[type='checkbox'] {
+  cursor: pointer;
+  margin: 0;
+}
+
+.edit-history-section {
+  padding: 1em;
+  background: rgba(0, 0, 0, 0.03);
+  border-radius: 0.3em;
+  border: 1px solid var(--line);
+}
+
+.slider-group {
+  display: flex;
+  align-items: center;
+  gap: 0.75em;
+  margin-bottom: 0.5em;
+}
+
+.edit-depth-slider {
+  flex: 1;
+  min-width: 0;
+  cursor: pointer;
+}
+
+.slider-info {
+  display: flex;
+  align-items: center;
+  gap: 0.3em;
+  font-size: 0.85em;
+  white-space: nowrap;
+}
+
+.edit-depth-value {
+  font-weight: 600;
+  min-width: 3em;
+  text-align: right;
+}
+
+.edit-depth-hint {
+  color: var(--muted);
+  font-size: 0.85em;
+}
+
+.edit-history-section small {
+  display: block;
+  color: var(--muted);
+  font-size: 0.85em;
+  margin-top: 0.5em;
+}
+
+.export-preview {
+  padding: 1em;
+  background: rgba(0, 0, 0, 0.03);
+  border-radius: 0.3em;
+  border: 1px solid var(--line);
+}
+
+.preview-item {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.5em;
+}
+
+.preview-label {
+  font-weight: 500;
+  color: var(--muted);
+}
+
+.preview-value {
+  font-weight: 600;
+  font-family: monospace;
+  color: var(--accent);
+}
+
+.preview-value.loading {
+  opacity: 0.6;
+}
+
+.preview-value.error {
+  color: var(--danger);
+}
+
+.export-info {
+  padding: 1em;
+  background: rgba(0, 0, 0, 0.03);
+  border-radius: 0.3em;
+  border-left: 3px solid var(--accent);
+  font-size: 0.9em;
+  line-height: 1.6;
+}
+
+.export-info strong {
+  display: block;
+  margin-bottom: 0.5em;
+}
+
+.export-info ul {
+  margin: 0;
+  padding-left: 1.5em;
+  list-style: disc inside;
+}
+
+.export-info li {
+  margin: 0.3em 0;
+}
+
+.modal-footer {
+  padding: 1em;
+  border-top: 1px solid var(--line);
+  display: flex;
+  gap: 0.5em;
+  justify-content: flex-end;
+}
+
+.btn-secondary,
+.btn-primary {
+  padding: 0.5em 1em;
+  border: 1px solid var(--line);
+  border-radius: 0.3em;
+  cursor: pointer;
+  font-weight: 500;
+  transition: all 150ms ease;
+}
+
+.btn-secondary {
+  background: var(--bg);
+  color: var(--fg);
+}
+
+.btn-secondary:hover:not(:disabled) {
+  background: rgba(0, 0, 0, 0.05);
+}
+
+.btn-primary {
+  background: var(--accent);
+  color: white;
+  border-color: var(--accent);
+}
+
+.btn-primary:hover:not(:disabled) {
+  opacity: 0.9;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.2);
+}
+
+.btn-primary:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.btn-text,
+.btn-spinner {
+  display: inline;
+}
+
+.btn-spinner {
+  display: inline-block;
+  animation: spin 1s linear infinite;
+}
+
+@keyframes spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
