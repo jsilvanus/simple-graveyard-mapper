@@ -35,6 +35,7 @@ CREATE TABLE IF NOT EXISTS graveyard_previews (
 
 -- Tenant isolation via RLS
 ALTER TABLE graveyard_previews ENABLE ROW LEVEL SECURITY;
+ALTER TABLE graveyard_previews FORCE ROW LEVEL SECURITY;
 
 CREATE POLICY "previews_tenant_access" ON graveyard_previews
   USING (tenant_id = current_setting('app.tenant_id')::uuid)
