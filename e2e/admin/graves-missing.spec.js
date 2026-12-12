@@ -19,6 +19,7 @@ test.describe('staff: missing graves on import (P12d)', () => {
   }) => {
     await page.goto('/admin/#/t/example/g/main/import');
     await page.getByLabel('Tuontitapa ja tila').selectOption('full');
+    await page.getByLabel('Lähdetiedostot').selectOption('single-file');
     await page.getByLabel('Tiedosto (CSV, enintään 5 Mt)').setInputFiles({
       name: 'rekisteri.csv',
       mimeType: 'text/csv',

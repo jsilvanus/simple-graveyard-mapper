@@ -24,6 +24,7 @@ import {
   findDraft,
   publishDraft,
   getEditHistory,
+  saveWorkingWithDiff,
 } from '../maps/service.js';
 import { exportSigma, estimateExportSize, formatFileSize } from '../maps/sigmaExporter.js';
 import { importSigma } from '../maps/sigmaImporter.js';
@@ -39,6 +40,10 @@ const saveSchema = z.object({
     .min(1, 'is required')
     .max(6 * 1024 * 1024, 'must be at most 6 MB'),
   lock_version: z.number().int().min(0),
+  base_svg: z
+    .string()
+    .max(6 * 1024 * 1024)
+    .optional(),
 });
 const publishSchema = z.object({
   note: z.string().trim().max(500, 'must be at most 500 characters').default(''),
@@ -242,11 +247,12 @@ export function createMapRouter({ pool, storage }) {
     handle(async (req, res) => {
       const body = parseBody(saveSchema, req.body);
       const saved = await withTenant(pool, req.tenant.id, async (client) => {
-        const result = await saveWorkingText(client, {
+        const result = await saveWorkingWithDiff(client, {
           tenantId: req.tenant.id,
           graveyardId: req.graveyard.id,
           userSub: req.user.sub,
-          svgText: body.svg,
+          currentSvg: body.base_svg ?? '',
+          newSvg: body.svg,
           expectedLock: body.lock_version,
         });
         await record(client, {
@@ -267,7 +273,8 @@ export function createMapRouter({ pool, storage }) {
       res.json({
         lock_version: saved.lock_version,
         base_version_no: saved.base_version_no,
-        validation: saved.validation,
+        validation: inspectStored(saved.svg).validation,
+        svg: saved.svg,
       });
     }),
   );
@@ -1268,10 +1275,20 @@ export function createMapRouter({ pool, storage }) {
           // No conflicts or fresh import, apply immediately
           if (result.type === 'fresh') {
             // Replace entire map
-            await saveWorkingText(client, req.graveyard.id, result.svgResult);
+            await saveWorkingText(client, {
+              tenantId: req.tenant.id,
+              graveyardId: req.graveyard.id,
+              userSub: req.user.sub,
+              svgText: result.svgResult,
+            });
           } else if (result.type === 'additive') {
             // Merge new elements
-            await saveWorkingText(client, req.graveyard.id, result.svgResult);
+            await saveWorkingText(client, {
+              tenantId: req.tenant.id,
+              graveyardId: req.graveyard.id,
+              userSub: req.user.sub,
+              svgText: result.svgResult,
+            });
           }
 
           // Record audit log

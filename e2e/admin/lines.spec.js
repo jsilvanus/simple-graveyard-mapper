@@ -76,7 +76,7 @@ test.describe.serial('editor: lines, grave points and features (P7)', () => {
       await click(fx, fy);
     }
     await click(0.3, 0.5);
-    await expect(page.getByLabel('Osasto')).toHaveValue('II');
+    await expect(page.getByRole('textbox', { name: 'Osasto', exact: true })).toHaveValue('II');
     await page.getByLabel('Rivin numero').fill('12');
     await page.getByRole('button', { name: 'Lisää rivipari' }).click();
     await expect(page.locator('.layers [id="l-II-12-a"]')).toHaveCount(1);
