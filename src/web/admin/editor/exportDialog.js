@@ -21,6 +21,13 @@ export function createExportDialog(_graveyardId, _graveyardName) {
     include_backgrounds: true,
     include_edit_log: true,
     edit_log_depth: 100,
+    selective_export: false,
+    element_types: {
+      graves: true,
+      sections: true,
+      rows: true,
+      features: true,
+    },
   };
 
   // Build form using DOM API to avoid JSX parser issues
@@ -149,6 +156,54 @@ export function createExportDialog(_graveyardId, _graveyardName) {
   historySection.appendChild(sliderGroup);
   historySection.appendChild(historyHint);
 
+  // Element Type Filtering section
+  const filterSection = document.createElement('div');
+  filterSection.className = 'export-section element-filter-section';
+  const filterTitle = document.createElement('h3');
+  filterTitle.textContent = 'Selective Export';
+  const filterLabel = document.createElement('label');
+  filterLabel.style.marginBottom = '1rem';
+  const filterCheckbox = document.createElement('input');
+  filterCheckbox.type = 'checkbox';
+  filterCheckbox.name = 'selective_export';
+  filterCheckbox.checked = false;
+  const filterSpan = document.createElement('span');
+  filterSpan.textContent = 'Filter elements by type (export only selected)';
+  filterLabel.appendChild(filterCheckbox);
+  filterLabel.appendChild(filterSpan);
+
+  const elementTypesGroup = document.createElement('div');
+  elementTypesGroup.className = 'element-types-group';
+  elementTypesGroup.style.display = 'none';
+  elementTypesGroup.style.paddingLeft = '2rem';
+
+  const elementTypes = [
+    { name: 'graves', label: 'Graves' },
+    { name: 'sections', label: 'Sections' },
+    { name: 'rows', label: 'Rows' },
+    { name: 'features', label: 'Features' },
+  ];
+
+  elementTypes.forEach(({ name, label }) => {
+    const elemLabel = document.createElement('label');
+    elemLabel.style.display = 'block';
+    elemLabel.style.marginBottom = '0.5rem';
+    const elemCheckbox = document.createElement('input');
+    elemCheckbox.type = 'checkbox';
+    elemCheckbox.name = `element_type_${name}`;
+    elemCheckbox.dataset.elementType = name;
+    elemCheckbox.checked = true;
+    const elemSpan = document.createElement('span');
+    elemSpan.textContent = label;
+    elemLabel.appendChild(elemCheckbox);
+    elemLabel.appendChild(elemSpan);
+    elementTypesGroup.appendChild(elemLabel);
+  });
+
+  filterSection.appendChild(filterTitle);
+  filterSection.appendChild(filterLabel);
+  filterSection.appendChild(elementTypesGroup);
+
   // Preview section
   const preview = document.createElement('div');
   preview.className = 'export-preview';
@@ -190,6 +245,7 @@ export function createExportDialog(_graveyardId, _graveyardName) {
   content.appendChild(typeSection);
   content.appendChild(contentSection);
   content.appendChild(historySection);
+  content.appendChild(filterSection);
   content.appendChild(preview);
   content.appendChild(info);
 
@@ -255,6 +311,15 @@ export function createExportDialog(_graveyardId, _graveyardName) {
     historySection.style.display = options.include_edit_log ? 'block' : 'none';
   }
 
+  // Update element type selections
+  function updateElementTypeSelections() {
+    form.querySelectorAll('input[data-element-type]').forEach((checkbox) => {
+      const elementType = checkbox.dataset.elementType;
+      options.element_types[elementType] = checkbox.checked;
+    });
+    updatePreview();
+  }
+
   // Event listeners
   form.querySelectorAll('input[name="export_type"]').forEach((radio) => {
     radio.addEventListener('change', (e) => {
@@ -280,6 +345,20 @@ export function createExportDialog(_graveyardId, _graveyardName) {
     options.edit_log_depth = parseInt(e.target.value);
     depthValue.textContent = options.edit_log_depth;
     updatePreview();
+  });
+
+  // Selective export toggle
+  filterCheckbox.addEventListener('change', (e) => {
+    options.selective_export = e.checked;
+    elementTypesGroup.style.display = e.checked ? 'block' : 'none';
+    updateElementTypeSelections();
+  });
+
+  // Element type checkboxes
+  form.querySelectorAll('input[data-element-type]').forEach((checkbox) => {
+    checkbox.addEventListener('change', () => {
+      updateElementTypeSelections();
+    });
   });
 
   closeBtn.addEventListener('click', () => dialog.close());

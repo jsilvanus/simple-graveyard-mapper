@@ -1754,6 +1754,29 @@ input[type="color"]:disabled {
   margin: 0.3em 0;
 }
 
+.element-types-group {
+  background: var(--bg-secondary, #f5f5f5);
+  padding: 0.75rem;
+  border-radius: 0.25rem;
+  margin: 0.5rem 0;
+}
+
+.element-types-group label {
+  display: flex;
+  align-items: center;
+  gap: 0.5em;
+  cursor: pointer;
+  padding: 0.3em 0;
+  user-select: none;
+}
+
+.element-types-group input[type='checkbox'] {
+  cursor: pointer;
+  width: 1em;
+  height: 1em;
+  flex-shrink: 0;
+}
+
 .modal-footer {
   padding: 1em;
   border-top: 1px solid var(--line);

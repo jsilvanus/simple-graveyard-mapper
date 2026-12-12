@@ -13,6 +13,43 @@
 import { ZipArchive } from 'archiver';
 
 /**
+ * Filter SVG elements by type (graves, sections, rows, features).
+ * Returns a new SVG with only the selected element types.
+ *
+ * @param {SVGElement} svgDoc - Parsed SVG document
+ * @param {Object} elementTypes - Types to include: { graves, sections, rows, features }
+ * @returns {SVGElement} Filtered SVG document
+ */
+function filterSvgByElementType(svgDoc, elementTypes) {
+  // Clone the document to avoid mutating the original
+  const cloned = svgDoc.cloneNode(true);
+
+  // Get all elements
+  const allElements = cloned.querySelectorAll('[data-kind]');
+  const toRemove = [];
+
+  allElements.forEach((el) => {
+    const kind = el.getAttribute('data-kind');
+    // Map SVG data-kind to our element type categories
+    let elementType = kind;
+    if (kind === 'grave') elementType = 'graves';
+    if (kind === 'section') elementType = 'sections';
+    if (kind === 'row') elementType = 'rows';
+    if (kind === 'feature') elementType = 'features';
+
+    // Remove if this type is not selected
+    if (!elementTypes[elementType]) {
+      toRemove.push(el);
+    }
+  });
+
+  // Remove elements from DOM
+  toRemove.forEach((el) => el.remove());
+
+  return cloned;
+}
+
+/**
  * Main export function: creates a sigma file from graveyard data.
  *
  * @param {Object} options - Export options
@@ -28,6 +65,8 @@ import { ZipArchive } from 'archiver';
  * @param {boolean} options.includeBackgrounds - Export background tilesets/photos (default: true)
  * @param {boolean} options.includeEditLog - Export edit history (default: true)
  * @param {number} options.editLogDepth - Number of recent edits to include (0-500, default: 100)
+ * @param {boolean} options.selectiveExport - Enable selective export by element type (default: false)
+ * @param {Object} options.elementTypes - Element types to include: { graves, sections, rows, features }
  * @returns {Promise<Stream>} Readable stream of ZIP archive
  */
 export async function exportSigma(options) {
@@ -44,6 +83,8 @@ export async function exportSigma(options) {
     includeBackgrounds = true,
     includeEditLog = true,
     editLogDepth = 100,
+    selectiveExport = false,
+    elementTypes = { graves: true, sections: true, rows: true, features: true },
   } = options;
 
   // Create archive
@@ -61,6 +102,8 @@ export async function exportSigma(options) {
       svg: true,
       backgrounds: includeBackgrounds,
       edit_log: includeEditLog,
+      selective_export: selectiveExport,
+      element_types: selectiveExport ? elementTypes : null,
     },
     edit_history_depth: editLogDepth,
     base_url: baseUrl,
@@ -68,7 +111,13 @@ export async function exportSigma(options) {
 
   try {
     // 1. Collect SVG data
-    const svgData = await getGraveyardData(graveyardId);
+    let svgData = await getGraveyardData(graveyardId);
+
+    // Filter by element types if selective export is enabled
+    if (selectiveExport) {
+      svgData = filterSvgByElementType(svgData, elementTypes);
+    }
+
     const { serialize } = await import('../../shared/svg/index.js');
     const svgString = serialize(svgData);
 

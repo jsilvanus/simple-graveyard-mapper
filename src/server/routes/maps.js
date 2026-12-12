@@ -931,6 +931,13 @@ export function createMapRouter({ pool, storage }) {
         include_backgrounds: z.boolean().default(true),
         include_edit_log: z.boolean().default(true),
         edit_log_depth: z.number().int().min(0).max(500).default(100),
+        selective_export: z.boolean().default(false),
+        element_types: z.object({
+          graves: z.boolean().default(true),
+          sections: z.boolean().default(true),
+          rows: z.boolean().default(true),
+          features: z.boolean().default(true),
+        }).optional(),
         version_id: z.string().uuid().optional(),
       });
 
@@ -955,6 +962,13 @@ export function createMapRouter({ pool, storage }) {
             graveyardName: req.graveyard.name,
             userId: req.user.email || req.user.sub,
             baseUrl: `${req.protocol}://${req.get('host')}`,
+            selectiveExport: options.selective_export,
+            elementTypes: options.element_types || {
+              graves: true,
+              sections: true,
+              rows: true,
+              features: true,
+            },
             getGraveyardData: async () => {
               const work = await findWorking(client, req.graveyard.id);
               if (!work) throw new Error('Graveyard not found');
