@@ -30,6 +30,7 @@ import {
 import { setColorCommand } from '../core/colorOps.js';
 import { convertToPolygonTypeCommand, convertToPolylineTypeCommand } from '../core/typeOps.js';
 import { formatBezierPath } from '../core/geometry.js';
+import { serializeRoadProfile } from '../core/roadGeometry.js';
 import { moveAvailability, reorderPlan } from './photoOrder.js';
 import { pointInPolygon } from '../../../shared/svg/geometry.js';
 import { walkElements } from '../../../shared/svg/xml.js';
@@ -90,6 +91,7 @@ export function createRowFeaturePanels(deps) {
     }
     if (tool === 'grave') return graveForm();
     if (tool === 'feature') return featureForm(deps.featureKind(), null);
+    if (tool === 'roadwand') return roadForm(false);
     if (tool === 'road' || tool === 'pathway') return roadForm(tool === 'pathway');
     return null;
   }
@@ -284,6 +286,7 @@ export function createRowFeaturePanels(deps) {
     const points = deps.draft();
     const msg = el('p', { class: 'error', role: 'alert' });
     const kind = isPathway ? 'pathway' : 'road';
+    const proposal = deps.wandProposal?.();
     const hasName = el('label', {}, [
       el('input', { type: 'checkbox', onchange: (e) => updateNameField(e.target.checked) }),
       ' ' + (isPathway ? t('pathwayName') : t('roadName')),
@@ -293,6 +296,26 @@ export function createRowFeaturePanels(deps) {
       maxlength: '100',
       hidden: '',
       'aria-label': isPathway ? t('pathwayName') : t('roadName'),
+    });
+    const leftWidth = el('input', {
+      type: 'number',
+      min: '0',
+      step: '0.1',
+      value: proposal?.road ? String(proposal.left) : '4',
+      'aria-label': t('roadWidthLeft'),
+    });
+    const rightWidth = el('input', {
+      type: 'number',
+      min: '0',
+      step: '0.1',
+      value: proposal?.road ? String(proposal.right) : '4',
+      'aria-label': t('roadWidthRight'),
+    });
+    const confidence = el('span', {
+      class: 'road-confidence',
+      text: proposal?.road
+        ? t('roadConfidence', { n: Math.round(proposal.confidence * 100) })
+        : '',
     });
 
     const updateNameField = (checked) => {
@@ -339,6 +362,10 @@ export function createRowFeaturePanels(deps) {
                 ? name.value.trim()
                 : null,
               curveHandles: curveHandles && curveHandles.length > 0 ? curveHandles : null,
+              widthLeft: Number(leftWidth.value),
+              widthRight: Number(rightWidth.value),
+              confidence: proposal?.road ? proposal.confidence : 1,
+              profile: proposal?.road ? proposal.profile : null,
             });
             deps.commit(cmd);
             deps.afterChange({ clearDraft: true });
@@ -351,6 +378,9 @@ export function createRowFeaturePanels(deps) {
         el('h3', { text: isPathway ? t('pathwayAdd') : t('roadAdd') }),
         hasName,
         name,
+        el('label', {}, [t('roadWidthLeft'), leftWidth]),
+        el('label', {}, [t('roadWidthRight'), rightWidth]),
+        confidence,
         snapBtn,
         el('button', {
           type: 'submit',
@@ -937,9 +967,12 @@ export function createRowFeaturePanels(deps) {
   /**
    * Create a road/pathway element in the appropriate layer.
    * @param {any} doc
-   * @param {{ kind: string, points: Point[], id: number, name: string | null, curveHandles?: Point[] }} opts
+   * @param {{ kind: string, points: Point[], id: number, name: string | null, curveHandles?: Point[], widthLeft?: number, widthRight?: number, confidence?: number, profile?: any[] }} opts
    */
-  function createRoadCommand(doc, { kind = 'road', points, id, name, curveHandles }) {
+  function createRoadCommand(
+    doc,
+    { kind = 'road', points, id, name, curveHandles, widthLeft, widthRight, confidence, profile },
+  ) {
     const isPathway = kind === 'pathway';
     const layerName = isPathway ? 'pathways' : 'roads';
     const prefix = isPathway ? 'p-' : 'r-';
@@ -960,6 +993,28 @@ export function createRowFeaturePanels(deps) {
           if (name) {
             node.setAttribute('data-name', name);
           }
+          const left = Number.isFinite(widthLeft) && widthLeft >= 0 ? widthLeft : 4;
+          const right = Number.isFinite(widthRight) && widthRight >= 0 ? widthRight : left;
+          const confidenceValue =
+            Number.isFinite(confidence) && confidence >= 0 && confidence <= 1 ? confidence : 1;
+          node.setAttribute('data-road-width-left', String(left));
+          node.setAttribute('data-road-width-right', String(right));
+          node.setAttribute('data-road-confidence', String(confidenceValue));
+          node.setAttribute(
+            'data-road-profile',
+            serializeRoadProfile(
+              profile?.length
+                ? profile
+                : points.map((p) => ({
+                    x: p.x,
+                    y: p.y,
+                    left,
+                    right,
+                    confidence: confidenceValue,
+                    locked: false,
+                  })),
+            ),
+          );
 
           let pathData;
           if (curveHandles && curveHandles.length > 0) {
