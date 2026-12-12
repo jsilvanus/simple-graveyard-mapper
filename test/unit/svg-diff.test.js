@@ -10,7 +10,7 @@
 
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { computeDiff, formatDiff } from './svgDiff.js';
+import { computeDiff, formatDiff } from '../../src/server/maps/svgDiff.js';
 
 describe('SVG Diff Engine', () => {
   describe('Element Creation', () => {
