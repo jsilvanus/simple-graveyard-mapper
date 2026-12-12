@@ -723,5 +723,134 @@ export function createMapRouter({ pool, storage }) {
     }),
   );
 
+  // Event Sourcing Routes (Phase 2b)
+  // ================================
+  // These routes use the new diff-based event sourcing system where
+  // working copy = base SVG + edit log entries.
+
+  router.get(
+    `${base}/map/history`,
+    mapRight,
+    handle(async (req, res) => {
+      const page = Math.max(0, (Number(req.query.page) || 1) - 1);
+      const pageSize = Math.min(100, Number(req.query.limit) || 20);
+
+      const { edits, totalCount } = await withTenant(pool, req.tenant.id, async (client) => {
+        const { rows: countRows } = await client.query(
+          `SELECT COUNT(*) as count
+           FROM graveyard_edit_log
+           WHERE graveyard_id = $1`,
+          [req.graveyard.id],
+        );
+        const totalCount = countRows[0]?.count ?? 0;
+
+        const { rows: edits } = await client.query(
+          `SELECT id, version_number, edit_sequence, operation, element_id, element_type,
+                  user_id, created_at
+           FROM graveyard_edit_log
+           WHERE graveyard_id = $1
+           ORDER BY created_at DESC
+           LIMIT $2 OFFSET $3`,
+          [req.graveyard.id, pageSize, page * pageSize],
+        );
+
+        return { edits, totalCount };
+      });
+
+      res.json({
+        edits: edits.map((e) => ({
+          id: e.id,
+          operation: e.operation,
+          element_id: e.element_id,
+          element_type: e.element_type,
+          user_id: e.user_id,
+          created_at: e.created_at,
+        })),
+        page: page + 1,
+        pageSize,
+        totalCount,
+        totalPages: Math.ceil(totalCount / pageSize),
+      });
+    }),
+  );
+
+  router.post(
+    `${base}/map/checkpoint`,
+    mapRight,
+    express.json({ limit: SAVE_BODY_LIMIT }),
+    handle(async (req, res) => {
+      const { checkpoint } = await withTenant(pool, req.tenant.id, async (client) => {
+        // Import createCheckpoint from service
+        const { createCheckpoint, loadWorkingCopyWithEdits } = await import(
+          '../maps/service.js'
+        );
+
+        const working = await loadWorkingCopyWithEdits(client, req.graveyard.id);
+        if (!working) {
+          throw new HttpError(404, 'Working copy not found');
+        }
+
+        const result = await createCheckpoint(client, {
+          tenantId: req.tenant.id,
+          graveyardId: req.graveyard.id,
+          userId: req.user.sub,
+          svg: working.svg,
+        });
+
+        await record(client, {
+          tenantId: req.tenant.id,
+          graveyardId: req.graveyard.id,
+          actorSub: req.user.sub,
+          action: 'map.checkpoint',
+          target: req.params.graveyard,
+          after: {
+            new_version_number: result.new_version_number,
+            archived_edit_count: result.archived_edit_count,
+          },
+        });
+
+        return { checkpoint: result };
+      });
+
+      res.json(checkpoint);
+    }),
+  );
+
+  router.post(
+    `${base}/map/undo/:editId`,
+    mapRight,
+    express.json(),
+    handle(async (req, res) => {
+      const { editId } = req.params;
+
+      const { result } = await withTenant(pool, req.tenant.id, async (client) => {
+        const { undoEdit } = await import('../maps/service.js');
+
+        const result = await undoEdit(client, {
+          tenantId: req.tenant.id,
+          graveyardId: req.graveyard.id,
+          userId: req.user.sub,
+          editId,
+        });
+
+        await record(client, {
+          tenantId: req.tenant.id,
+          graveyardId: req.graveyard.id,
+          actorSub: req.user.sub,
+          action: 'map.undo',
+          target: req.params.graveyard,
+          after: {
+            undone_edit_id: editId,
+            reverse_edit_id: result?.id,
+          },
+        });
+
+        return { result };
+      });
+
+      res.json(result);
+    }),
+  );
+
   return router;
 }
