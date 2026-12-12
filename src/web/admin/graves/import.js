@@ -314,7 +314,9 @@ export function mount(container, ctx) {
     if (result.strippedRows.length > 0) {
       nodes.push(
         h('details', {}, [
-          h('summary', {}, [`${t('graves.twoFile.historicalList')} (${result.strippedRows.length})`]),
+          h('summary', {}, [
+            `${t('graves.twoFile.historicalList')} (${result.strippedRows.length})`,
+          ]),
           h(
             'ul',
             {},

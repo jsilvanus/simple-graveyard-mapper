@@ -55,11 +55,7 @@ describe('parseHautaPrimeNameList', () => {
     const parsed = parseHautaPrimeNameList(
       'Virtanen, Matti von Wright, Ferdinand af Hällström, Gustaf',
     );
-    assert.deepEqual(parsed, [
-      'Virtanen, Matti',
-      'von Wright, Ferdinand',
-      'af Hällström, Gustaf',
-    ]);
+    assert.deepEqual(parsed, ['Virtanen, Matti', 'von Wright, Ferdinand', 'af Hällström, Gustaf']);
   });
 
   it('handles leading surname particles on the first entry', () => {

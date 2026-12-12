@@ -31,7 +31,9 @@ const HETU_RE = /^(\d{2})(\d{2})(\d{2})([+\-YXWVUABCDEF])(\d{3})([0-9A-Za-z])$/;
  * @returns {{ ok: true, kind: 'none' } | { ok: true, kind: 'date', value: string } | { ok: false, error: 'hetu_format' | 'hetu_date' }}
  */
 export function hetuToBirthDate(raw) {
-  const value = String(raw ?? '').trim().toUpperCase();
+  const value = String(raw ?? '')
+    .trim()
+    .toUpperCase();
   if (value === '') return { ok: true, kind: 'none' };
 
   const match = HETU_RE.exec(value);
