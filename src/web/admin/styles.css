@@ -1838,3 +1838,46 @@ input[type="color"]:disabled {
     transform: rotate(360deg);
   }
 }
+
+/* Spatial selection visualization */
+.spatial-selection-rect {
+  fill: rgba(43, 93, 138, 0.1);
+  stroke: var(--accent);
+  stroke-width: 2;
+  stroke-dasharray: 4, 2;
+  vector-effect: non-scaling-stroke;
+}
+
+.spatial-selection-highlight {
+  fill: rgba(43, 93, 138, 0.15);
+  stroke: var(--accent);
+  stroke-width: 1.5;
+  vector-effect: non-scaling-stroke;
+  pointer-events: none;
+}
+
+/* Area selection info in export dialog */
+.area-selection-info {
+  padding: 0.75em;
+  margin-bottom: 1em;
+  background: rgba(43, 93, 138, 0.08);
+  border: 1px solid var(--accent);
+  border-radius: 4px;
+  font-size: 0.95em;
+}
+
+.area-selection-info strong {
+  color: var(--accent);
+  display: inline-block;
+  margin-right: 0.5em;
+}
+
+.area-selection-info .clear-selection {
+  float: right;
+  margin-top: -4px;
+}
+
+.area-selection-info .clear-selection button {
+  padding: 0.25em 0.5em;
+  font-size: 0.9em;
+}

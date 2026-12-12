@@ -28,6 +28,33 @@ export function createExportDialog(_graveyardId, _graveyardName) {
       rows: true,
       features: true,
     },
+    area_selection: null, // { x, y, width, height } if set
+  };
+
+  /**
+   * Update the export dialog with area selection info.
+   * Called by spatial selection when bounds change.
+   * @param {Object} bounds - { x, y, width, height }
+   * @param {number} count - Number of selected elements
+   */
+  dialog.updateAreaSelection = function (bounds, count) {
+    if (!this.areaSection) return; // Not yet initialized
+    if (bounds && count > 0) {
+      options.area_selection = bounds;
+      this.areaStats.textContent = `${count} element${count !== 1 ? 's' : ''} selected (${bounds.width.toFixed(1)} × ${bounds.height.toFixed(1)} units)`;
+      this.areaSection.style.display = 'block';
+      updatePreview();
+    }
+  };
+
+  /**
+   * Clear area selection from the dialog.
+   */
+  dialog.clearAreaSelection = function () {
+    options.area_selection = null;
+    if (this.areaSection) {
+      this.areaSection.style.display = 'none';
+    }
   };
 
   // Build form using DOM API to avoid JSX parser issues
@@ -204,6 +231,47 @@ export function createExportDialog(_graveyardId, _graveyardName) {
   filterSection.appendChild(filterLabel);
   filterSection.appendChild(elementTypesGroup);
 
+  // Area Selection Info section (shown when area is selected)
+  const areaSection = document.createElement('div');
+  areaSection.className = 'export-section area-selection-section';
+  areaSection.style.display = 'none';
+
+  const areaInfo = document.createElement('div');
+  areaInfo.className = 'area-selection-info';
+
+  const areaTitle = document.createElement('strong');
+  areaTitle.textContent = 'Area Selection Active: ';
+
+  const areaStats = document.createElement('span');
+  areaStats.className = 'area-stats';
+
+  const clearAreaBtn = document.createElement('button');
+  clearAreaBtn.type = 'button';
+  clearAreaBtn.className = 'btn-secondary clear-area-btn';
+  clearAreaBtn.style.padding = '0.25em 0.5em';
+  clearAreaBtn.style.fontSize = '0.9em';
+  clearAreaBtn.textContent = 'Clear Selection';
+  clearAreaBtn.addEventListener('click', () => {
+    // Notify the selection module to clear
+    const event = new CustomEvent('clearAreaSelection');
+    document.dispatchEvent(event);
+    // Clear from dialog
+    areaSection.style.display = 'none';
+    options.area_selection = null;
+    updatePreview();
+  });
+
+  areaInfo.appendChild(areaTitle);
+  areaInfo.appendChild(areaStats);
+  areaInfo.appendChild(document.createElement('br'));
+  areaInfo.appendChild(clearAreaBtn);
+
+  areaSection.appendChild(areaInfo);
+
+  // Store references for updateAreaSelection method
+  dialog.areaSection = areaSection;
+  dialog.areaStats = areaStats;
+
   // Preview section
   const preview = document.createElement('div');
   preview.className = 'export-preview';
@@ -246,6 +314,7 @@ export function createExportDialog(_graveyardId, _graveyardName) {
   content.appendChild(contentSection);
   content.appendChild(historySection);
   content.appendChild(filterSection);
+  content.appendChild(areaSection);
   content.appendChild(preview);
   content.appendChild(info);
 
@@ -359,6 +428,25 @@ export function createExportDialog(_graveyardId, _graveyardName) {
     checkbox.addEventListener('change', () => {
       updateElementTypeSelections();
     });
+  });
+
+  // Listen for spatial selection changes from the editor
+  document.addEventListener('areaSelectionChanged', (e) => {
+    if (e.detail && e.detail.bounds && e.detail.count > 0) {
+      options.area_selection = e.detail.bounds;
+      const bounds = e.detail.bounds;
+      const stats = `${e.detail.count} element${e.detail.count !== 1 ? 's' : ''} selected (${bounds.width.toFixed(1)} × ${bounds.height.toFixed(1)} units)`;
+      areaStats.textContent = stats;
+      areaSection.style.display = 'block';
+      updatePreview();
+    }
+  });
+
+  // Listen for clear events
+  document.addEventListener('areaSelectionCleared', () => {
+    options.area_selection = null;
+    areaSection.style.display = 'none';
+    updatePreview();
   });
 
   closeBtn.addEventListener('click', () => dialog.close());

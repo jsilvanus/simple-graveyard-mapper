@@ -50,6 +50,98 @@ function filterSvgByElementType(svgDoc, elementTypes) {
 }
 
 /**
+ * Filter SVG elements by spatial bounds (rectangular region).
+ * Returns a new SVG with only elements intersecting the bounds.
+ * Note: Server-side filtering uses data-geometry or bounding coordinates when available.
+ *
+ * @param {SVGElement} svgDoc - Parsed SVG document
+ * @param {Object} bounds - { x, y, width, height }
+ * @returns {SVGElement} Filtered SVG document
+ */
+function filterSvgByBounds(svgDoc, bounds) {
+  if (!bounds || !bounds.width || !bounds.height) {
+    return svgDoc.cloneNode(true);
+  }
+
+  const cloned = svgDoc.cloneNode(true);
+  const toRemove = [];
+
+  // Helper to parse SVG coordinates from element attributes
+  function getElementBounds(el) {
+    const tag = el.tagName.toLowerCase();
+
+    if (tag === 'polygon' || tag === 'polyline') {
+      const points = el.getAttribute('points');
+      if (!points) return null;
+
+      const coords = points.match(/[\d.-]+/g).map(Number);
+      if (coords.length < 2) return null;
+
+      let minX = coords[0];
+      let maxX = coords[0];
+      let minY = coords[1];
+      let maxY = coords[1];
+
+      for (let i = 0; i < coords.length; i += 2) {
+        if (coords[i] < minX) minX = coords[i];
+        if (coords[i] > maxX) maxX = coords[i];
+        if (coords[i + 1] < minY) minY = coords[i + 1];
+        if (coords[i + 1] > maxY) maxY = coords[i + 1];
+      }
+
+      return { x: minX, y: minY, width: maxX - minX, height: maxY - minY };
+    }
+
+    if (tag === 'circle') {
+      const cx = parseFloat(el.getAttribute('cx') || 0);
+      const cy = parseFloat(el.getAttribute('cy') || 0);
+      const r = parseFloat(el.getAttribute('r') || 0);
+      return { x: cx - r, y: cy - r, width: r * 2, height: r * 2 };
+    }
+
+    if (tag === 'rect') {
+      return {
+        x: parseFloat(el.getAttribute('x') || 0),
+        y: parseFloat(el.getAttribute('y') || 0),
+        width: parseFloat(el.getAttribute('width') || 0),
+        height: parseFloat(el.getAttribute('height') || 0),
+      };
+    }
+
+    if (tag === 'path') {
+      // For paths, try to parse d attribute bounds
+      // This is simplified; a full implementation would need SVG path parsing
+      return null; // Fall back to keeping the element
+    }
+
+    return null;
+  }
+
+  cloned.querySelectorAll('[data-kind]').forEach((el) => {
+    const bbox = getElementBounds(el);
+    if (!bbox) {
+      // Can't determine bounds, keep the element
+      return;
+    }
+
+    // Check if element intersects with the selection bounds
+    const intersects = !(
+      bbox.x + bbox.width < bounds.x ||
+      bbox.x > bounds.x + bounds.width ||
+      bbox.y + bbox.height < bounds.y ||
+      bbox.y > bounds.y + bounds.height
+    );
+
+    if (!intersects) {
+      toRemove.push(el);
+    }
+  });
+
+  toRemove.forEach((el) => el.remove());
+  return cloned;
+}
+
+/**
  * Main export function: creates a sigma file from graveyard data.
  *
  * @param {Object} options - Export options
@@ -67,6 +159,7 @@ function filterSvgByElementType(svgDoc, elementTypes) {
  * @param {number} options.editLogDepth - Number of recent edits to include (0-500, default: 100)
  * @param {boolean} options.selectiveExport - Enable selective export by element type (default: false)
  * @param {Object} options.elementTypes - Element types to include: { graves, sections, rows, features }
+ * @param {Object} options.areaSelection - Optional spatial bounds: { x, y, width, height }
  * @returns {Promise<Stream>} Readable stream of ZIP archive
  */
 export async function exportSigma(options) {
@@ -85,6 +178,7 @@ export async function exportSigma(options) {
     editLogDepth = 100,
     selectiveExport = false,
     elementTypes = { graves: true, sections: true, rows: true, features: true },
+    areaSelection = null,
   } = options;
 
   // Create archive
@@ -104,6 +198,8 @@ export async function exportSigma(options) {
       edit_log: includeEditLog,
       selective_export: selectiveExport,
       element_types: selectiveExport ? elementTypes : null,
+      area_selection: areaSelection ? true : false,
+      area_bounds: areaSelection || null,
     },
     edit_history_depth: editLogDepth,
     base_url: baseUrl,
@@ -116,6 +212,11 @@ export async function exportSigma(options) {
     // Filter by element types if selective export is enabled
     if (selectiveExport) {
       svgData = filterSvgByElementType(svgData, elementTypes);
+    }
+
+    // Filter by spatial bounds if area selection is active
+    if (areaSelection) {
+      svgData = filterSvgByBounds(svgData, areaSelection);
     }
 
     const { serialize } = await import('../../shared/svg/index.js');

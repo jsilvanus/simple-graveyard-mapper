@@ -59,6 +59,8 @@ import {
 import { calculateCascadingUpdates } from '../core/rowCascadeOps.js';
 import { createCanvas, parseForCanvas } from './canvas.js';
 import { createCollaborativeIndicator } from './collaborativeIndicators.js';
+import { createSpatialSelection } from './spatialSelection.js';
+import { createExportDialog } from './exportDialog.js';
 import { rowTicks } from '../core/lineOps.js';
 import { createRowFeaturePanels, FEATURE_TOOL_KINDS } from './rowFeaturePanels.js';
 import { toScreen } from '../core/viewport.js';
@@ -245,6 +247,21 @@ export function mountEditor(container, ctx) {
     onViewChange: () => updateStatus(),
   });
 
+  // State for area-based export selection
+  let currentExportDialog = null;
+
+  async function initializeSpatialSelection() {
+    const svg = stage.querySelector('svg');
+    if (!svg) return;
+
+    createSpatialSelection(svg, {
+      exportDialog: currentExportDialog,
+      onSelectionChange: (_selection) => {
+        // Can add additional handlers here if needed
+      },
+    });
+  }
+
   // Initialize drawer functionality
   markPanelsAsDrawers(left, right);
   initializeDrawers({
@@ -296,6 +313,9 @@ export function mountEditor(container, ctx) {
     renderPanels();
     updateMultiUserWarning();
     setStatus('');
+
+    // Initialize spatial selection after canvas is populated
+    await initializeSpatialSelection();
   }
 
   async function saveWorking(lockVersion) {
@@ -2190,6 +2210,16 @@ export function mountEditor(container, ctx) {
         }),
       ]),
       el('span', { class: 'spacer' }),
+      el('button', {
+        type: 'button',
+        text: '⬇️ Export',
+        title: 'Export map as sigma file',
+        onclick: () => {
+          currentExportDialog = createExportDialog(ctx.graveyard, ctx.graveyardName || 'Graveyard');
+          document.body.appendChild(currentExportDialog);
+          currentExportDialog.showModal();
+        },
+      }),
       el('button', {
         type: 'button',
         text: t('importLegacy'),

@@ -938,6 +938,12 @@ export function createMapRouter({ pool, storage }) {
           rows: z.boolean().default(true),
           features: z.boolean().default(true),
         }).optional(),
+        area_selection: z.object({
+          x: z.number(),
+          y: z.number(),
+          width: z.number(),
+          height: z.number(),
+        }).nullable().optional(),
         version_id: z.string().uuid().optional(),
       });
 
@@ -969,6 +975,7 @@ export function createMapRouter({ pool, storage }) {
               rows: true,
               features: true,
             },
+            areaSelection: options.area_selection || null,
             getGraveyardData: async () => {
               const work = await findWorking(client, req.graveyard.id);
               if (!work) throw new Error('Graveyard not found');
