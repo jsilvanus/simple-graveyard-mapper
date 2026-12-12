@@ -3,6 +3,7 @@
 ## Overview
 
 Type conversion enables users to change the type of elements in the graveyard mapper. Convert:
+
 - **Notes** to Features (buildings, areas, trees, etc.)
 - **Features** to other Feature types
 - **Features/Notes** to Lines (grave rows)
@@ -10,6 +11,7 @@ Type conversion enables users to change the type of elements in the graveyard ma
 - **Any element** to Roads or Pathways
 
 All conversions preserve:
+
 - ✓ Element geometry (polygons, polylines, points)
 - ✓ Coordinates and shape
 - ✓ Colors (for notes)
@@ -25,15 +27,16 @@ Located at: `src/web/admin/core/typeOps.js`
 **Key Functions:**
 
 ```javascript
-convertToNoteCommand(doc, elementId, featureId)
-convertToFeatureCommand(doc, elementId, kind, featureId)
-convertToLineCommand(doc, elementId, section, line)
-convertToSectionCommand(doc, elementId, sectionName)
-convertToRoadCommand(doc, elementId, roadName)
-convertToPathwayCommand(doc, elementId, pathwayName)
+convertToNoteCommand(doc, elementId, featureId);
+convertToFeatureCommand(doc, elementId, kind, featureId);
+convertToLineCommand(doc, elementId, section, line);
+convertToSectionCommand(doc, elementId, sectionName);
+convertToRoadCommand(doc, elementId, roadName);
+convertToPathwayCommand(doc, elementId, pathwayName);
 ```
 
 **Helper Functions:**
+
 - `captureElementState(element)` - Save element state for undo
 - `restoreElementState(element, state)` - Restore from saved state
 - `generateUUID()` - Create new feature IDs when converting to features
@@ -45,11 +48,12 @@ Each conversion function returns an undoable command:
 
 ```javascript
 const command = convertToNoteCommand(doc, elementId);
-history.do(command);    // Apply conversion
-history.undo();         // Revert to previous type
+history.do(command); // Apply conversion
+history.undo(); // Revert to previous type
 ```
 
 **State Preservation:**
+
 - Previous element type (data-kind)
 - Previous layer assignment
 - Previous data attributes
@@ -58,12 +62,14 @@ history.undo();         // Revert to previous type
 ### Integration Points
 
 **rowFeaturePanels.js:**
+
 - Imports all conversion commands
 - `typeConversionMenu(node)` - Creates UI menu
 - Integrated into both `rowPanel()` and `featurePanel()`
 - Handles user prompts for parameters (section, line, etc.)
 
 **Editor UI:**
+
 - Type conversion menu appears when element is selected
 - Menu only shows valid conversion targets
 - Prevents converting an element to its current type
@@ -96,6 +102,7 @@ Appears in the edit panel when an element is selected:
 ### User Interaction
 
 **Simple conversions (no parameters):**
+
 1. Select element on map
 2. Click conversion button in menu
 3. Element type changes immediately
@@ -104,35 +111,38 @@ Appears in the edit panel when an element is selected:
 **Conversions requiring parameters:**
 
 For "Convert to Line":
+
 - Prompts for section name
 - Prompts for line number
 - Applies conversion if valid
 
 For "Convert to Section":
+
 - Prompts for section name
 - Applies conversion if valid
 
 For "Convert to Road/Pathway":
+
 - Accepts optional name input
 - Creates unnamed element if skipped
 
 ## Supported Conversions Matrix
 
-| From | To Note | To Feature | To Line | To Section | To Road | To Pathway |
-|------|---------|-----------|---------|------------|---------|-----------|
-| Note | ✗ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| Building | ✓ | ✓* | ✓ | ✓ | ✓ | ✓ |
-| Area | ✓ | ✓* | ✓ | ✓ | ✓ | ✓ |
-| Path | ✓ | ✓* | ✓ | ✓ | ✓ | ✓ |
-| Tree | ✓ | ✓* | ✓ | ✓ | ✓ | ✓ |
-| Other Features | ✓ | ✓* | ✓ | ✓ | ✓ | ✓ |
-| Line | ✓ | ✓ | ✗ | ✓ | ✓ | ✓ |
-| Section | ✓ | ✓ | ✓ | ✗ | ✓ | ✓ |
-| Road | ✓ | ✓ | ✓ | ✓ | ✗ | ✓ |
-| Pathway | ✓ | ✓ | ✓ | ✓ | ✓ | ✗ |
+| From           | To Note | To Feature | To Line | To Section | To Road | To Pathway |
+| -------------- | ------- | ---------- | ------- | ---------- | ------- | ---------- |
+| Note           | ✗       | ✓          | ✓       | ✓          | ✓       | ✓          |
+| Building       | ✓       | ✓*         | ✓       | ✓          | ✓       | ✓          |
+| Area           | ✓       | ✓*         | ✓       | ✓          | ✓       | ✓          |
+| Path           | ✓       | ✓*         | ✓       | ✓          | ✓       | ✓          |
+| Tree           | ✓       | ✓*         | ✓       | ✓          | ✓       | ✓          |
+| Other Features | ✓       | ✓*         | ✓       | ✓          | ✓       | ✓          |
+| Line           | ✓       | ✓          | ✗       | ✓          | ✓       | ✓          |
+| Section        | ✓       | ✓          | ✓       | ✗          | ✓       | ✓          |
+| Road           | ✓       | ✓          | ✓       | ✓          | ✗       | ✓          |
+| Pathway        | ✓       | ✓          | ✓       | ✓          | ✓       | ✗          |
 
-*✓* = Can convert to any other feature type (not the same type)
-*✗* = Not allowed (would create identical type)
+_✓_ = Can convert to any other feature type (not the same type)
+_✗_ = Not allowed (would create identical type)
 
 ## Layer Management
 
@@ -151,6 +161,7 @@ Conversion → Layer Placement
 ## Data Attribute Handling
 
 **Attributes removed during conversion:**
+
 - `data-grave` - Grave point marker
 - `data-feature` - Feature ID (except when converting TO feature)
 - `data-section` - Section label (except when converting TO section)
@@ -158,6 +169,7 @@ Conversion → Layer Placement
 - `data-side` - Line side configuration
 
 **Attributes preserved:**
+
 - `data-color` - Color value (for notes)
 - `data-name` - Element name (when applicable)
 - Geometry attributes (points, d, cx, cy, r)
@@ -165,18 +177,21 @@ Conversion → Layer Placement
 ## Multilingual Support
 
 **English:**
+
 - "Change type" (menu header)
 - "Convert to Note"
 - "Convert to Building"
 - ... (13 total conversion labels)
 
 **Finnish:**
+
 - "Muuta tyyppi"
 - "Muuta merkinnäksi"
 - "Muuta rakennukseksi"
 - ... (translated)
 
 **Swedish:**
+
 - "Ändra typ"
 - "Ändra till anteckning"
 - "Ändra till byggnad"
@@ -185,12 +200,14 @@ Conversion → Layer Placement
 ## Error Handling
 
 **Validation checks:**
+
 - Element exists before conversion
 - Section name required for line/section conversion
 - Line number is positive integer
 - Layer exists or is created as needed
 
 **User feedback:**
+
 - Toast messages on successful conversion
 - Error dialogs for invalid inputs
 - Prompt cancellation leaves element unchanged
@@ -205,6 +222,7 @@ Conversion → Layer Placement
 ## Examples
 
 ### Example 1: Convert Building to Note
+
 ```
 1. Click on a building element
 2. In "Change type" menu, click "Convert to Note"
@@ -213,6 +231,7 @@ Conversion → Layer Placement
 ```
 
 ### Example 2: Convert Feature to Section
+
 ```
 1. Select any feature element
 2. Click "Convert to Section"
@@ -222,6 +241,7 @@ Conversion → Layer Placement
 ```
 
 ### Example 3: Convert Note to Tree Feature
+
 ```
 1. Select a note element
 2. Click "Convert to Tree"
@@ -233,6 +253,7 @@ Conversion → Layer Placement
 ## Implementation Details
 
 ### State Capture Structure
+
 ```javascript
 {
   id: string,                    // element ID
@@ -247,13 +268,17 @@ Conversion → Layer Placement
 ```
 
 ### Layer Resolution
+
 Layers are created on-demand using `resolve()` helper:
+
 - Finds existing layer or creates new one
 - Respects layer order (background, sections, etc.)
 - Maintains valid SVG structure
 
 ### UUID Generation
+
 For new feature IDs:
+
 ```javascript
 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx' (v4-like format)
 ```
@@ -286,6 +311,7 @@ No special APIs required - pure DOM manipulation.
 ## Testing
 
 **Manual testing checklist:**
+
 - [ ] Convert note to building - geometry preserved
 - [ ] Convert building to section - layer changed correctly
 - [ ] Convert line to note - maintains points

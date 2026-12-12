@@ -38,6 +38,23 @@ export function shortestEdgePair(points) {
 }
 
 /**
+ * Indices of the two longest edges of a polygon, as `{ start, end }`. Start
+ * and end must be distinct, so a triangle or quadrilateral always gets two.
+ *
+ * @param {{ x: number, y: number }[]} points
+ * @returns {{ start: number, end: number }}
+ */
+export function longestEdgePair(points) {
+  const n = points.length;
+  const lengths = points.map((p, i) => {
+    const q = points[(i + 1) % n];
+    return { i, len: Math.hypot(q.x - p.x, q.y - p.y) };
+  });
+  lengths.sort((x, y) => y.len - x.len || x.i - y.i);
+  return { start: lengths[0].i, end: lengths[1].i };
+}
+
+/**
  * The section label whose polygon contains a point, or null.
  *
  * @param {any} doc
