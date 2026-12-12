@@ -122,6 +122,7 @@ export const DATA_ATTRIBUTES = [
   'data-feature',
   'data-id',
   'data-color',
+  'data-meters-per-unit',
 ];
 
 /** Attributes whose numbers are rounded to 2 decimals on parse and serialize. */

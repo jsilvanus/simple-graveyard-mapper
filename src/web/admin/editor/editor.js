@@ -20,7 +20,7 @@ import { createAutosave } from '../core/autosave.js';
 import { snapPoint } from '../core/snap.js';
 import { detectRowBlockFromPatch, findNearestInkSnap, rgbaToGray } from '../core/backgroundInk.js';
 import { getPathPoints } from '../core/geometry.js';
-import { assignSectionContentsCommand } from '../core/lineOps.js';
+import { assignSectionContentsCommand, longestEdgePair } from '../core/lineOps.js';
 import {
   addBackgroundItemCommand,
   convertPathToPolygonCommand,
@@ -42,6 +42,7 @@ import {
   updateBackgroundItemCommand,
   DEFAULT_CONVERT_TOLERANCE,
 } from '../core/editOps.js';
+import { calculateScale, setMetersPerUnit, resetScale } from '../core/scaleOps.js';
 import { createCanvas, parseForCanvas } from './canvas.js';
 import { rowTicks } from '../core/lineOps.js';
 import { createRowFeaturePanels, FEATURE_TOOL_KINDS } from './rowFeaturePanels.js';
@@ -141,6 +142,18 @@ export function mountEditor(container, ctx) {
     features: /** @type {any[]} */ ([]),
     focusedSection: /** @type {string | null} */ (null),
   };
+
+  // Throttle overlay rendering during drag operations to maintain smooth performance
+  let overlayRenderScheduled = false;
+  function scheduleOverlayRender() {
+    if (!overlayRenderScheduled) {
+      overlayRenderScheduled = true;
+      requestAnimationFrame(() => {
+        renderOverlay();
+        overlayRenderScheduled = false;
+      });
+    }
+  }
 
   const panels = createRowFeaturePanels({
     doc: () => doc,
@@ -529,6 +542,43 @@ export function mountEditor(container, ctx) {
       });
     }
     const sel = state.selection ? resolve(doc, state.selection) : null;
+    
+    // Render entry and headstone lines for all grave rows (always visible)
+    if (doc) {
+      for (const node of walkElements(doc.documentElement)) {
+        if (node.getAttribute('data-kind') !== 'line') continue;
+        const pts = getPoints(node);
+        if (pts.length < 3) continue;
+        
+        // Default entry/headstone to longest edges
+        const longEdges = longestEdgePair(pts);
+        const entryEdgeIdx = Number(node.getAttribute('data-entry-edge') ?? longEdges.start);
+        const headstonEdgeIdx = Number(node.getAttribute('data-headstone-edge') ?? longEdges.end);
+        
+        // Helper function to draw edge line
+        const drawEdgeLine = (edgeIdx, strokeColor, label) => {
+          const p1 = pts[edgeIdx];
+          const p2 = pts[(edgeIdx + 1) % pts.length];
+          if (p1 && p2) {
+            const line = document.createElementNS(NS, 'line');
+            line.setAttribute('x1', String(p1.x));
+            line.setAttribute('y1', String(p1.y));
+            line.setAttribute('x2', String(p2.x));
+            line.setAttribute('y2', String(p2.y));
+            line.setAttribute('stroke', strokeColor);
+            line.setAttribute('stroke-width', String(2 / z));
+            line.setAttribute('vector-effect', 'non-scaling-stroke');
+            line.setAttribute('class', 'row-edge-line');
+            line.setAttribute('title', label);
+            canvas.overlay.append(line);
+          }
+        };
+        
+        drawEdgeLine(entryEdgeIdx, '#22c55e', t('graveEntry'));
+        drawEdgeLine(headstonEdgeIdx, '#f97316', t('graveHeadstone'));
+      }
+    }
+    
     if (sel && sel.nodeName === 'polygon') {
       const pts = getPoints(sel);
       if (sel.getAttribute('data-kind') === 'line') {
@@ -682,6 +732,10 @@ export function mountEditor(container, ctx) {
       addDraftPoint(v);
       return;
     }
+    if (state.tool === 'scale') {
+      addDraftPoint(v);
+      return;
+    }
     if (state.tool === 'line' || state.tool === 'pair') {
       if (canWrite) addDraftPoint(v);
       return;
@@ -758,7 +812,7 @@ export function mountEditor(container, ctx) {
     state.pointer = v;
     updateStatus();
     const d = state.drag;
-    if (state.draft) renderOverlay();
+    if (state.draft) scheduleOverlayRender();
     if (!d) return;
     if (d.kind === 'curve-handle' && canWrite) {
       // Update curve handle position
@@ -767,7 +821,7 @@ export function mountEditor(container, ctx) {
       state.curveHandles[d.index].x += dx;
       state.curveHandles[d.index].y += dy;
       d.last = v;
-      renderOverlay();
+      scheduleOverlayRender();
     } else if (d.kind === 'vertex' && canWrite) {
       const scene = snapScene(d.id);
       const p = snapWithInk(v, scene);
@@ -845,6 +899,7 @@ export function mountEditor(container, ctx) {
 
   /** Fewest points a draft needs before it can close (a path is a polyline). */
   function minDraftPoints() {
+    if (state.tool === 'scale') return 2;
     return state.tool === 'feature' && state.featureKind === 'path' ? 2 : 3;
   }
 
@@ -881,8 +936,113 @@ export function mountEditor(container, ctx) {
       state.curveMode = true;
       state.curveHandles = initializeCurveHandles(state.draft);
     }
+    // Handle scale calibration tool completion
+    if (state.tool === 'scale' && state.draft.length >= 2) {
+      void finishScaleCalibration();
+      return;
+    }
     renderOverlay();
     renderPanels(); // shows the label form
+  }
+
+  /**
+   * Calculate distance between two points.
+   * @param {{x: number, y: number}} p1
+   * @param {{x: number, y: number}} p2
+   * @returns {number}
+   */
+  function distance(p1, p2) {
+    return Math.hypot(p2.x - p1.x, p2.y - p1.y);
+  }
+
+  /**
+   * Finish scale calibration: show dialog to enter real-world length.
+   */
+  async function finishScaleCalibration() {
+    if (!state.draft || state.draft.length < 2) {
+      state.draft = null;
+      state.draftClosed = false;
+      state.tool = 'select';
+      render();
+      return;
+    }
+
+    const p1 = state.draft[0];
+    const p2 = state.draft[1];
+    const vectorLength = distance(p1, p2);
+
+    const dialog = document.createElement('dialog');
+    dialog.className = 'scale-calibration-dialog';
+    dialog.innerHTML = `
+      <div class="scale-dialog-content">
+        <h3>${t('scaleTitle')}</h3>
+        <p>${t('scaleReferenceLine')}: ${vectorLength.toFixed(2)} ${t('units')}</p>
+        <div class="form-group">
+          <label for="scale-input">${t('scaleRealWorldLength')}</label>
+          <input
+            id="scale-input"
+            type="number"
+            placeholder="62.7"
+            step="0.1"
+            min="0.01"
+            required
+          />
+        </div>
+        <div class="dialog-buttons">
+          <button class="scale-cancel-btn">${t('scaleCancel')}</button>
+          <button class="scale-submit-btn" disabled>${t('scaleSet')}</button>
+        </div>
+      </div>
+    `;
+
+    const input = dialog.querySelector('#scale-input');
+    const submitBtn = dialog.querySelector('.scale-submit-btn');
+    const cancelBtn = dialog.querySelector('.scale-cancel-btn');
+
+    // Enable submit button when input is valid
+    input.addEventListener('input', () => {
+      const value = parseFloat(input.value);
+      submitBtn.disabled = !Number.isFinite(value) || value <= 0;
+    });
+
+    // Handle submit
+    submitBtn.addEventListener('click', () => {
+      const realWorldLength = parseFloat(input.value);
+      if (!Number.isFinite(realWorldLength) || realWorldLength <= 0) return;
+
+      try {
+        const metersPerUnit = calculateScale(vectorLength, realWorldLength);
+        setMetersPerUnit(root, metersPerUnit);
+        state.message = t('scaleSetSuccess', { metersPerUnit: metersPerUnit.toFixed(4) });
+        history.addCommand({
+          undo: () => resetScale(root),
+          redo: () => setMetersPerUnit(root, metersPerUnit),
+        });
+        dialog.close();
+      } catch (err) {
+        state.message = `Error: ${err.message}`;
+      }
+
+      state.draft = null;
+      state.draftClosed = false;
+      state.tool = 'select';
+      render();
+      renderPanels();
+    });
+
+    // Handle cancel
+    cancelBtn.addEventListener('click', () => {
+      dialog.close();
+      state.draft = null;
+      state.draftClosed = false;
+      state.tool = 'select';
+      render();
+      renderPanels();
+    });
+
+    document.body.append(dialog);
+    dialog.showModal();
+    input.focus();
   }
 
   /**
@@ -1408,6 +1568,13 @@ export function mountEditor(container, ctx) {
         text: t('toolSection'),
         disabled: canWrite ? undefined : '',
         onclick: () => setTool('section'),
+      }),
+      el('button', {
+        type: 'button',
+        'data-tool': 'scale',
+        'aria-pressed': String(state.tool === 'scale'),
+        text: t('toolScale'),
+        onclick: () => setTool('scale'),
       }),
       ...['line', 'pair', 'wand', 'grave', 'feature', 'road', 'pathway'].map((tool) =>
         el('button', {
