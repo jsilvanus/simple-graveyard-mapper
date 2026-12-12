@@ -158,6 +158,9 @@ export function mountEditor(container, ctx) {
     selectedRow: /** @type {string | null} */ (null),
     graves: /** @type {any[]} */ ([]),
     showAllGraves: false,
+    // Multi-user editing: track who last edited the working copy
+    lastEditedBy: /** @type {string | null} */ (null),
+    lastEditedAt: /** @type {Date | null} */ (null),
   };
 
   // Throttle overlay rendering during drag operations to maintain smooth performance
@@ -223,10 +226,12 @@ export function mountEditor(container, ctx) {
   const right = el('aside', { class: 'panel', 'aria-label': t('selected') });
   const status = el('div', { class: 'statusbar', role: 'status', 'aria-live': 'polite' });
   const banner = el('div', { class: 'banner', hidden: '', role: 'status' });
+  const multiUserWarning = el('div', { class: 'multi-user-warning', hidden: '', role: 'alert' });
   const editorBody = el('div', { class: 'editor-body' }, [left, stage, right]);
   const root = el('div', { class: 'editor' }, [
     toolbar,
     banner,
+    multiUserWarning,
     editorBody,
     status,
   ]);
@@ -257,6 +262,8 @@ export function mountEditor(container, ctx) {
     doc = parse(data.svg);
     history.clear();
     state.validation = data.validation ?? { errors: [], warnings: [] };
+    state.lastEditedBy = data.updated_by ?? null;
+    state.lastEditedAt = data.updated_at ? new Date(data.updated_at) : null;
     for (const layer of LAYER_ORDER) state.visible[layer] = true;
     for (const layer of doc.documentElement.childNodes) {
       if (layer.nodeType === 1 && layer.getAttribute('data-layer')) {
@@ -281,6 +288,7 @@ export function mountEditor(container, ctx) {
     canvas.fit({ minX: vb[0], minY: vb[1], maxX: vb[0] + vb[2], maxY: vb[1] + vb[3] });
     render();
     renderPanels();
+    updateMultiUserWarning();
     setStatus('');
   }
 
@@ -2948,7 +2956,72 @@ export function mountEditor(container, ctx) {
     await autosave.keepMine(data.lock_version);
   }
 
-  // Background upload and legacy import.
+  function updateMultiUserWarning() {
+    if (!state.lastEditedBy || !ctx.user?.sub) {
+      multiUserWarning.hidden = true;
+      return;
+    }
+
+    // Only show warning if another user (not the current user) made the last edit
+    if (state.lastEditedBy !== ctx.user.sub) {
+      const timeAgo = formatTimeAgo(state.lastEditedAt);
+      multiUserWarning.hidden = false;
+      multiUserWarning.replaceChildren(
+        el('span', {
+          text: `⚠️ ${state.lastEditedBy} edited this map ${timeAgo}. Changes may conflict.`,
+        }),
+        el('button', {
+          type: 'button',
+          text: 'Reload',
+          onclick: reloadFromServer,
+        }),
+      );
+    } else {
+      multiUserWarning.hidden = true;
+    }
+  }
+
+  function formatTimeAgo(date) {
+    if (!date) return 'recently';
+    const seconds = Math.floor((new Date() - date) / 1000);
+    if (seconds < 60) return 'just now';
+    const minutes = Math.floor(seconds / 60);
+    if (minutes < 60) return `${minutes}m ago`;
+    const hours = Math.floor(minutes / 60);
+    if (hours < 24) return `${hours}h ago`;
+    const days = Math.floor(hours / 24);
+    return `${days}d ago`;
+  }
+
+  // Multi-user editing check: periodically poll for newer edits by other users
+  let multiUserCheckInterval = null;
+  function startMultiUserCheck() {
+    multiUserCheckInterval = setInterval(async () => {
+      try {
+        const data = await api(`${base}map/working`, { signal: ctx.signal });
+        if (data.updated_at) {
+          const newTime = new Date(data.updated_at);
+          if (!state.lastEditedAt || newTime > state.lastEditedAt) {
+            state.lastEditedBy = data.updated_by ?? null;
+            state.lastEditedAt = newTime;
+            updateMultiUserWarning();
+          }
+        }
+      } catch {
+        // silent fail on polling error; will retry on next interval
+      }
+    }, 5000); // Check every 5 seconds
+  }
+
+  function stopMultiUserCheck() {
+    if (multiUserCheckInterval) {
+      clearInterval(multiUserCheckInterval);
+      multiUserCheckInterval = null;
+    }
+  }
+
+  // Start multi-user check when editor loads
+  startMultiUserCheck();
 
   function assetUrl(id) {
     return new URL(`../api/admin/${base}assets/${id}`, location.href).href;
@@ -3403,6 +3476,7 @@ export function mountEditor(container, ctx) {
   return () => {
     autosave?.dispose();
     canvas.destroy();
+    stopMultiUserCheck();
     root.remove();
   };
 }

@@ -173,6 +173,7 @@ export function App() {
             api,
             navigate,
             lang,
+            user: me.user,
           }}
         />
       );

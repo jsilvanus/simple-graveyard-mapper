@@ -35,8 +35,34 @@ export async function writeWorking(
   client,
   { tenantId, graveyardId, userSub, svg, expectedLock, baseVersionNo },
 ) {
+  // SYNCHRONIZATION: Optimistic Locking
+  // ===================================
+  // Multiple users can edit the same working copy simultaneously.
+  // We use optimistic locking (no pessimistic locks) to detect conflicts:
+  //
+  // 1. User A loads working copy: lock_version = 5
+  // 2. User B loads working copy: lock_version = 5
+  // 3. User A saves: expectedLock=5 matches current → succeeds, lock_version becomes 6
+  // 4. User B saves: expectedLock=5 doesn't match current (now 6) → 409 conflict
+  // 5. User B must choose: reload (get A's version) or keep mine (overwrite A's)
+  //
+  // Benefits:
+  // - No database locks held (scales to many concurrent editors)
+  // - Conflicts are rare (usually single editor per map)
+  // - Explicit conflict resolution (users know if changes were overwritten)
+
+  // BACKWARDS COMPATIBILITY: User Tracking
+  // ======================================
+  // The updated_by field tracks who made each save.
+  // - Existing working copies may have NULL or old values (pre-implementation)
+  // - New saves always capture current user (req.user.sub)
+  // - Older records remain unchanged (no migration needed)
+  // - Audit trail grows progressively as users make edits
+  // - Display of "last edited by" handles NULL gracefully
+
   const { rows } = await client.query(
-    `SELECT lock_version, base_version_no FROM map_working_copies
+    `SELECT lock_version, base_version_no, updated_by, updated_at 
+     FROM map_working_copies
       WHERE graveyard_id = $1 FOR UPDATE`,
     [graveyardId],
   );

@@ -145,6 +145,10 @@ export function createMapRouter({ pool, storage }) {
           lock_version: working ? working.lock_version : 0,
           base_version_no: working ? working.base_version_no : null,
           validation: inspectStored(svg).validation,
+          // Multi-user editing: provide metadata about last save
+          // so editor can warn if another user has edited recently
+          updated_by: working ? working.updated_by : null,
+          updated_at: working ? working.updated_at : null,
         };
       });
       res.json(body);
