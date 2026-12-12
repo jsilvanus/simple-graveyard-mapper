@@ -930,3 +930,352 @@ input[type="color"]:disabled {
 .scale-submit-btn:hover:not(:disabled) {
   background: var(--accent-dark, #004085);
 }
+
+/* North calibration dialog */
+.north-calibration-dialog {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 2rem;
+  max-width: 500px;
+  box-shadow: 0 4px 6px rgba(0, 0, 0, 0.15);
+  background: var(--bg-primary, white);
+  color: var(--fg-primary, black);
+}
+
+.north-calibration-dialog::backdrop {
+  background-color: rgba(0, 0, 0, 0.5);
+}
+
+.north-dialog-content h3 {
+  margin: 0 0 0.5rem 0;
+  font-size: 1.25rem;
+  font-weight: 600;
+}
+
+.north-dialog-content > p {
+  color: var(--fg-secondary, #666);
+  font-size: 0.95rem;
+  margin: 0 0 1.5rem 0;
+}
+
+.compass-container {
+  display: flex;
+  justify-content: center;
+  margin: 1.5rem 0;
+}
+
+.compass-rose {
+  max-width: 100%;
+  height: auto;
+}
+
+.cardinal {
+  font-size: 1.1rem;
+  font-weight: 600;
+  fill: var(--fg-primary, black);
+}
+
+.degree-marks {
+  stroke: var(--line);
+  opacity: 0.5;
+}
+
+.arrow-group {
+  cursor: grab;
+}
+
+.arrow-group:active {
+  cursor: grabbing;
+}
+
+.bearing-display {
+  text-align: center;
+  margin: 1rem 0;
+  padding: 1rem;
+  background: var(--bg-secondary, #f9f9f9);
+  border-radius: 4px;
+}
+
+.bearing-value {
+  font-size: 1.75rem;
+  font-weight: 600;
+  color: var(--accent, #0056b3);
+}
+
+.bearing-cardinal {
+  font-size: 0.95rem;
+  color: var(--fg-secondary, #666);
+  margin-top: 0.25rem;
+}
+
+.north-calibration-dialog .form-group {
+  margin-bottom: 1.5rem;
+}
+
+.north-calibration-dialog .form-group label {
+  display: block;
+  margin-bottom: 0.5rem;
+  font-weight: 500;
+  font-size: 0.95rem;
+}
+
+.north-calibration-dialog .form-group input {
+  width: 100%;
+  padding: 0.5rem;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  font-size: 1rem;
+  font-family: inherit;
+  box-sizing: border-box;
+}
+
+.north-calibration-dialog .form-group input:focus {
+  outline: none;
+  border-color: var(--accent, #0056b3);
+  box-shadow: 0 0 0 2px rgba(0, 86, 179, 0.1);
+}
+
+.north-calibration-dialog small {
+  display: block;
+  font-size: 0.85rem;
+  color: var(--fg-secondary, #666);
+  margin-top: 0.25rem;
+}
+
+.north-submit-btn {
+  background: var(--accent, #0056b3);
+  color: white;
+  border-color: var(--accent-dark, #004085);
+}
+
+.north-submit-btn:hover:not(:disabled) {
+  background: var(--accent-dark, #004085);
+}
+
+/* GPS calibration dialog */
+.gps-calibration-dialog {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 2rem;
+  max-width: 450px;
+  box-shadow: 0 4px 6px rgba(0, 0, 0, 0.15);
+  background: var(--bg-primary, white);
+  color: var(--fg-primary, black);
+}
+
+.gps-calibration-dialog::backdrop {
+  background-color: rgba(0, 0, 0, 0.5);
+}
+
+.gps-dialog-content h3 {
+  margin: 0 0 0.5rem 0;
+  font-size: 1.25rem;
+  font-weight: 600;
+}
+
+.gps-dialog-content > p {
+  color: var(--fg-secondary, #666);
+  font-size: 0.95rem;
+  margin: 0 0 1.5rem 0;
+}
+
+.gps-reference-point {
+  background: var(--bg-secondary, #f9f9f9);
+  padding: 1rem;
+  border-radius: 4px;
+  margin-bottom: 1.5rem;
+  font-size: 0.95rem;
+}
+
+.gps-point-coords {
+  display: block;
+  font-family: monospace;
+  font-size: 0.9rem;
+  color: var(--accent, #0056b3);
+  margin-top: 0.25rem;
+}
+
+.gps-calibration-dialog .form-group {
+  margin-bottom: 1.5rem;
+}
+
+.gps-calibration-dialog .form-group label {
+  display: block;
+  margin-bottom: 0.5rem;
+  font-weight: 500;
+  font-size: 0.95rem;
+}
+
+.gps-calibration-dialog .form-group input,
+.gps-calibration-dialog .form-group button {
+  width: 100%;
+  padding: 0.5rem;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  font-size: 1rem;
+  font-family: inherit;
+  box-sizing: border-box;
+}
+
+.gps-calibration-dialog .form-group input {
+  background: var(--bg-primary, white);
+  color: var(--fg-primary, black);
+}
+
+.gps-calibration-dialog .form-group input:focus {
+  outline: none;
+  border-color: var(--accent, #0056b3);
+  box-shadow: 0 0 0 2px rgba(0, 86, 179, 0.1);
+}
+
+.gps-device-btn {
+  background: var(--bg-secondary, #f9f9f9);
+  color: var(--fg-primary, black);
+  cursor: pointer;
+  transition: background-color 150ms ease;
+}
+
+.gps-device-btn:hover:not(:disabled) {
+  background: var(--bg-hover, #f0f0f0);
+}
+
+.gps-device-btn:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.gps-calibration-dialog small {
+  display: block;
+  font-size: 0.85rem;
+  color: var(--fg-secondary, #666);
+  margin-top: 0.25rem;
+}
+
+.gps-preview {
+  background: var(--bg-secondary, #f9f9f9);
+  padding: 1rem;
+  border-radius: 4px;
+  margin-bottom: 1.5rem;
+  font-size: 0.95rem;
+}
+
+.gps-preview-text {
+  display: block;
+  font-family: monospace;
+  font-size: 0.9rem;
+  margin-top: 0.5rem;
+  color: var(--accent, #0056b3);
+}
+
+.gps-preview-text.error {
+  color: #d32f2f;
+}
+
+.gps-preview-text.valid {
+  color: var(--accent, #0056b3);
+}
+
+.gps-submit-btn {
+  background: var(--accent, #0056b3);
+  color: white;
+  border-color: var(--accent-dark, #004085);
+}
+
+.gps-submit-btn:hover:not(:disabled) {
+  background: var(--accent-dark, #004085);
+}
+
+/* Grave polygon editing */
+.grave-polygon {
+  fill-opacity: 0.08;
+  stroke-opacity: 0.7;
+  pointer-events: auto;
+}
+
+.grave-polygon:hover {
+  stroke: #60a5fa;
+  stroke-opacity: 0.9;
+  fill-opacity: 0.12;
+}
+
+.grave-width-handle {
+  fill: #3b82f6;
+  stroke: white;
+  stroke-width: 1px;
+  cursor: ew-resize;
+  opacity: 0.6;
+}
+
+.grave-width-handle:hover {
+  opacity: 1;
+  r: 1.2em;
+}
+
+.row-edge-line {
+  pointer-events: none;
+}
+
+/* Grave editing panel */
+.grave-editing-panel {
+  margin-top: 1rem;
+  padding: 1rem;
+  background: var(--bg-secondary, #f9f9f9);
+  border: 1px solid var(--line, #ccc);
+  border-radius: 4px;
+}
+
+.grave-editing-panel h3 {
+  margin: 0 0 1rem 0;
+  font-size: 1rem;
+  color: var(--fg-primary, black);
+}
+
+.grave-editing-panel label {
+  display: block;
+  margin-bottom: 0.75rem;
+  font-size: 0.95rem;
+  color: var(--fg-primary, black);
+}
+
+.grave-editing-panel input[type="checkbox"] {
+  margin-right: 0.5rem;
+  cursor: pointer;
+}
+
+.grave-list {
+  margin-top: 1rem;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.75rem;
+}
+
+.grave-item {
+  padding: 0.5rem;
+  background: var(--bg-primary, white);
+  border: 1px solid var(--line, #ccc);
+  border-radius: 3px;
+  font-size: 0.9rem;
+}
+
+.grave-item label {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  font-weight: 500;
+}
+
+.grave-width-input {
+  padding: 0.4rem;
+  border: 1px solid var(--line, #ccc);
+  border-radius: 2px;
+  font-size: 0.9rem;
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.grave-width-input:focus {
+  outline: none;
+  border-color: var(--accent, #0056b3);
+  box-shadow: 0 0 0 2px rgba(0, 86, 179, 0.1);
+}

@@ -114,6 +114,7 @@ export const DATA_ATTRIBUTES = [
   'data-start',
   'data-end',
   'data-grave-count',
+  'data-grave-widths',
   'data-midline',
   'data-place-from',
   'data-place-to',
@@ -123,6 +124,13 @@ export const DATA_ATTRIBUTES = [
   'data-id',
   'data-color',
   'data-meters-per-unit',
+  'data-north-bearing',
+  'data-gps-origin-x',
+  'data-gps-origin-y',
+  'data-gps-origin-lat',
+  'data-gps-origin-lon',
+  'data-entry-line',
+  'data-headstone-line-segment',
 ];
 
 /** Attributes whose numbers are rounded to 2 decimals on parse and serialize. */

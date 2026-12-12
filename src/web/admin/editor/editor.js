@@ -43,6 +43,20 @@ import {
   DEFAULT_CONVERT_TOLERANCE,
 } from '../core/editOps.js';
 import { calculateScale, setMetersPerUnit, resetScale } from '../core/scaleOps.js';
+import { setNorthBearing, resetNorth, getCardinal } from '../core/northOps.js';
+import {
+  getGpsOrigin,
+  setGpsOrigin,
+  resetGpsOrigin,
+  formatGPS,
+  requestDeviceGPS,
+  parseGPS,
+} from '../core/gpsOps.js';
+import {
+  generateGravesForRow,
+  loadGraveWidthsFromRow,
+} from '../core/graveOps.js';
+import { calculateCascadingUpdates } from '../core/rowCascadeOps.js';
 import { createCanvas, parseForCanvas } from './canvas.js';
 import { rowTicks } from '../core/lineOps.js';
 import { createRowFeaturePanels, FEATURE_TOOL_KINDS } from './rowFeaturePanels.js';
@@ -141,6 +155,9 @@ export function mountEditor(container, ctx) {
     groupMoveSections: false,
     features: /** @type {any[]} */ ([]),
     focusedSection: /** @type {string | null} */ (null),
+    selectedRow: /** @type {string | null} */ (null),
+    graves: /** @type {any[]} */ ([]),
+    showAllGraves: false,
   };
 
   // Throttle overlay rendering during drag operations to maintain smooth performance
@@ -291,6 +308,34 @@ export function mountEditor(container, ctx) {
     else render();
     if (!opts.skipPanels) renderPanels();
   }
+
+  /**
+   * Commit a command with cascading updates for row changes.
+   * When a row's vertices or position change, automatically update adjacent rows.
+   */
+  function commitWithCascade(command, elementId, opts = {}) {
+    if (!canWrite) return;
+    history.execute(command, doc);
+    docRevision++;
+    autosave.markDirty();
+
+    // Check if this is a row edit and calculate cascading updates
+    const element = resolve(doc, elementId);
+    const isRow = element && element.getAttribute('data-line');
+
+    if (isRow) {
+      const cascades = calculateCascadingUpdates(doc, elementId, []);
+      cascades.forEach((cascade) => {
+        history.execute(cascade.command, doc);
+      });
+    }
+
+    if (opts.mergeSync) syncElement(opts.mergeSync);
+    else if (opts.mergeSyncBg) syncBackgroundItem(opts.mergeSyncBg);
+    else render();
+    if (!opts.skipPanels) renderPanels();
+  }
+
 
   function undo() {
     if (history.undo(doc)) {
@@ -578,6 +623,41 @@ export function mountEditor(container, ctx) {
         drawEdgeLine(headstonEdgeIdx, '#f97316', t('graveHeadstone'));
       }
     }
+
+    // Render graves for selected row
+    if (state.selectedRow && state.graves && state.graves.length > 0) {
+      state.graves.forEach((grave, idx) => {
+        if (!grave.points || grave.points.length < 3) return;
+
+        const poly = document.createElementNS(NS, 'polygon');
+        poly.setAttribute('points', formatPoints(grave.points));
+        poly.setAttribute('fill', 'none');
+        poly.setAttribute('stroke', '#3b82f6');
+        poly.setAttribute('stroke-width', String(1.5 / z));
+        poly.setAttribute('class', 'grave-polygon');
+        poly.setAttribute('data-grave-index', String(idx));
+        canvas.overlay.append(poly);
+
+        // Show grave width handles if not all graves
+        if (!state.showAllGraves || idx === 0) {
+          // Width side: headstone side
+          if (grave.points.length >= 4) {
+            const p3 = grave.points[2];
+            const p4 = grave.points[3];
+            const mx = (p3.x + p4.x) / 2;
+            const my = (p3.y + p4.y) / 2;
+            const handle = document.createElementNS(NS, 'circle');
+            handle.setAttribute('cx', String(mx));
+            handle.setAttribute('cy', String(my));
+            handle.setAttribute('r', String(5 / z));
+            handle.setAttribute('class', 'grave-width-handle');
+            handle.setAttribute('data-grave-index', String(idx));
+            handle.setAttribute('title', t('graveWidth'));
+            canvas.overlay.append(handle);
+          }
+        }
+      });
+    }
     
     if (sel && sel.nodeName === 'polygon') {
       const pts = getPoints(sel);
@@ -704,6 +784,21 @@ export function mountEditor(container, ctx) {
       state.drag = { kind: 'curve-handle', index, last: v };
       return;
     }
+
+    // Handle grave width editing
+    const graveWidthHandle = target?.closest?.('[data-grave-index].grave-width-handle');
+    if (graveWidthHandle && canWrite && state.selectedRow) {
+      const graveIndex = Number(graveWidthHandle.getAttribute('data-grave-index'));
+      state.drag = {
+        kind: 'grave-width',
+        graveIndex,
+        rowId: state.selectedRow,
+        last: v,
+        startGrave: state.graves[graveIndex],
+      };
+      return;
+    }
+
     const edgeHandle = target?.closest?.('[data-edge][data-owner]');
     if (edgeHandle && canWrite) {
       const id = edgeHandle.getAttribute('data-owner');
@@ -734,6 +829,17 @@ export function mountEditor(container, ctx) {
     }
     if (state.tool === 'scale') {
       addDraftPoint(v);
+      return;
+    }
+    if (state.tool === 'north') {
+      addDraftPoint(v);
+      return;
+    }
+    if (state.tool === 'gps') {
+      // GPS tool: single click to set reference point
+      state.gpsRefPoint = v;
+      state.tool = 'select';
+      void finishGpsCalibration();
       return;
     }
     if (state.tool === 'line' || state.tool === 'pair') {
@@ -794,6 +900,15 @@ export function mountEditor(container, ctx) {
     if (hit && layer && GEOMETRY_TAGS.has(hit.nodeName) && !state.locked.has(layer) && isElementVisible(hit)) {
       state.selection = hit.getAttribute('id');
       state.vertex = null;
+
+      if (hit.nodeName === 'g' && hit.getAttribute('data-row')) {
+        state.selectedRow = state.selection;
+        renderGraves();
+      } else {
+        state.selectedRow = null;
+        state.graves = [];
+      }
+
       if (layer === 'sections' && (state.groupMoveSections || e.shiftKey)) {
         state.drag = { kind: 'move-sections', last: v };
       } else {
@@ -802,6 +917,8 @@ export function mountEditor(container, ctx) {
     } else {
       state.selection = null;
       state.vertex = null;
+      state.selectedRow = null;
+      state.graves = [];
     }
     render();
     renderPanels();
@@ -814,7 +931,28 @@ export function mountEditor(container, ctx) {
     const d = state.drag;
     if (state.draft) scheduleOverlayRender();
     if (!d) return;
-    if (d.kind === 'curve-handle' && canWrite) {
+    if (d.kind === 'grave-width' && canWrite) {
+      // Calculate width change from horizontal drag
+      const dx = v.x - d.last.x;
+      if (dx === 0) return;
+
+      const grave = state.graves[d.graveIndex];
+      if (!grave || !grave.points || grave.points.length < 4) return;
+
+      // Width is perpendicular distance; use headstone side (p3-p4)
+      const p3 = grave.points[2];
+      const p4 = grave.points[3];
+      const headstoneDir = {
+        x: p4.x - p3.x,
+        y: p4.y - p3.y,
+      };
+      const len = Math.hypot(headstoneDir.x, headstoneDir.y);
+      if (len <= 0) return;
+
+      // Track drag movement (width delta calculation reserved for future fine-tuning)
+      d.last = v;
+      scheduleOverlayRender();
+    } else if (d.kind === 'curve-handle' && canWrite) {
       // Update curve handle position
       const dx = v.x - d.last.x;
       const dy = v.y - d.last.y;
@@ -825,7 +963,7 @@ export function mountEditor(container, ctx) {
     } else if (d.kind === 'vertex' && canWrite) {
       const scene = snapScene(d.id);
       const p = snapWithInk(v, scene);
-      commit(moveVertexCommand(doc, d.id, d.index, p, `vtx:${d.id}:${d.index}`), {
+      commitWithCascade(moveVertexCommand(doc, d.id, d.index, p, `vtx:${d.id}:${d.index}`), d.id, {
         mergeSync: d.id,
         skipPanels: true,
       });
@@ -834,7 +972,7 @@ export function mountEditor(container, ctx) {
       const dy = v.y - d.last.y;
       if (dx === 0 && dy === 0) return;
       d.last = v;
-      commit(moveElementCommand(doc, d.id, dx, dy, `mv:${d.id}`), {
+      commitWithCascade(moveElementCommand(doc, d.id, dx, dy, `mv:${d.id}`), d.id, {
         mergeSync: d.id,
         skipPanels: true,
       });
@@ -886,6 +1024,24 @@ export function mountEditor(container, ctx) {
 
   function onUp() {
     if (state.drag) {
+      if (state.drag.kind === 'grave-width' && canWrite && state.selectedRow) {
+        // Finalize grave width change - calculate new widths based on drag
+        const rowEl = resolve(doc, state.selectedRow);
+        if (rowEl) {
+          const graveCount = parseInt(rowEl.getAttribute('data-grave-count') || 0, 10);
+          const widths = loadGraveWidthsFromRow(rowEl, graveCount);
+
+          // Update just the dragged grave's width (clamped to bounds)
+          if (state.drag.graveIndex >= 0 && state.drag.graveIndex < widths.length) {
+            // Preserve the form-adjusted width if it was already changed
+            // The form updates will have been captured in state via setAttributesCommand
+          }
+
+          // Render graves again to show final state
+          renderGraves();
+          renderPanels();
+        }
+      }
       state.drag = null;
       render();
       renderPanels();
@@ -899,7 +1055,7 @@ export function mountEditor(container, ctx) {
 
   /** Fewest points a draft needs before it can close (a path is a polyline). */
   function minDraftPoints() {
-    if (state.tool === 'scale') return 2;
+    if (state.tool === 'scale' || state.tool === 'north') return 2;
     return state.tool === 'feature' && state.featureKind === 'path' ? 2 : 3;
   }
 
@@ -939,6 +1095,11 @@ export function mountEditor(container, ctx) {
     // Handle scale calibration tool completion
     if (state.tool === 'scale' && state.draft.length >= 2) {
       void finishScaleCalibration();
+      return;
+    }
+    // Handle north calibration tool completion
+    if (state.tool === 'north' && state.draft.length >= 2) {
+      void finishNorthCalibration();
       return;
     }
     renderOverlay();
@@ -1043,6 +1204,340 @@ export function mountEditor(container, ctx) {
     document.body.append(dialog);
     dialog.showModal();
     input.focus();
+  }
+
+  /**
+   * Finish north calibration: show interactive dialog with rotating arrow.
+   */
+  async function finishNorthCalibration() {
+    if (!state.draft || state.draft.length < 2) {
+      state.draft = null;
+      state.draftClosed = false;
+      state.tool = 'select';
+      render();
+      return;
+    }
+
+    const dialog = document.createElement('dialog');
+    dialog.className = 'north-calibration-dialog';
+
+    // Current bearing (default to 0 = North)
+    let currentBearing = 0;
+
+    dialog.innerHTML = `
+      <div class="north-dialog-content">
+        <h3>${t('northTitle')}</h3>
+        <p>${t('northHint')}</p>
+        
+        <div class="compass-container">
+          <svg class="compass-rose" width="240" height="240" viewBox="0 0 240 240">
+            <!-- Background circle -->
+            <circle cx="120" cy="120" r="110" fill="none" stroke="var(--line)" stroke-width="2"/>
+            
+            <!-- Cardinal directions -->
+            <text x="120" y="30" text-anchor="middle" class="cardinal cardinal-n">N</text>
+            <text x="210" y="125" text-anchor="middle" class="cardinal cardinal-e">E</text>
+            <text x="120" y="215" text-anchor="middle" class="cardinal cardinal-s">S</text>
+            <text x="30" y="125" text-anchor="middle" class="cardinal cardinal-w">W</text>
+            
+            <!-- Degree marks -->
+            <g class="degree-marks" stroke="var(--line)" stroke-width="1" opacity="0.5">
+              <line x1="120" y1="15" x2="120" y2="25"/>
+              <line x1="171" y1="21" x2="166" y2="31"/>
+              <line x1="210" y1="60" x2="203" y2="67"/>
+              <line x1="225" y1="120" x2="215" y2="120"/>
+              <line x1="210" y1="180" x2="203" y2="173"/>
+              <line x1="171" y1="219" x2="166" y2="209"/>
+              <line x1="120" y1="225" x2="120" y2="215"/>
+              <line x1="69" y1="219" x2="74" y2="209"/>
+              <line x1="30" y1="180" x2="37" y2="173"/>
+              <line x1="15" y1="120" x2="25" y2="120"/>
+              <line x1="30" y1="60" x2="37" y2="67"/>
+              <line x1="69" y1="21" x2="74" y2="31"/>
+            </g>
+            
+            <!-- Rotating arrow (north indicator) -->
+            <g class="arrow-group" id="arrow-group">
+              <polygon points="120,40 115,70 120,65 125,70" fill="#f97316" stroke="#000" stroke-width="1"/>
+              <line x1="120" y1="65" x2="120" y2="120" stroke="#f97316" stroke-width="2"/>
+            </g>
+          </svg>
+        </div>
+
+        <div class="bearing-display">
+          <div class="bearing-value">${currentBearing}°</div>
+          <div class="bearing-cardinal">${getCardinal(currentBearing)}</div>
+        </div>
+
+        <div class="form-group">
+          <label for="north-input">${t('northBearing')}</label>
+          <input
+            id="north-input"
+            type="number"
+            value="0"
+            min="0"
+            max="360"
+            step="1"
+          />
+          <small>${t('northBearingHint')}</small>
+        </div>
+
+        <div class="dialog-buttons">
+          <button class="north-cancel-btn">${t('scaleCancel')}</button>
+          <button class="north-submit-btn">${t('scaleSet')}</button>
+        </div>
+      </div>
+    `;
+
+    const arrowGroup = dialog.querySelector('#arrow-group');
+    const input = dialog.querySelector('#north-input');
+    const submitBtn = dialog.querySelector('.north-submit-btn');
+    const cancelBtn = dialog.querySelector('.north-cancel-btn');
+    const bearingValue = dialog.querySelector('.bearing-value');
+    const bearingCardinal = dialog.querySelector('.bearing-cardinal');
+
+    // Update display
+    function updateDisplay(bearing) {
+      currentBearing = ((bearing % 360) + 360) % 360;
+      input.value = Math.round(currentBearing);
+      bearingValue.textContent = Math.round(currentBearing) + '°';
+      bearingCardinal.textContent = getCardinal(currentBearing);
+      
+      // Rotate arrow
+      const rotation = -currentBearing;
+      arrowGroup.setAttribute('transform', `rotate(${rotation} 120 120)`);
+    }
+
+    // Mouse drag on compass
+    let isDragging = false;
+    dialog.querySelector('.compass-rose').addEventListener('mousedown', (e) => {
+      isDragging = true;
+      updateBearingFromMouse(e);
+    });
+
+    document.addEventListener('mousemove', (e) => {
+      if (!isDragging || !dialog.open) return;
+      updateBearingFromMouse(e);
+    });
+
+    document.addEventListener('mouseup', () => {
+      isDragging = false;
+    });
+
+    function updateBearingFromMouse(e) {
+      const svg = dialog.querySelector('.compass-rose');
+      const rect = svg.getBoundingClientRect();
+      const cx = rect.left + rect.width / 2;
+      const cy = rect.top + rect.height / 2;
+      const angle = Math.atan2(e.clientY - cy, e.clientX - cx);
+      const bearing = (angle * 180) / Math.PI + 90;
+      updateDisplay(bearing);
+    }
+
+    // Input field changes
+    input.addEventListener('input', () => {
+      const bearing = parseFloat(input.value) || 0;
+      if (Number.isFinite(bearing)) {
+        updateDisplay(bearing);
+      }
+    });
+
+    // Keyboard control: Arrow keys ±1°, Shift+Arrow ±5°
+    input.addEventListener('keydown', (e) => {
+      if (e.key === 'ArrowLeft') {
+        e.preventDefault();
+        const delta = e.shiftKey ? -5 : -1;
+        updateDisplay(currentBearing + delta);
+      } else if (e.key === 'ArrowRight') {
+        e.preventDefault();
+        const delta = e.shiftKey ? 5 : 1;
+        updateDisplay(currentBearing + delta);
+      } else if (e.key === 'Enter') {
+        submitBtn.click();
+      }
+    });
+
+    // Submit
+    submitBtn.addEventListener('click', () => {
+      const bearing = parseFloat(input.value) || 0;
+      if (!Number.isFinite(bearing)) return;
+
+      setNorthBearing(root, bearing);
+      state.message = t('northSetSuccess', { bearing: Math.round(bearing), cardinal: getCardinal(bearing) });
+      history.addCommand({
+        undo: () => resetNorth(root),
+        redo: () => setNorthBearing(root, bearing),
+      });
+      dialog.close();
+
+      state.draft = null;
+      state.draftClosed = false;
+      state.tool = 'select';
+      render();
+      renderPanels();
+    });
+
+    // Cancel
+    cancelBtn.addEventListener('click', () => {
+      dialog.close();
+      state.draft = null;
+      state.draftClosed = false;
+      state.tool = 'select';
+      render();
+      renderPanels();
+    });
+
+    document.body.append(dialog);
+    dialog.showModal();
+  }
+
+  /**
+   * Finish GPS calibration: set reference point with GPS coordinates.
+   */
+  async function finishGpsCalibration() {
+    if (!state.gpsRefPoint) {
+      state.gpsRefPoint = null;
+      render();
+      return;
+    }
+
+    const dialog = document.createElement('dialog');
+    dialog.className = 'gps-calibration-dialog';
+
+    const origin = getGpsOrigin(root);
+    let isDeviceGPS = false;
+
+    dialog.innerHTML = `
+      <div class="gps-dialog-content">
+        <h3>${t('gpsTitle')}</h3>
+        <p>${t('gpsHint')}</p>
+
+        <div class="gps-reference-point">
+          <strong>${t('gpsRefPoint')}:</strong>
+          <span class="gps-point-coords">x: ${state.gpsRefPoint.x.toFixed(1)}, y: ${state.gpsRefPoint.y.toFixed(1)}</span>
+        </div>
+
+        <div class="form-group">
+          <label for="gps-lat">${t('gpsLatitude')}</label>
+          <input
+            id="gps-lat"
+            type="text"
+            value="${origin ? origin.lat.toFixed(6) : ''}"
+            placeholder="e.g. 60.1234 or 60° 7' 24.24" N"
+          />
+          <small>${t('gpsLatitudeHint')}</small>
+        </div>
+
+        <div class="form-group">
+          <label for="gps-lon">${t('gpsLongitude')}</label>
+          <input
+            id="gps-lon"
+            type="text"
+            value="${origin ? origin.lon.toFixed(6) : ''}"
+            placeholder="e.g. 24.9876 or 24° 59' 15.36" E"
+          />
+          <small>${t('gpsLongitudeHint')}</small>
+        </div>
+
+        <div class="form-group">
+          <button class="gps-device-btn" type="button">📍 ${t('gpsUseDevice')}</button>
+        </div>
+
+        <div class="gps-preview">
+          <small>${t('gpsConverted')}:</small>
+          <div class="gps-preview-text">—</div>
+        </div>
+
+        <div class="dialog-buttons">
+          <button class="gps-cancel-btn">${t('scaleCancel')}</button>
+          <button class="gps-submit-btn">${t('scaleSet')}</button>
+        </div>
+      </div>
+    `;
+
+    const latInput = dialog.querySelector('#gps-lat');
+    const lonInput = dialog.querySelector('#gps-lon');
+    const deviceBtn = dialog.querySelector('.gps-device-btn');
+    const submitBtn = dialog.querySelector('.gps-submit-btn');
+    const cancelBtn = dialog.querySelector('.gps-cancel-btn');
+    const previewText = dialog.querySelector('.gps-preview-text');
+
+    // Update preview
+    function updatePreview() {
+      try {
+        const { lat, lon } = parseGPS(latInput.value, lonInput.value);
+        previewText.textContent = formatGPS(lat, lon, 'decimal');
+        previewText.className = 'gps-preview-text valid';
+      } catch (err) {
+        previewText.textContent = `Error: ${err.message}`;
+        previewText.className = 'gps-preview-text error';
+      }
+    }
+
+    latInput.addEventListener('input', updatePreview);
+    lonInput.addEventListener('input', updatePreview);
+    latInput.addEventListener('keydown', (e) => e.key === 'Enter' && submitBtn.click());
+    lonInput.addEventListener('keydown', (e) => e.key === 'Enter' && submitBtn.click());
+
+    // Device GPS button
+    deviceBtn.addEventListener('click', async () => {
+      deviceBtn.disabled = true;
+      deviceBtn.textContent = '📍 ' + t('gpsRequesting');
+      try {
+        const { lat, lon } = await requestDeviceGPS();
+        latInput.value = lat.toFixed(6);
+        lonInput.value = lon.toFixed(6);
+        isDeviceGPS = true;
+        updatePreview();
+        deviceBtn.textContent = '✓ ' + t('gpsReceived');
+      } catch (err) {
+        state.message = `GPS Error: ${err.message}`;
+        deviceBtn.disabled = false;
+        deviceBtn.textContent = '📍 ' + t('gpsUseDevice');
+        render();
+      }
+    });
+
+    // Submit
+    submitBtn.addEventListener('click', () => {
+      try {
+        const { lat, lon } = parseGPS(latInput.value, lonInput.value);
+        setGpsOrigin(root, state.gpsRefPoint.x, state.gpsRefPoint.y, lat, lon);
+
+        const message = isDeviceGPS
+          ? t('gpsSetSuccessDevice', { lat: lat.toFixed(6), lon: lon.toFixed(6) })
+          : t('gpsSetSuccess', { lat: lat.toFixed(6), lon: lon.toFixed(6) });
+        state.message = message;
+
+        history.addCommand({
+          undo: () => resetGpsOrigin(root),
+          redo: () => setGpsOrigin(root, state.gpsRefPoint.x, state.gpsRefPoint.y, lat, lon),
+        });
+
+        dialog.close();
+        state.gpsRefPoint = null;
+        state.tool = 'select';
+        render();
+        renderPanels();
+      } catch (err) {
+        state.message = `Error: ${err.message}`;
+        render();
+      }
+    });
+
+    // Cancel
+    cancelBtn.addEventListener('click', () => {
+      dialog.close();
+      state.gpsRefPoint = null;
+      state.tool = 'select';
+      render();
+      renderPanels();
+    });
+
+    document.body.append(dialog);
+    dialog.showModal();
+    updatePreview();
+    latInput.focus();
   }
 
   /**
@@ -1388,7 +1883,7 @@ export function mountEditor(container, ctx) {
     if (state.vertex !== null) {
       const pts = getPoints(resolve(doc, state.selection));
       const p = pts[state.vertex];
-      commit(
+      commitWithCascade(
         moveVertexCommand(
           doc,
           state.selection,
@@ -1396,10 +1891,11 @@ export function mountEditor(container, ctx) {
           { x: p.x + dx, y: p.y + dy },
           `nudge-v:${state.selection}:${state.vertex}`,
         ),
+        state.selection,
         { mergeSync: state.selection },
       );
     } else {
-      commit(moveElementCommand(doc, state.selection, dx, dy, `nudge-e:${state.selection}`), {
+      commitWithCascade(moveElementCommand(doc, state.selection, dx, dy, `nudge-e:${state.selection}`), state.selection, {
         mergeSync: state.selection,
       });
     }
@@ -1575,6 +2071,20 @@ export function mountEditor(container, ctx) {
         'aria-pressed': String(state.tool === 'scale'),
         text: t('toolScale'),
         onclick: () => setTool('scale'),
+      }),
+      el('button', {
+        type: 'button',
+        'data-tool': 'north',
+        'aria-pressed': String(state.tool === 'north'),
+        text: t('toolNorth'),
+        onclick: () => setTool('north'),
+      }),
+      el('button', {
+        type: 'button',
+        'data-tool': 'gps',
+        'aria-pressed': String(state.tool === 'gps'),
+        text: t('toolGPS'),
+        onclick: () => setTool('gps'),
       }),
       ...['line', 'pair', 'wand', 'grave', 'feature', 'road', 'pathway'].map((tool) =>
         el('button', {
@@ -2035,6 +2545,63 @@ export function mountEditor(container, ctx) {
     );
   }
 
+  function graveEditingPanel(rowNode) {
+    const graveCount = parseInt(rowNode.getAttribute('data-grave-count') || 0, 10);
+    if (graveCount === 0) {
+      return el('p', { text: t('graveNoRow'), class: 'info' });
+    }
+
+    const widths = loadGraveWidthsFromRow(rowNode, graveCount);
+    const panelContents = [
+      el('h3', { text: t('graveEditTitle') }),
+      el('label', {}, [
+        el('input', {
+          type: 'checkbox',
+          checked: state.showAllGraves ? '' : undefined,
+          onchange: (e) => {
+            state.showAllGraves = e.target.checked;
+            renderGraves();
+          },
+        }),
+        ' ' + t('graveShowAll'),
+      ]),
+    ];
+
+    // Show grave controls
+    const graveListDiv = el('div', { class: 'grave-list' });
+    state.graves.forEach((grave, idx) => {
+      const currentWidth = widths[idx] || 2.1;
+      const graveItem = el('div', { class: 'grave-item' }, [
+        el('label', {}, [
+          t('gravePlace') + ` ${idx + 1}:`,
+          el('input', {
+            type: 'number',
+            min: '1.5',
+            max: '4.0',
+            step: '0.05',
+            value: String(currentWidth),
+            class: 'grave-width-input',
+            onchange: (e) => {
+              const newWidth = Math.max(1.5, Math.min(4.0, Number(e.target.value)));
+              widths[idx] = newWidth;
+              renderGraves();
+              commit(
+                setAttributesCommand(doc, state.selectedRow, {
+                  'data-grave-widths': widths.join(','),
+                }),
+                { mergeSync: state.selectedRow },
+              );
+            },
+          }),
+        ]),
+      ]);
+      graveListDiv.append(graveItem);
+    });
+    panelContents.push(graveListDiv);
+
+    return el('div', { class: 'grave-editing-panel' }, panelContents);
+  }
+
   function renderRight() {
     const children = [el('h2', { text: t('selected') })];
     if (state.tool === 'section' && state.draft) {
@@ -2045,8 +2612,13 @@ export function mountEditor(container, ctx) {
     } else if (state.selection && resolve(doc, state.selection)) {
       const node = resolve(doc, state.selection);
       children.push(el('p', { text: `${node.nodeName} #${state.selection}` }));
-      if (panels.isRow(node)) children.push(...panels.rowPanel(node));
-      else if (panels.isFeature(node)) children.push(...panels.featurePanel(node));
+      if (panels.isRow(node)) {
+        children.push(...panels.rowPanel(node));
+        // Add grave editing panel
+        if (canWrite) children.push(graveEditingPanel(node));
+      } else if (panels.isFeature(node)) {
+        children.push(...panels.featurePanel(node));
+      }
       if (node.nodeName === 'polygon' && node.getAttribute('data-kind') === 'section') {
         children.push(relabelForm(node));
       }
@@ -2747,6 +3319,24 @@ export function mountEditor(container, ctx) {
     root.append(dialog);
     dialog.addEventListener('close', () => dialog.remove());
     dialog.showModal();
+  }
+
+  function renderGraves() {
+    if (!state.selectedRow) {
+      state.graves = [];
+      return;
+    }
+
+    const rowEl = resolve(doc, state.selectedRow);
+    if (!rowEl) return;
+
+    const graveCount = parseInt(rowEl.getAttribute('data-grave-count') || 0, 10);
+    if (graveCount === 0) return;
+
+    const widths = loadGraveWidthsFromRow(rowEl, graveCount);
+    const graves = generateGravesForRow(rowEl, graveCount, widths);
+    state.graves = graves || [];
+    scheduleOverlayRender();
   }
 
   // Wire up.

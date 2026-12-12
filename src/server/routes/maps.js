@@ -187,6 +187,24 @@ export function createMapRouter({ pool, storage }) {
           userSub: req.user.sub,
           note: body.note,
         });
+        
+        // Promote PNG preview to permanent (if same content) or regenerate as permanent
+        const { promotePreviewToPermanent, generatePreview } = await import('../previews/job.js');
+        try {
+          const promoted = await promotePreviewToPermanent(client, req.graveyard.id, result.svg);
+          if (!promoted.promoted && !promoted.reusingExisting) {
+            // Generate new permanent preview for published version
+            await generatePreview(pool, req.tenant.id, req.graveyard.id, {
+              version: 'published',
+              isPublished: true,
+              generatedBy: req.user.sub,
+            });
+          }
+        } catch (err) {
+          // PNG generation errors should not block publish
+          req.log?.warn({ err, graveyardId: req.graveyard.id }, 'preview generation failed on publish');
+        }
+        
         await record(client, {
           tenantId: req.tenant.id,
           graveyardId: req.graveyard.id,
@@ -498,6 +516,86 @@ export function createMapRouter({ pool, storage }) {
       });
       if (!row) throw new HttpError(404, 'Tileset not found');
       res.json({ tileset: row });
+    }),
+  );
+
+  // PNG preview generation and serving.
+
+  router.get(
+    `${base}/preview.png`,
+    view,
+    handle(async (req, res) => {
+      const preview = await withTenant(pool, req.tenant.id, async (client) => {
+        const { rows } = await client.query(
+          `SELECT png_data, width_px, height_px, file_size_bytes, generated_at, status
+           FROM graveyard_previews
+           WHERE graveyard_id = $1 AND status = 'ready'`,
+          [req.graveyard.id],
+        );
+        return rows[0] ?? null;
+      });
+
+      if (!preview) {
+        return res.status(404).json({ error: 'Preview not ready. Try again later.' });
+      }
+
+      res.set({
+        'Content-Type': 'image/png',
+        'Content-Length': preview.file_size_bytes,
+        'Cache-Control': 'public, max-age=604800', // 7 days
+        'Last-Modified': new Date(preview.generated_at).toUTCString(),
+      });
+      res.send(preview.png_data);
+    }),
+  );
+
+  router.post(
+    `${base}/preview/regenerate`,
+    mapRight,
+    express.json(),
+    handle(async (req, res) => {
+      // Queue async PNG generation
+      const { generatePreview } = await import('../previews/job.js');
+      
+      const result = await generatePreview(pool, req.tenant.id, req.graveyard.id, {
+        force: true,
+        generatedBy: req.user.sub,
+      });
+
+      await withTenant(pool, req.tenant.id, async (client) => {
+        await record(client, {
+          tenantId: req.tenant.id,
+          graveyardId: req.graveyard.id,
+          actorSub: req.user.sub,
+          action: 'preview.regenerate',
+          target: req.params.graveyard,
+          after: { file_size_bytes: result.fileSizeBytes, generation_ms: result.generationMs },
+        });
+      });
+
+      res.json({ status: result.status, generationMs: result.generationMs });
+    }),
+  );
+
+  router.get(
+    `${base}/preview/info`,
+    view,
+    handle(async (req, res) => {
+      const info = await withTenant(pool, req.tenant.id, async (client) => {
+        const { rows } = await client.query(
+          `SELECT status, file_size_bytes, generation_ms, generated_at, error_message
+           FROM graveyard_previews
+           WHERE graveyard_id = $1`,
+          [req.graveyard.id],
+        );
+        return rows[0] ?? null;
+      });
+
+      if (!info) {
+        return res.json({ status: 'not_generated', message: 'No preview exists yet' });
+      }
+
+      res.json(info);
     }),
   );
 
