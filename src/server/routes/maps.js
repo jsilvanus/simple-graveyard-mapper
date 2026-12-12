@@ -723,10 +723,75 @@ export function createMapRouter({ pool, storage }) {
     }),
   );
 
-  // Event Sourcing Routes (Phase 2b)
+  // Event Sourcing Routes (Phase 2b+)
   // ================================
   // These routes use the new diff-based event sourcing system where
   // working copy = base SVG + edit log entries.
+
+  // List snapshot versions for archived edits browsing (Phase 2d)
+  router.get(
+    `${base}/map/versions`,
+    mapRight,
+    handle(async (req, res) => {
+      const { versions } = await withTenant(pool, req.tenant.id, async (client) => {
+        const { rows: versions } = await client.query(
+          `SELECT id, version_number, edit_count, created_at
+           FROM graveyard_svg_versions
+           WHERE graveyard_id = $1
+           ORDER BY version_number DESC`,
+          [req.graveyard.id],
+        );
+
+        return { versions };
+      });
+
+      res.json({
+        success: true,
+        versions,
+      });
+    }),
+  );
+
+  // Get archived edits for a specific version (Phase 2d)
+  router.get(
+    `${base}/map/versions/:versionId/edits`,
+    mapRight,
+    handle(async (req, res) => {
+      const page = Math.max(0, (Number(req.query.page) || 1) - 1);
+      const pageSize = Math.min(100, Number(req.query.limit) || 20);
+      const { versionId } = req.params;
+
+      const { edits, totalCount } = await withTenant(pool, req.tenant.id, async (client) => {
+        const { rows: countRows } = await client.query(
+          `SELECT COUNT(*) as count
+           FROM graveyard_edit_archive
+           WHERE graveyard_id = $1 AND draft_version_id = $2`,
+          [req.graveyard.id, versionId],
+        );
+        const totalCount = countRows[0]?.count ?? 0;
+
+        const { rows: edits } = await client.query(
+          `SELECT ea.id, el.operation, el.element_id, el.element_type, el.created_at
+           FROM graveyard_edit_archive ea
+           JOIN graveyard_edit_log el ON ea.edit_id = el.id
+           WHERE ea.graveyard_id = $1 AND ea.draft_version_id = $2
+           ORDER BY el.created_at DESC
+           LIMIT $3 OFFSET $4`,
+          [req.graveyard.id, versionId, pageSize, page * pageSize],
+        );
+
+        return { edits, totalCount };
+      });
+
+      res.json({
+        success: true,
+        totalEdits: totalCount,
+        page,
+        limit: pageSize,
+        edits,
+      });
+    }),
+  );
 
   router.get(
     `${base}/map/history`,

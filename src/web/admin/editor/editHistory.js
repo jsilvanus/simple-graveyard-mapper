@@ -33,6 +33,10 @@ export function createEditHistoryPanel(graveyardId) {
     height: 100%;
     overflow: hidden;
   `;
+  
+  // Store graveyardId on panel for access by child elements
+  panel._graveyardId = graveyardId;
+  document.body.dataset.graveyardId = graveyardId;
 
   // Tab switcher
   const tabs = document.createElement('div');
@@ -204,8 +208,6 @@ async function loadCurrentEdits(graveyardId, container) {
  */
 async function loadArchivedEdits(graveyardId, container) {
   try {
-    // For now, we'll show a placeholder with version selector
-    // This will be populated when snapshots exist
     container.innerHTML = '';
 
     const selector = document.createElement('div');
@@ -232,11 +234,6 @@ async function loadArchivedEdits(graveyardId, container) {
       border-radius: 0.2em;
     `;
 
-    const placeholder = document.createElement('option');
-    placeholder.value = '';
-    placeholder.textContent = 'Loading versions...';
-    dropdown.append(placeholder);
-
     selector.append(label, dropdown);
     container.append(selector);
 
@@ -255,35 +252,116 @@ async function loadArchivedEdits(graveyardId, container) {
  */
 async function loadVersions(graveyardId, dropdown, editContainer) {
   try {
-    // This endpoint would need to be created to list versions
-    // For now, show a message
-    dropdown.innerHTML = '';
+    const response = await api(`/api/graveyard/${graveyardId}/map/versions`);
 
-    const noVersions = document.createElement('option');
-    noVersions.value = '';
-    noVersions.textContent = 'No archived versions yet';
-    noVersions.disabled = true;
-    dropdown.append(noVersions);
+    if (!response.success || !response.versions || response.versions.length === 0) {
+      const noVersions = document.createElement('option');
+      noVersions.value = '';
+      noVersions.textContent = 'No archived versions yet';
+      noVersions.disabled = true;
+      dropdown.append(noVersions);
 
-    const info = document.createElement('p');
-    info.style.cssText = `
-      color: var(--mute);
-      font-size: 0.85em;
-      padding: 1em;
-    `;
-    info.textContent = 'Archived edits appear here after creating checkpoints.';
-    editContainer.append(info);
+      const info = document.createElement('p');
+      info.style.cssText = `
+        color: var(--mute);
+        font-size: 0.85em;
+        padding: 1em;
+      `;
+      info.textContent = 'Archived edits appear here after creating checkpoints.';
+      editContainer.append(info);
+      return;
+    }
+
+    // Add placeholder
+    const placeholder = document.createElement('option');
+    placeholder.value = '';
+    placeholder.textContent = 'Select a version...';
+    dropdown.append(placeholder);
+
+    // Add version options
+    for (const version of response.versions) {
+      const option = document.createElement('option');
+      option.value = version.id;
+      option.textContent = `v${version.version_number} (${version.edit_count} edits, ${formatTime(version.created_at)})`;
+      dropdown.append(option);
+    }
+
+    // Handle version selection
+    dropdown.addEventListener('change', () => {
+      if (dropdown.value) {
+        loadArchivedEditsForVersion(graveyardId, dropdown.value, editContainer);
+      }
+    });
   } catch (err) {
     showError(editContainer, `Error loading versions: ${err.message}`);
   }
 }
 
 /**
+ * Load archived edits for a specific version.
+ * @param {string} graveyardId
+ * @param {string} versionId
+ * @param {HTMLElement} container
+ */
+async function loadArchivedEditsForVersion(graveyardId, versionId, container) {
+  try {
+    const response = await api(`/api/graveyard/${graveyardId}/map/versions/${versionId}/edits?limit=50&page=0`);
+
+    if (!response.success) {
+      showError(container, 'Failed to load archived edits');
+      return;
+    }
+
+    // Clear and show archived edits
+    const contentArea = container.parentElement;
+    if (!contentArea) return;
+
+    const editsDiv = contentArea.querySelector('.edit-history-archived');
+    if (!editsDiv) return;
+
+    editsDiv.innerHTML = '';
+
+    if (response.edits.length === 0) {
+      const empty = document.createElement('p');
+      empty.style.cssText = `
+        color: var(--mute);
+        font-size: 0.85em;
+        padding: 1em;
+      `;
+      empty.textContent = 'No archived edits for this version';
+      editsDiv.append(empty);
+      return;
+    }
+
+    const summary = document.createElement('div');
+    summary.style.cssText = `
+      padding: 0.5em;
+      background: var(--bg-alt);
+      border-radius: 0.2em;
+      margin-bottom: 0.5em;
+      font-size: 0.85em;
+      color: var(--mute);
+    `;
+    summary.textContent = `${response.totalEdits} archived edits`;
+    editsDiv.append(summary);
+
+    // Add individual edits
+    for (const edit of response.edits) {
+      const editEl = createEditElement(edit, true); // true = archived (no undo button)
+      editsDiv.append(editEl);
+    }
+  } catch (err) {
+    showError(container, `Error: ${err.message}`);
+  }
+}
+
+/**
  * Create a single edit element.
  * @param {Object} edit - Edit data from API
+ * @param {boolean} isArchived - Whether this is an archived edit (no undo)
  * @returns {HTMLElement}
  */
-function createEditElement(edit) {
+function createEditElement(edit, isArchived = false) {
   const el = document.createElement('div');
   el.className = 'edit-history-item';
   el.style.cssText = `
@@ -315,7 +393,7 @@ function createEditElement(edit) {
   `;
 
   const timestamp = document.createElement('time');
-  timestamp.textContent = formatTime(edit.timestamp);
+  timestamp.textContent = formatTime(edit.timestamp || edit.created_at);
   timestamp.style.cssText = `
     color: var(--mute);
     font-size: 0.75em;
@@ -330,7 +408,7 @@ function createEditElement(edit) {
     margin-top: 0.2em;
   `;
 
-  if (edit.elementId) {
+  if (edit.elementId || edit.element_id) {
     const idSpan = document.createElement('code');
     idSpan.style.cssText = `
       background: var(--panel);
@@ -338,14 +416,14 @@ function createEditElement(edit) {
       border-radius: 0.1em;
       font-size: 0.8em;
     `;
-    idSpan.textContent = edit.elementId;
+    idSpan.textContent = edit.elementId || edit.element_id;
     element.append(idSpan);
   }
 
   el.append(header, element);
 
-  // Add undo button if operation is CREATE, DELETE, or MOVE
-  if (['CREATE', 'DELETE', 'MOVE'].includes(edit.operation)) {
+  // Add undo button only for current edits (not archived)
+  if (!isArchived && ['CREATE', 'DELETE', 'MOVE'].includes(edit.operation)) {
     const undoBtn = document.createElement('button');
     undoBtn.style.cssText = `
       margin-top: 0.3em;
@@ -359,7 +437,20 @@ function createEditElement(edit) {
     `;
     undoBtn.textContent = 'Undo';
     undoBtn.addEventListener('click', () => {
-      undoEdit(edit.id);
+      // Need to pass graveyardId through - this is set via panel context
+      const graveyardId = document.body.dataset.graveyardId;
+      if (graveyardId) {
+        undoEdit(graveyardId, edit.id, () => {
+          // Reload current edits after successful undo
+          const container = document.querySelector('.edit-history-current');
+          if (container) {
+            const graveyardIdFromPanel = container.closest('.edit-history-panel')?._graveyardId;
+            if (graveyardIdFromPanel) {
+              loadCurrentEdits(graveyardIdFromPanel, container);
+            }
+          }
+        });
+      }
     });
     el.append(undoBtn);
   }
@@ -452,9 +543,53 @@ async function createCheckpoint(graveyardId, container) {
 
 /**
  * Undo a specific edit.
+ * @param {string} graveyardId
  * @param {number} editId
+ * @param {function} onSuccess - Callback when undo succeeds
  */
-async function undoEdit(editId) {
-  // This would need graveyard context from parent
-  console.log(`TODO: Implement undo for edit ${editId}`);
+async function undoEdit(graveyardId, editId, onSuccess) {
+  try {
+    const response = await api(`/api/graveyard/${graveyardId}/map/undo/${editId}`, {
+      method: 'POST',
+    });
+
+    if (response.success) {
+      const msg = document.createElement('div');
+      msg.style.cssText = `
+        background: #4caf50;
+        color: white;
+        padding: 0.5em;
+        border-radius: 0.2em;
+        margin-bottom: 0.5em;
+        font-size: 0.85em;
+      `;
+      msg.textContent = `✓ Edit undone`;
+      
+      if (onSuccess) {
+        onSuccess(response);
+      }
+      
+      // Show message briefly
+      const container = document.querySelector('.edit-history-current');
+      if (container) {
+        container.insertBefore(msg, container.firstChild);
+        setTimeout(() => msg.remove(), 3000);
+      }
+    }
+  } catch (err) {
+    const msg = document.createElement('div');
+    msg.style.cssText = `
+      background: #f44336;
+      color: white;
+      padding: 0.5em;
+      border-radius: 0.2em;
+      font-size: 0.85em;
+    `;
+    msg.textContent = `✗ Undo failed: ${err.message}`;
+    const container = document.querySelector('.edit-history-current');
+    if (container) {
+      container.insertBefore(msg, container.firstChild);
+      setTimeout(() => msg.remove(), 5000);
+    }
+  }
 }
