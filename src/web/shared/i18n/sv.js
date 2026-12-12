@@ -443,6 +443,12 @@ export const strings = {
   rollbackConfirm:
     'Ska versionen återställas? Arbetskopian ersätts med innehållet i den här versionen.',
   rollbackDone: 'Versionen återställdes som arbetskopia.',
+  drafts: 'Utkast',
+  draft: 'Utkast',
+  published: 'Publicerade versioner',
+  latest: 'senaste',
+  by: 'av',
+  publishDraft: 'Publicera det här utkastet',
   exportSvg: 'Exportera som SVG',
   readOnly: 'Skrivskyddat läge',
   empty: 'Inga versioner ännu.',

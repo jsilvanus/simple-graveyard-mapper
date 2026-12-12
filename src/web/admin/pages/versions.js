@@ -59,31 +59,96 @@ export const versionsPage = {
     };
 
     async function loadList() {
-      const { versions } = await api(`${base}map/versions`, { signal: ctx.signal });
-      list.replaceChildren();
-      if (versions.length === 0) {
-        msg.textContent = t('empty');
-        return;
-      }
-      for (const v of versions) {
-        const row = document.createElement('li');
-        const label = document.createElement('span');
-        label.textContent = `${t('versionNo')} ${v.version_no} · ${v.note || '—'} · ${new Date(v.created_at).toLocaleString('fi-FI')}`;
-        const open = button(t('openReadOnly'), () => showVersion(v.version_no));
-        const cmp = button(t('compare'), () => compare(v.version_no));
-        const exp = button(t('exportSvg'), async () => {
-          try {
-            const { version } = await api(`${base}map/versions/${v.version_no}`, {
-              signal: ctx.signal,
+      try {
+        const { versions } = await api(`${base}map/versions`, { signal: ctx.signal });
+        const { drafts } = await api(`${base}map/drafts`, { signal: ctx.signal });
+        list.replaceChildren();
+        
+        if (versions.length === 0 && drafts.length === 0) {
+          msg.textContent = t('empty');
+          return;
+        }
+
+        // Show drafts first (most recent)
+        if (drafts.length > 0) {
+          const draftHeading = document.createElement('li');
+          draftHeading.className = 'section-heading';
+          draftHeading.textContent = t('drafts');
+          draftHeading.style.fontWeight = 'bold';
+          draftHeading.style.marginTop = '1em';
+          list.append(draftHeading);
+
+          for (const d of drafts) {
+            const row = document.createElement('li');
+            row.className = 'draft-row';
+            const label = document.createElement('span');
+            label.textContent = `${t('draft')} #${d.draft_no} · ${d.note || '—'} · ${new Date(d.created_at).toLocaleString('fi-FI')} · ${t('by')} ${d.created_by}`;
+            const open = button(t('openReadOnly'), () => showDraft(d.draft_no));
+            const exp = button(t('exportSvg'), async () => {
+              try {
+                const { draft } = await api(`${base}map/drafts/${d.draft_no}`, {
+                  signal: ctx.signal,
+                });
+                exportSvg(`draft-${d.draft_no}`, draft.svg);
+              } catch (err) {
+                fail(err);
+              }
             });
-            exportSvg(v.version_no, version.svg);
-          } catch (err) {
-            fail(err);
+            row.append(label, open, exp);
+            if (canWrite) {
+              row.append(button(t('publishDraft'), () => publishDraft(d.draft_no)));
+            }
+            list.append(row);
           }
-        });
-        row.append(label, open, cmp, exp);
-        if (canWrite) row.append(button(t('rollback'), () => rollback(v.version_no)));
-        list.append(row);
+        }
+
+        // Show published versions
+        if (versions.length > 0) {
+          const pubHeading = document.createElement('li');
+          pubHeading.className = 'section-heading';
+          pubHeading.textContent = t('published');
+          pubHeading.style.fontWeight = 'bold';
+          pubHeading.style.marginTop = '1em';
+          list.append(pubHeading);
+
+          for (const v of versions) {
+            const row = document.createElement('li');
+            row.className = 'version-row';
+            const isLatest = v === versions[0];
+            const label = document.createElement('span');
+            const latestTag = isLatest ? ` [${t('latest')}]` : '';
+            label.textContent = `${t('versionNo')} ${v.version_no} · ${v.note || '—'} · ${new Date(v.created_at).toLocaleString('fi-FI')} · ${t('by')} ${v.created_by}${latestTag}`;
+            if (isLatest) label.style.fontWeight = 'bold';
+            const open = button(t('openReadOnly'), () => showVersion(v.version_no));
+            const cmp = button(t('compare'), () => compare(v.version_no));
+            const exp = button(t('exportSvg'), async () => {
+              try {
+                const { version } = await api(`${base}map/versions/${v.version_no}`, {
+                  signal: ctx.signal,
+                });
+                exportSvg(v.version_no, version.svg);
+              } catch (err) {
+                fail(err);
+              }
+            });
+            row.append(label, open, cmp, exp);
+            if (canWrite) row.append(button(t('rollback'), () => rollback(v.version_no)));
+            list.append(row);
+          }
+        }
+      } catch (err) {
+        fail(err);
+      }
+    }
+
+    async function showDraft(no) {
+      try {
+        const { draft } = await api(`${base}map/drafts/${no}`, { signal: ctx.signal });
+        drawDoc(draft.svg);
+        msg.textContent = `${t('readOnly')}: ${t('draft')} #${no}`;
+        diffBox.replaceChildren();
+      } catch (err) {
+        fail(err);
       }
     }
 
@@ -132,6 +197,22 @@ export const versionsPage = {
           signal: ctx.signal,
         });
         msg.textContent = t('rollbackDone');
+      } catch (err) {
+        fail(err);
+      }
+    }
+
+    async function publishDraft(no) {
+      const note = prompt(t('publishNote'));
+      if (note === null) return; // User cancelled
+      try {
+        const res = await api(`${base}map/publish-draft`, {
+          method: 'POST',
+          body: { draft_no: no, note },
+          signal: ctx.signal,
+        });
+        msg.textContent = `${t('publishDone')} ${t('versionNo')} ${res.version.version_no}`;
+        await loadList();
       } catch (err) {
         fail(err);
       }

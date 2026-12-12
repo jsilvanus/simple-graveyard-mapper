@@ -443,6 +443,12 @@ export const strings = {
   rollbackConfirm:
     'Restore the version? The working copy is replaced with the content of this version.',
   rollbackDone: 'Version restored as the working copy.',
+  drafts: 'Drafts',
+  draft: 'Draft',
+  published: 'Published versions',
+  latest: 'latest',
+  by: 'by',
+  publishDraft: 'Publish this draft',
   exportSvg: 'Export as SVG',
   readOnly: 'Read-only',
   empty: 'No versions yet.',
