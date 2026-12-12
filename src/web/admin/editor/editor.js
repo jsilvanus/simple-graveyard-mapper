@@ -295,6 +295,15 @@ export function mountEditor(container, ctx) {
     return res;
   }
 
+  async function saveDraftSnapshot(note = '') {
+    const res = await api(`${base}map/draft`, {
+      method: 'POST',
+      body: { svg: serialize(doc), note },
+      signal: ctx.signal,
+    });
+    return res;
+  }
+
   // Commands.
 
   /** @param {any} command @param {{ rerender?: boolean, mergeSync?: string | string[], mergeSyncBg?: string, skipPanels?: boolean }} [opts] */
@@ -2180,6 +2189,12 @@ export function mountEditor(container, ctx) {
       }),
       el('button', {
         type: 'button',
+        text: t('draftSave'),
+        disabled: canWrite ? undefined : '',
+        onclick: openSaveDraft,
+      }),
+      el('button', {
+        type: 'button',
         class: 'primary',
         text: t('publish'),
         disabled: canWrite ? undefined : '',
@@ -3272,6 +3287,42 @@ export function mountEditor(container, ctx) {
     });
     dialog.showModal();
     previewCanvas.fit({ minX: vb[0], minY: vb[1], maxX: vb[0] + vb[2], maxY: vb[1] + vb[3] });
+  }
+
+  // Draft save dialog.
+
+  async function openSaveDraft() {
+    const note = el('textarea', { rows: '3', maxlength: '500', 'aria-label': t('draftNote') });
+    const statusBox = el('div', { class: 'status-message' });
+    const dialog = el('dialog', {}, [
+      el('h2', { text: t('draftTitle') }),
+      el('label', {}, [t('draftNote'), note]),
+      statusBox,
+      el('menu', { class: 'dialog-actions' }, [
+        el('button', { type: 'button', text: t('cancel'), onclick: () => dialog.close() }),
+        el('button', {
+          type: 'button',
+          class: 'primary',
+          text: t('draftSave'),
+          onclick: async () => {
+            statusBox.textContent = '';
+            try {
+              await autosave.flushNow();
+              if (autosave.status === 'conflict') throw new Error(t('conflictTitle'));
+              const res = await saveDraftSnapshot(note.value);
+              dialog.close();
+              showBanner(`${t('draftSaved')} #${res.draft_no}`);
+            } catch (err) {
+              statusBox.textContent = err.message;
+              statusBox.className = 'status-message error';
+            }
+          },
+        }),
+      ]),
+    ]);
+    root.append(dialog);
+    dialog.addEventListener('close', () => dialog.remove());
+    dialog.showModal();
   }
 
   // Publish dialog.
