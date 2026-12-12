@@ -1304,3 +1304,133 @@ input[type="color"]:disabled {
   border-color: var(--accent, #0056b3);
   box-shadow: 0 0 0 2px rgba(0, 86, 179, 0.1);
 }
+
+/* Edit history panel styles */
+.edit-history-panel {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  overflow: hidden;
+}
+
+.edit-history-tabs {
+  display: flex;
+  gap: 0.5em;
+  padding: 0.5em;
+  border-bottom: 1px solid var(--line);
+  background: var(--panel);
+}
+
+.tab-button {
+  padding: 0.4em 0.8em;
+  border: 1px solid var(--line);
+  background: var(--panel);
+  cursor: pointer;
+  border-radius: 0.2em;
+  font-size: 0.85em;
+  color: var(--muted);
+  transition: all 150ms ease;
+}
+
+.tab-button:hover {
+  color: var(--fg);
+  background: var(--bg);
+}
+
+.tab-button.active {
+  border-color: var(--accent);
+  color: var(--accent);
+  background: var(--bg);
+  font-weight: 500;
+}
+
+.edit-history-content {
+  flex: 1;
+  overflow-y: auto;
+  padding: 0.5em;
+}
+
+.edit-history-current,
+.edit-history-archived {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3em;
+}
+
+.edit-history-item {
+  padding: 0.5em;
+  margin-bottom: 0.3em;
+  background: var(--bg);
+  border-left: 3px solid var(--accent);
+  border-radius: 0.2em;
+  font-size: 0.8em;
+}
+
+.edit-history-item > div:first-child {
+  display: flex;
+  align-items: center;
+  gap: 0.3em;
+  margin-bottom: 0.2em;
+}
+
+.edit-history-item strong {
+  flex: 1;
+  color: var(--fg);
+}
+
+.edit-history-item time {
+  color: var(--muted);
+  font-size: 0.75em;
+}
+
+.edit-history-item code {
+  background: var(--panel);
+  padding: 0.1em 0.3em;
+  border-radius: 0.1em;
+  font-size: 0.8em;
+  font-family: monospace;
+  color: var(--accent);
+}
+
+.edit-history-item button {
+  margin-top: 0.3em;
+  padding: 0.2em 0.5em;
+  background: none;
+  border: 1px solid var(--line);
+  border-radius: 0.1em;
+  cursor: pointer;
+  font-size: 0.75em;
+  color: var(--muted);
+}
+
+.edit-history-item button:hover {
+  color: var(--accent);
+  border-color: var(--accent);
+}
+
+.right-panel-tabs {
+  display: flex;
+  gap: 0.3em;
+  flex: 1;
+}
+
+.panel-tab {
+  padding: 0.2em 0.5em;
+  border: none;
+  background: transparent;
+  border-bottom: 2px solid transparent;
+  cursor: pointer;
+  font-size: 0.8em;
+  color: var(--muted);
+  transition: all 150ms ease;
+}
+
+.panel-tab:hover {
+  color: var(--fg);
+}
+
+.panel-tab.active {
+  border-bottom-color: var(--accent);
+  color: var(--accent);
+  font-weight: 500;
+}

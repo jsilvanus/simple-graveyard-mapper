@@ -251,6 +251,7 @@ export function mountEditor(container, ctx) {
     editorBody,
     leftPanel: left,
     rightPanel: right,
+    graveyardId: ctx.graveyard,
   });
 
   // Load the working copy.
