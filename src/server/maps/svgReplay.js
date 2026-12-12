@@ -166,6 +166,32 @@ function applyCreate(doc, elementId, elementType, newGeometry, newAttributes) {
   }
 
   const elem = createElement(doc, elementId, elementType, newGeometry, newAttributes);
+  const kind = newAttributes?.['data-kind'];
+  let layerName = null;
+  if (kind === 'section') layerName = 'sections';
+  else if (kind === 'line') layerName = 'lines';
+  else if (kind === 'grave') layerName = 'graves';
+  else if (kind === 'building') layerName = 'buildings';
+  else if (kind === 'road') layerName = 'roads';
+  else if (kind === 'pathway') layerName = 'pathways';
+  else if (kind === 'area') layerName = 'areas';
+  else if (kind === 'tree') layerName = 'trees';
+  else if (kind === 'statue') layerName = 'statues';
+  else if (kind === 'feature') layerName = 'buildings';
+  else if (elementId.startsWith('s-')) layerName = 'sections';
+  else if (elementId.startsWith('l-')) layerName = 'lines';
+  else if (elementId.startsWith('g-')) layerName = 'graves';
+
+  if (layerName) {
+    for (let i = 0; i < doc.documentElement.childNodes.length; i++) {
+      const layer = doc.documentElement.childNodes[i];
+      if (layer.nodeType === 1 && layer.getAttribute('data-layer') === layerName) {
+        layer.appendChild(elem);
+        return true;
+      }
+    }
+  }
+
   doc.documentElement.appendChild(elem);
   return true;
 }
