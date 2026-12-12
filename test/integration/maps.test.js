@@ -431,5 +431,52 @@ describe('map storage API: save, publish, versions, rollback, assets', () => {
       assert.match(publish.after, /"version_no"/);
       assert.match(publish.after, /"sha256"/);
     });
+
+    it('merges concurrent edits to different elements and rejects the same element', async () => {
+      const current = await call('GET', `${mapPath()}/working`, cookies.mapperA);
+      const currentBody = await current.json();
+      const base = currentBody.svg;
+      const baseLock = currentBody.lock_version;
+
+      const sectionEdit = base.replace(
+        'points="0,0 100,0 100,100 0,100"',
+        'points="5,5 95,5 95,95 5,95"',
+      );
+      const sectionSave = await call('PUT', `${mapPath()}/working`, cookies.mapperA, {
+        json: { svg: sectionEdit, lock_version: baseLock, base_svg: base },
+      });
+      assert.equal(sectionSave.status, 200);
+
+      const lineEdit = base.replace('data-grave-count="3"', 'data-grave-count="7"');
+      const lineSave = await call('PUT', `${mapPath()}/working`, cookies.mapperA, {
+        json: { svg: lineEdit, lock_version: baseLock, base_svg: base },
+      });
+      assert.equal(lineSave.status, 200);
+
+      const merged = await call('GET', `${mapPath()}/working`, cookies.mapperA);
+      const mergedBody = await merged.json();
+      assert.match(mergedBody.svg, /points="5,5 95,5 95,95 5,95"/);
+      assert.match(mergedBody.svg, /data-grave-count="7"/);
+
+      const editLock = mergedBody.lock_version;
+      const sectionEditA = mergedBody.svg.replace(
+        'points="5,5 95,5 95,95 5,95"',
+        'points="10,10 90,10 90,90 10,90"',
+      );
+      const sectionEditB = mergedBody.svg.replace(
+        'points="5,5 95,5 95,95 5,95"',
+        'points="20,20 80,20 80,80 20,80"',
+      );
+
+      const saveA = await call('PUT', `${mapPath()}/working`, cookies.mapperA, {
+        json: { svg: sectionEditA, lock_version: editLock, base_svg: mergedBody.svg },
+      });
+      assert.equal(saveA.status, 200);
+
+      const saveB = await call('PUT', `${mapPath()}/working`, cookies.mapperA, {
+        json: { svg: sectionEditB, lock_version: editLock, base_svg: mergedBody.svg },
+      });
+      assert.equal(saveB.status, 409);
+    });
   });
 });

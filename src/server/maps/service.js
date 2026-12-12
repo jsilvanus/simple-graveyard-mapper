@@ -840,8 +840,16 @@ export async function saveWorkingWithDiff(
 ) {
   const prepared = prepareSvg(newSvg);
   newSvg = prepared.text;
-  const serverWorking = await findWorking(client, graveyardId);
   const hasClientBase = Boolean(currentSvg);
+
+  const { rows: lockedRows } = await client.query(
+    `SELECT svg, lock_version, base_version_no, edit_count, current_version_number
+       FROM map_working_copies
+      WHERE graveyard_id = $1
+      FOR UPDATE`,
+    [graveyardId],
+  );
+  const serverWorking = lockedRows[0] ?? null;
   const baseSvg = hasClientBase ? currentSvg : serverWorking?.svg || emptyMapSvg();
   const diffs = computeDiff(baseSvg, newSvg);
 
@@ -852,75 +860,79 @@ export async function saveWorkingWithDiff(
     }
   }
 
-  if (diffs.length === 0) {
-    if (!hasClientBase) {
-      const writeResult = await writeWorking(client, {
-        tenantId,
-        graveyardId,
-        userSub,
-        svg: newSvg,
-        expectedLock,
-      });
-      return {
-        lock_version: writeResult.lock_version,
-        base_version_no: writeResult.base_version_no,
-        edit_count: serverWorking?.edit_count ?? 0,
-        checkpoint_triggered: false,
-        svg: newSvg,
-      };
-    }
-    return {
-      lock_version: serverWorking?.lock_version ?? 1,
-      edit_count: serverWorking?.edit_count ?? 0,
-      checkpoint_triggered: false,
-      svg: serverWorking?.svg ?? newSvg,
-      base_version_no: serverWorking?.base_version_no ?? null,
-    };
-  }
-
   let mergedSvg = newSvg;
-  if (hasClientBase) {
-    const serverDiffs = serverWorking ? computeDiff(baseSvg, serverWorking.svg) : [];
-    if (serverDiffs.length > 0) {
-      const localElements = new Set(diffs.map((diff) => diff.elementId).filter(Boolean));
-      const conflictingElement = serverDiffs.find(
-        (diff) => diff.elementId && localElements.has(diff.elementId),
-      );
-      if (conflictingElement) {
-        throw staleLock(serverWorking?.lock_version ?? 0);
-      }
+  if (hasClientBase && serverWorking) {
+    const serverDiffs = computeDiff(baseSvg, serverWorking.svg);
+    const localElements = new Set(diffs.map((diff) => diff.elementId).filter(Boolean));
+    const conflictingElement = serverDiffs.find(
+      (diff) => diff.elementId && localElements.has(diff.elementId),
+    );
+    if (conflictingElement) {
+      throw staleLock(serverWorking.lock_version);
+    }
 
-      const replayBase = serverWorking?.svg || baseSvg;
-      const replay = replayEdits(replayBase, diffs);
+    if (serverDiffs.length > 0 || diffs.length > 0) {
+      const replay = replayEdits(serverWorking.svg, diffs);
       if (!replay.success) {
         throw new HttpError(409, 'The working copy could not be merged safely');
       }
-      mergedSvg = replay.svg || replayBase;
+      mergedSvg = replay.svg || serverWorking.svg;
+    } else {
+      mergedSvg = serverWorking.svg;
     }
   }
 
-  const writeResult = await writeWorking(client, {
-    tenantId,
-    graveyardId,
-    userSub,
-    svg: mergedSvg,
-    expectedLock: hasClientBase ? undefined : expectedLock,
-  });
+  let lockVersion;
+  let baseVersionNo;
+  if (!serverWorking) {
+    const inserted = await client.query(
+      `INSERT INTO map_working_copies
+         (graveyard_id, tenant_id, svg, lock_version, base_version_no, updated_by)
+       VALUES ($1, $2, $3, 1, $4, $5)
+       RETURNING lock_version, base_version_no`,
+      [graveyardId, tenantId, mergedSvg, null, userSub],
+    );
+    lockVersion = inserted.rows[0].lock_version;
+    baseVersionNo = inserted.rows[0].base_version_no;
+  } else {
+    const noChanges = diffs.length === 0 && hasClientBase;
+    if (!noChanges) {
+      const updated = await client.query(
+        `UPDATE map_working_copies
+            SET svg = $2,
+                lock_version = lock_version + 1,
+                updated_by = $3,
+                updated_at = now()
+          WHERE graveyard_id = $1
+          RETURNING lock_version, base_version_no`,
+        [graveyardId, mergedSvg, userSub],
+      );
+      lockVersion = updated.rows[0].lock_version;
+      baseVersionNo = updated.rows[0].base_version_no;
+    } else {
+      lockVersion = serverWorking.lock_version;
+      baseVersionNo = serverWorking.base_version_no;
+    }
+  }
 
-  // 3. Append each diff as an edit
-  for (const diff of diffs) {
-    await appendEdit(client, {
-      tenantId,
-      graveyardId,
-      userId: userSub,
-      operation: diff.operation,
-      elementId: diff.elementId,
-      elementType: diff.elementType,
-      oldGeometry: diff.oldGeometry,
-      newGeometry: diff.newGeometry,
-      oldAttributes: diff.oldAttributes,
-      newAttributes: diff.newAttributes,
-    });
+  // 3. Append each local diff as an edit. No-op saves and legacy full-document
+  // replacements do not create an edit event.
+  if (serverWorking || diffs.length > 0) {
+    for (const diff of diffs) {
+      if (hasClientBase && diffs.length === 0) continue;
+      await appendEdit(client, {
+        tenantId,
+        graveyardId,
+        userId: userSub,
+        operation: diff.operation,
+        elementId: diff.elementId,
+        elementType: diff.elementType,
+        oldGeometry: diff.oldGeometry,
+        newGeometry: diff.newGeometry,
+        oldAttributes: diff.oldAttributes,
+        newAttributes: diff.newAttributes,
+      });
+    }
   }
 
   // 4. Check if automatic checkpoint is needed (every 20 edits)
@@ -946,10 +958,16 @@ export async function saveWorkingWithDiff(
   }
 
   return {
-    lock_version: writeResult.lock_version,
-    base_version_no: writeResult.base_version_no,
+    lock_version: lockVersion,
+    base_version_no: baseVersionNo,
     edit_count: editCount,
     checkpoint_triggered: checkpointTriggered,
     svg: mergedSvg,
+    before: {
+      lock_version: serverWorking?.lock_version ?? 0,
+      base_version_no: serverWorking?.base_version_no ?? null,
+    },
+    sha256: sha256Hex(mergedSvg),
+    validation: prepared.validation,
   };
 }
