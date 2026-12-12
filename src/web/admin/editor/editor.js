@@ -53,13 +53,15 @@ const LAYER_ORDER = [
   'sections',
   'roads',
   'pathways',
-  'lines',
+  'rows',
+  'lines', // legacy
   'graves',
   'buildings',
   'trees',
   'statues',
-  'paths',
   'areas',
+  'paths', // legacy
+  'notes',
 ];
 const CLOSE_RADIUS_PX = 10;
 
@@ -136,6 +138,7 @@ export function mountEditor(container, ctx) {
     wandProposal: /** @type {{ isPair: boolean, graveCount: number } | null} */ (null),
     groupMoveSections: false,
     features: /** @type {any[]} */ ([]),
+    focusedSection: /** @type {string | null} */ (null),
   };
 
   const panels = createRowFeaturePanels({
@@ -603,6 +606,25 @@ export function mountEditor(container, ctx) {
     }
   }
 
+  /**
+   * Check if an element is visible (not hidden by section focus).
+   * @param {Element} el
+   * @returns {boolean}
+   */
+  function isElementVisible(el) {
+    if (!state.focusedSection) return true;
+
+    // Check if element or any ancestor has sm-hidden class
+    if (el.classList.contains('sm-hidden')) return false;
+    if (el.closest('.sm-hidden')) return false;
+
+    // For rows and graves, check if they belong to focused section
+    const section = el.getAttribute('data-section');
+    if (section && section !== state.focusedSection) return false;
+
+    return true;
+  }
+
   // Pointer handling.
 
   /** @param {PointerEvent} e @param {{x:number,y:number}} v @param {Element | null} target */
@@ -704,7 +726,7 @@ export function mountEditor(container, ctx) {
     }
     const hit = target?.closest?.('[id]');
     const layer = hit?.closest?.('g[data-layer]')?.getAttribute('data-layer');
-    if (hit && layer && GEOMETRY_TAGS.has(hit.nodeName) && !state.locked.has(layer)) {
+    if (hit && layer && GEOMETRY_TAGS.has(hit.nodeName) && !state.locked.has(layer) && isElementVisible(hit)) {
       state.selection = hit.getAttribute('id');
       state.vertex = null;
       if (layer === 'sections' && (state.groupMoveSections || e.shiftKey)) {
@@ -1268,13 +1290,21 @@ export function mountEditor(container, ctx) {
         'data-zoom-section': '',
         text: t('zoomToSection'),
         disabled: labels.length ? undefined : '',
-        onclick: () => zoomToSection(select.value),
+        onclick: () => zoomToSection(select.value, false),
+      }),
+      el('button', {
+        type: 'button',
+        'data-focus-section': '',
+        text: state.focusedSection ? t('unfocusSection') : t('focusSection'),
+        disabled: labels.length ? undefined : '',
+        'aria-pressed': String(!!state.focusedSection),
+        onclick: () => toggleSectionFocus(select.value),
       }),
     ]);
   }
 
-  /** @param {string} label */
-  function zoomToSection(label) {
+  /** @param {string} label @param {boolean} [autoFocus] */
+  function zoomToSection(label, autoFocus = false) {
     if (!label || !canvas.layers.querySelector) return;
     const node = Array.from(canvas.layers.querySelectorAll('[data-kind="section"]')).find(
       (n) => n.getAttribute('data-section') === label,
@@ -1284,7 +1314,61 @@ export function mountEditor(container, ctx) {
     if (b.width === 0 || b.height === 0) return;
     state.activeSection = label;
     canvas.fit({ minX: b.x, minY: b.y, maxX: b.x + b.width, maxY: b.y + b.height });
+    if (autoFocus && state.focusedSection !== label) {
+      toggleSectionFocus(label);
+    }
     updateStatus();
+  }
+
+  /** @param {string} section */
+  function toggleSectionFocus(section) {
+    if (state.focusedSection === section) {
+      state.focusedSection = null;
+    } else {
+      state.focusedSection = section;
+    }
+    updateLayerVisibility();
+    renderPanels();
+  }
+
+  /** Update layer visibility based on focused section */
+  function updateLayerVisibility() {
+    if (!state.focusedSection) {
+      // Show all layers
+      canvas.layers.querySelectorAll('[data-layer]').forEach((layer) => {
+        layer.classList.remove('sm-hidden');
+      });
+      return;
+    }
+
+    // Hide non-row/grave layers, show only rows/graves/features in focused section
+    const focusedSection = state.focusedSection;
+    canvas.layers.querySelectorAll('[data-layer]').forEach((layer) => {
+      const layerKind = layer.getAttribute('data-layer');
+
+      if (layerKind === 'sections') {
+        // Hide the section layer but keep focused section visible
+        layer.classList.add('sm-hidden');
+        return;
+      }
+
+      if (['rows', 'lines', 'graves'].includes(layerKind)) {
+        // Show rows and graves but hide ones not in focused section
+        layer.classList.remove('sm-hidden');
+        layer.querySelectorAll('[data-section]').forEach((el) => {
+          const section = el.getAttribute('data-section');
+          if (section !== focusedSection) {
+            el.classList.add('sm-hidden');
+          } else {
+            el.classList.remove('sm-hidden');
+          }
+        });
+        return;
+      }
+
+      // Show other layers (buildings, features, etc)
+      layer.classList.remove('sm-hidden');
+    });
   }
 
   // Panels.
@@ -1292,6 +1376,7 @@ export function mountEditor(container, ctx) {
   function renderPanels() {
     renderToolbar();
     renderLayers();
+    updateLayerVisibility();
     renderRight();
     updateStatus();
   }

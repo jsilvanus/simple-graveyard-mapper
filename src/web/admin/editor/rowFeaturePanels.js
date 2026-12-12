@@ -27,6 +27,11 @@ import {
   setAttributesCommand,
   snapNearbyCornersCommand,
 } from '../core/editOps.js';
+import { setColorCommand } from '../core/colorOps.js';
+import {
+  convertToPolygonTypeCommand,
+  convertToPolylineTypeCommand,
+} from '../core/typeOps.js';
 import { formatBezierPath } from '../core/geometry.js';
 import { moveAvailability, reorderPlan } from './photoOrder.js';
 import { pointInPolygon } from '../../../shared/svg/geometry.js';
@@ -48,7 +53,7 @@ function el(tag, attrs = {}, children = []) {
 export const FEATURE_TOOL_KINDS = [
   { kind: 'building', labelKey: 'kindBuilding', shape: 'polygon' },
   { kind: 'area', labelKey: 'kindArea', shape: 'polygon' },
-  { kind: 'path', labelKey: 'kindPath', shape: 'polyline' },
+  { kind: 'note', labelKey: 'kindNote', shape: 'polygon' },
   { kind: 'tree', labelKey: 'kindTree', shape: 'point' },
   { kind: 'statue', labelKey: 'kindStatue', shape: 'point' },
   { kind: 'waterSource', labelKey: 'kindWaterSource', shape: 'point' },
@@ -399,6 +404,12 @@ export function createRowFeaturePanels(deps) {
       value: feature?.valid_to ?? '',
       'aria-label': t('featureValidTo'),
     });
+    const color = el('input', {
+      type: 'color',
+      value: feature?.color ?? '#85C1E2',
+      'aria-label': t('featureColor'),
+      style: kind === 'note' ? '' : 'display: none;',
+    });
     const msg = el('p', { class: 'error', role: 'alert' });
     const body = () => ({
       name: name.value.trim(),
@@ -425,6 +436,9 @@ export function createRowFeaturePanels(deps) {
               if (feature.name !== data.name) {
                 deps.commit(setFeatureNameCommand(deps.doc(), feature.elementId, data.name));
               }
+              if (kind === 'note' && feature.elementId) {
+                deps.commit(setColorCommand(deps.doc(), feature.elementId, color.value));
+              }
               await deps.refreshFeatures();
               showBanner(t('featureSaved'));
               return;
@@ -441,6 +455,9 @@ export function createRowFeaturePanels(deps) {
               point: isPoint ? point : undefined,
             });
             deps.commit(element);
+            if (kind === 'note') {
+              deps.commit(setColorCommand(deps.doc(), element.id, color.value));
+            }
             await deps.refreshFeatures();
             deps.afterChange({ selection: element.id, clearDraft: true });
           } catch (err) {
@@ -452,6 +469,7 @@ export function createRowFeaturePanels(deps) {
         el('label', {}, [t('featureName'), name]),
         el('label', {}, [t('featureDescription'), description]),
         ...(kind === 'building' ? [el('label', {}, [t('featureUrl'), url])] : []),
+        ...(kind === 'note' ? [el('label', {}, [t('featureColor'), color])] : []),
         el('label', {}, [temporary, ' ' + t('featureTemporary')]),
         el('label', {}, [t('featureValidFrom'), validFrom]),
         el('label', {}, [t('featureValidTo'), validTo]),
@@ -489,6 +507,83 @@ export function createRowFeaturePanels(deps) {
       points.push({ x: nums[i], y: nums[i + 1] });
     }
     return points;
+  }
+
+  /** Create a type conversion menu for an element. */
+  function typeConversionMenu(node) {
+    const elementId = node.getAttribute('id');
+    const currentKind = node.getAttribute('data-kind');
+    if (!elementId || !currentKind) return null;
+    if (!canWrite) return null;
+
+    const conversions = [];
+
+    // Polygon types: building, area, section, row, note
+    const polygonTypes = ['building', 'area', 'section', 'row', 'note'];
+    if (polygonTypes.includes(currentKind)) {
+      for (const target of polygonTypes) {
+        if (target !== currentKind) {
+          const labelKey = `convertTo${target.charAt(0).toUpperCase() + target.slice(1)}`;
+          conversions.push(
+            el('button', {
+              type: 'button',
+              text: t(labelKey),
+              onclick: () => {
+                deps.commit(convertToPolygonTypeCommand(deps.doc(), elementId, target));
+                showBanner(t(labelKey));
+              },
+            }),
+          );
+        }
+      }
+    }
+
+    // Feature polygon types: building, area, tree, statue, waterSource, trashCan, infoScreen
+    const featureTypes = ['building', 'area', 'tree', 'statue', 'waterSource', 'trashCan', 'infoScreen'];
+    if (featureTypes.includes(currentKind)) {
+      for (const target of featureTypes) {
+        if (target !== currentKind) {
+          const labelKey = `convertTo${target.charAt(0).toUpperCase() + target.slice(1)}`;
+          conversions.push(
+            el('button', {
+              type: 'button',
+              text: t(labelKey),
+              onclick: () => {
+                deps.commit(convertToPolygonTypeCommand(deps.doc(), elementId, target));
+                showBanner(t(labelKey));
+              },
+            }),
+          );
+        }
+      }
+    }
+
+    // Polyline types: road, pathway
+    const polylineTypes = ['road', 'pathway'];
+    if (polylineTypes.includes(currentKind)) {
+      for (const target of polylineTypes) {
+        if (target !== currentKind) {
+          const labelKey = `convertTo${target.charAt(0).toUpperCase() + target.slice(1)}`;
+          conversions.push(
+            el('button', {
+              type: 'button',
+              text: t(labelKey),
+              onclick: () => {
+                deps.commit(convertToPolylineTypeCommand(deps.doc(), elementId, target));
+                showBanner(t(labelKey));
+              },
+            }),
+          );
+        }
+      }
+    }
+
+    if (conversions.length === 0) return null;
+
+    return el('fieldset', { class: 'type-conversion' }, [
+      el('legend', { text: t('convertType') }),
+      ...conversions,
+    ]);
   }
 
   /** Panel for a selected line row: section, line, side, count, flip, rotate, split, place range. */
@@ -667,6 +762,8 @@ export function createRowFeaturePanels(deps) {
         }),
       );
     }
+    const typeMenu = typeConversionMenu(node);
+    if (typeMenu) children.push(typeMenu);
     return children;
   }
 
@@ -707,7 +804,10 @@ export function createRowFeaturePanels(deps) {
         }
       },
     });
-    return [form, el('h3', { text: t('photos') }), photos, upload, remove];
+    const typeMenu = typeConversionMenu(node);
+    const result = [form, el('h3', { text: t('photos') }), photos, upload, remove];
+    if (typeMenu) result.push(typeMenu);
+    return result;
   }
 
   /** Writes the PATCH calls of a reorder plan, then reloads the features. */
