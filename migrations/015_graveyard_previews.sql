@@ -38,8 +38,8 @@ ALTER TABLE graveyard_previews ENABLE ROW LEVEL SECURITY;
 ALTER TABLE graveyard_previews FORCE ROW LEVEL SECURITY;
 
 CREATE POLICY "previews_tenant_access" ON graveyard_previews
-  USING (tenant_id = current_setting('app.tenant_id')::uuid)
-  WITH CHECK (tenant_id = current_setting('app.tenant_id')::uuid);
+  USING (tenant_id = app_tenant_id())
+  WITH CHECK (tenant_id = app_tenant_id());
 
 -- Indexes for common queries
 CREATE INDEX IF NOT EXISTS idx_graveyard_previews_graveyard_id
