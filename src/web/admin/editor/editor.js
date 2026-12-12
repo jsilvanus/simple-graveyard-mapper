@@ -46,6 +46,7 @@ import { createCanvas, parseForCanvas } from './canvas.js';
 import { rowTicks } from '../core/lineOps.js';
 import { createRowFeaturePanels, FEATURE_TOOL_KINDS } from './rowFeaturePanels.js';
 import { toScreen } from '../core/viewport.js';
+import { initializeDrawers, markPanelsAsDrawers } from './drawer.js';
 
 const GEOMETRY_TAGS = new Set(['polygon', 'polyline', 'path', 'circle']);
 const LAYER_ORDER = [
@@ -192,10 +193,11 @@ export function mountEditor(container, ctx) {
   const right = el('aside', { class: 'panel', 'aria-label': t('selected') });
   const status = el('div', { class: 'statusbar', role: 'status', 'aria-live': 'polite' });
   const banner = el('div', { class: 'banner', hidden: '', role: 'status' });
+  const editorBody = el('div', { class: 'editor-body' }, [left, stage, right]);
   const root = el('div', { class: 'editor' }, [
     toolbar,
     banner,
-    el('div', { class: 'editor-body' }, [left, stage, right]),
+    editorBody,
     status,
   ]);
   container.append(root);
@@ -205,6 +207,15 @@ export function mountEditor(container, ctx) {
     onPointerMove: onMove,
     onPointerUp: onUp,
     onViewChange: () => updateStatus(),
+  });
+
+  // Initialize drawer functionality
+  markPanelsAsDrawers(left, right);
+  initializeDrawers({
+    toolbar,
+    editorBody,
+    leftPanel: left,
+    rightPanel: right,
   });
 
   // Load the working copy.
