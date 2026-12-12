@@ -26,7 +26,10 @@ export function setMetersPerUnit(svgRoot, metersPerUnit) {
     if (svgRoot) svgRoot.removeAttribute('data-meters-per-unit');
     return;
   }
-  svgRoot.setAttribute('data-meters-per-unit', metersPerUnit.toFixed(10).replace(/0+$/, '').replace(/\.$/, ''));
+  svgRoot.setAttribute(
+    'data-meters-per-unit',
+    metersPerUnit.toFixed(10).replace(/0+$/, '').replace(/\.$/, ''),
+  );
 }
 
 /**

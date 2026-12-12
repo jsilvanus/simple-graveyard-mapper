@@ -10,7 +10,12 @@
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { generatePngFromSvg, prepareSvgForPreview } from './pngGeneration.js';
-import { savePreview, updatePreviewStatus, markPreviewStale, promotePreviewToPermanent } from './service.js';
+import {
+  savePreview,
+  updatePreviewStatus,
+  markPreviewStale,
+  promotePreviewToPermanent,
+} from './service.js';
 import { findWorking, findVersion, listVersions } from '../maps/service.js';
 import { withTenant } from '../db/withTenant.js';
 
@@ -28,7 +33,12 @@ import { withTenant } from '../db/withTenant.js';
  * @returns {Promise<{ id: string, fileSizeBytes: number, generationMs: number, status: string }>}
  */
 export async function generatePreview(pool, tenantId, graveyardId, options = {}) {
-  const { version = 'working', force = false, isPublished = false, generatedBy = 'system' } = options;
+  const {
+    version = 'working',
+    force = false,
+    isPublished = false,
+    generatedBy = 'system',
+  } = options;
 
   return withTenant(pool, tenantId, async (client) => {
     // Mark as generating

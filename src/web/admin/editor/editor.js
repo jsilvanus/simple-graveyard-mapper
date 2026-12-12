@@ -52,15 +52,14 @@ import {
   requestDeviceGPS,
   parseGPS,
 } from '../core/gpsOps.js';
-import {
-  generateGravesForRow,
-  loadGraveWidthsFromRow,
-} from '../core/graveOps.js';
+import { generateGravesForRow, loadGraveWidthsFromRow } from '../core/graveOps.js';
 import { calculateCascadingUpdates } from '../core/rowCascadeOps.js';
 import { createCanvas, parseForCanvas } from './canvas.js';
 import { createCollaborativeIndicator } from './collaborativeIndicators.js';
 import { createSpatialSelection } from './spatialSelection.js';
 import { createExportDialog } from './exportDialog.js';
+import { createImportDialog, showImportDialog } from './importDialog.js';
+import { createConflictResolver, showConflictResolver } from './mergeConflictResolver.js';
 import { rowTicks } from '../core/lineOps.js';
 import { createRowFeaturePanels, FEATURE_TOOL_KINDS } from './rowFeaturePanels.js';
 import { toScreen } from '../core/viewport.js';
@@ -247,8 +246,9 @@ export function mountEditor(container, ctx) {
     onViewChange: () => updateStatus(),
   });
 
-  // State for area-based export selection
+  // State for area-based export selection and import dialogs
   let currentExportDialog = null;
+  let currentImportDialog = null;
 
   async function initializeSpatialSelection() {
     const svg = stage.querySelector('svg');
@@ -378,7 +378,6 @@ export function mountEditor(container, ctx) {
     else render();
     if (!opts.skipPanels) renderPanels();
   }
-
 
   function undo() {
     if (history.undo(doc)) {
@@ -630,19 +629,19 @@ export function mountEditor(container, ctx) {
       });
     }
     const sel = state.selection ? resolve(doc, state.selection) : null;
-    
+
     // Render entry and headstone lines for all grave rows (always visible)
     if (doc) {
       for (const node of walkElements(doc.documentElement)) {
         if (node.getAttribute('data-kind') !== 'line') continue;
         const pts = getPoints(node);
         if (pts.length < 3) continue;
-        
+
         // Default entry/headstone to longest edges
         const longEdges = longestEdgePair(pts);
         const entryEdgeIdx = Number(node.getAttribute('data-entry-edge') ?? longEdges.start);
         const headstonEdgeIdx = Number(node.getAttribute('data-headstone-edge') ?? longEdges.end);
-        
+
         // Helper function to draw edge line
         const drawEdgeLine = (edgeIdx, strokeColor, label) => {
           const p1 = pts[edgeIdx];
@@ -661,7 +660,7 @@ export function mountEditor(container, ctx) {
             canvas.overlay.append(line);
           }
         };
-        
+
         drawEdgeLine(entryEdgeIdx, '#22c55e', t('graveEntry'));
         drawEdgeLine(headstonEdgeIdx, '#f97316', t('graveHeadstone'));
       }
@@ -701,7 +700,7 @@ export function mountEditor(container, ctx) {
         }
       });
     }
-    
+
     if (sel && sel.nodeName === 'polygon') {
       const pts = getPoints(sel);
       if (sel.getAttribute('data-kind') === 'line') {
@@ -940,7 +939,13 @@ export function mountEditor(container, ctx) {
     }
     const hit = target?.closest?.('[id]');
     const layer = hit?.closest?.('g[data-layer]')?.getAttribute('data-layer');
-    if (hit && layer && GEOMETRY_TAGS.has(hit.nodeName) && !state.locked.has(layer) && isElementVisible(hit)) {
+    if (
+      hit &&
+      layer &&
+      GEOMETRY_TAGS.has(hit.nodeName) &&
+      !state.locked.has(layer) &&
+      isElementVisible(hit)
+    ) {
       state.selection = hit.getAttribute('id');
       state.vertex = null;
 
@@ -1345,7 +1350,7 @@ export function mountEditor(container, ctx) {
       input.value = Math.round(currentBearing);
       bearingValue.textContent = Math.round(currentBearing) + '°';
       bearingCardinal.textContent = getCardinal(currentBearing);
-      
+
       // Rotate arrow
       const rotation = -currentBearing;
       arrowGroup.setAttribute('transform', `rotate(${rotation} 120 120)`);
@@ -1406,7 +1411,10 @@ export function mountEditor(container, ctx) {
       if (!Number.isFinite(bearing)) return;
 
       setNorthBearing(root, bearing);
-      state.message = t('northSetSuccess', { bearing: Math.round(bearing), cardinal: getCardinal(bearing) });
+      state.message = t('northSetSuccess', {
+        bearing: Math.round(bearing),
+        cardinal: getCardinal(bearing),
+      });
       history.addCommand({
         undo: () => resetNorth(root),
         redo: () => setNorthBearing(root, bearing),
@@ -1938,9 +1946,13 @@ export function mountEditor(container, ctx) {
         { mergeSync: state.selection },
       );
     } else {
-      commitWithCascade(moveElementCommand(doc, state.selection, dx, dy, `nudge-e:${state.selection}`), state.selection, {
-        mergeSync: state.selection,
-      });
+      commitWithCascade(
+        moveElementCommand(doc, state.selection, dx, dy, `nudge-e:${state.selection}`),
+        state.selection,
+        {
+          mergeSync: state.selection,
+        },
+      );
     }
   }
 
@@ -2218,6 +2230,54 @@ export function mountEditor(container, ctx) {
           currentExportDialog = createExportDialog(ctx.graveyard, ctx.graveyardName || 'Graveyard');
           document.body.appendChild(currentExportDialog);
           currentExportDialog.showModal();
+        },
+      }),
+      el('button', {
+        type: 'button',
+        text: '⬆️ Import',
+        title: 'Import map from sigma file',
+        disabled: canWrite ? undefined : '',
+        onclick: () => {
+          currentImportDialog = createImportDialog(
+            ctx.graveyard,
+            ctx.graveyardName || 'Graveyard',
+            {
+              onImportStart: () => {
+                console.log('Import started');
+              },
+              onConflicts: (response) => {
+                console.log('Conflicts detected:', response);
+                showConflictResolver(
+                  createConflictResolver(
+                    ctx.graveyard,
+                    response.import_session_id,
+                    response.conflicts,
+                    {
+                      onResolved: (finalResponse) => {
+                        console.log('Import complete:', finalResponse);
+                        document.location.reload();
+                      },
+                      onError: (error) => {
+                        console.error('Conflict resolution error:', error);
+                      },
+                      onCancel: () => {
+                        console.log('Conflict resolution cancelled');
+                      },
+                    },
+                  ),
+                );
+              },
+              onSuccess: (response) => {
+                console.log('Import successful:', response);
+                document.location.reload();
+              },
+              onError: (error) => {
+                console.error('Import error:', error);
+              },
+            },
+          );
+          document.body.appendChild(currentImportDialog);
+          showImportDialog(currentImportDialog);
         },
       }),
       el('button', {

@@ -24,7 +24,7 @@ export function calculateGravePolygon(row, placeIndex, graveWidth) {
     row.midline,
     row.graveCount,
     placeIndex,
-    row.graveLengths
+    row.graveLengths,
   );
 
   if (!gravePosition) return null;

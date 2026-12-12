@@ -57,8 +57,18 @@ export function initializeDrawers(elements) {
     controls.style.alignItems = 'center';
 
     const toolsToggle = createToggleButton('Toggle tools', '☰', toolbarExpanded, toggleToolbar);
-    const layersToggle = createToggleButton('Toggle layers', '◀', leftPanelExpanded, toggleLeftPanel);
-    const propsToggle = createToggleButton('Toggle properties', '▶', rightPanelExpanded, toggleRightPanel);
+    const layersToggle = createToggleButton(
+      'Toggle layers',
+      '◀',
+      leftPanelExpanded,
+      toggleLeftPanel,
+    );
+    const propsToggle = createToggleButton(
+      'Toggle properties',
+      '▶',
+      rightPanelExpanded,
+      toggleRightPanel,
+    );
 
     controls.append(toolsToggle, layersToggle, propsToggle);
     spacer.parentNode.insertBefore(controls, spacer.nextSibling);

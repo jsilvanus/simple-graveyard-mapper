@@ -352,7 +352,15 @@ export function replayEdits(baseSvg, edits) {
  * @returns {Object} Reverse edit (swaps old/new, inverts operation)
  */
 export function reverseDiff(diff) {
-  const { operation, elementId, elementType, oldGeometry, newGeometry, oldAttributes, newAttributes } = diff;
+  const {
+    operation,
+    elementId,
+    elementType,
+    oldGeometry,
+    newGeometry,
+    oldAttributes,
+    newAttributes,
+  } = diff;
 
   let reverseOp = operation;
   if (operation === 'create') reverseOp = 'delete';

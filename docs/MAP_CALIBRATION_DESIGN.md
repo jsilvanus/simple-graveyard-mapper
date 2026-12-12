@@ -44,6 +44,7 @@ The original paper maps themselves are not perfectly aligned:
 ### Current Limitation
 
 **Current system (Scale + North + GPS Origin):**
+
 ```
 Vector coordinate (x, y)
   → Apply global scale (1 unit = X meters)
@@ -53,6 +54,7 @@ Vector coordinate (x, y)
 ```
 
 **Accuracy profile:**
+
 - Near GPS origin point: ±2m (good)
 - 100m away: ±5-10m (acceptable)
 - 200m+ away: ±15-30m (poor, error accumulates)
@@ -63,6 +65,7 @@ Vector coordinate (x, y)
 ### Target Accuracy: 10cm
 
 **Why 10cm?**
+
 - Grave plots typically 1-2m wide
 - Need to distinguish between adjacent graves reliably
 - Mobile users expect grave location within walking distance accuracy
@@ -93,6 +96,7 @@ NEW → Control Points Mapping Layer:
 ```
 
 **Transform selection logic:**
+
 ```
 if no control points present:
   use current system (GPS origin + scale + north)
@@ -110,6 +114,7 @@ else if 4+ control points present:
 #### 1. Affine Transformation (Recommended Start)
 
 **Matrix form:**
+
 ```
 [ x' ]   [ a  b  tx ]   [ x ]
 [ y' ] = [ c  d  ty ] × [ y ]
@@ -117,6 +122,7 @@ else if 4+ control points present:
 ```
 
 **What it corrects:**
+
 - Translation (offset)
 - Rotation (uniform across map)
 - Non-uniform scaling (different scales in X vs Y)
@@ -127,29 +133,34 @@ else if 4+ control points present:
 **Minimum points:** 4 (but 6-8 recommended for redundancy)
 
 **Solving:** Least-squares linear regression
+
 - Input: 4+ pairs of (vector point, GPS point)
 - Output: 6 parameters (a, b, c, d, tx, ty)
 - Quality metric: RMS residual error
 
 **Advantages:**
+
 - Fast to compute
 - Mathematically stable
 - Good for "close enough" maps
 - Minimum data requirement
 
 **Limitations:**
+
 - Cannot handle barrel/pincushion lens distortion
 - Assumes constant error pattern across map
 
 #### 2. Polynomial Transformation (Higher Accuracy)
 
 **2nd order polynomial:**
+
 ```
 x' = a₀ + a₁x + a₂y + a₃xy + a₄x² + a₅y²
 y' = b₀ + b₁x + b₂y + b₃xy + b₄x² + b₅y²
 ```
 
 **What it corrects:**
+
 - All affine distortions (above)
 - Barrel/pincushion lens distortion
 - Curved warping from camera perspective
@@ -160,16 +171,19 @@ y' = b₀ + b₁x + b₂y + b₃xy + b₄x² + b₅y²
 **Minimum points:** 6 (but 10+ recommended)
 
 **Solving:** Least-squares polynomial fit
+
 - Input: 6+ pairs of (vector point, GPS point)
 - Output: 12 parameters (a₀-a₅, b₀-b₅)
 - Quality metric: RMS residual error
 
 **Advantages:**
+
 - Corrects lens/perspective distortion
 - Better for large maps
 - Smooth transformation
 
 **Limitations:**
+
 - More parameters = needs more points
 - Risk of overfitting with too few points
 - Can extrapolate poorly outside control point range
@@ -179,12 +193,14 @@ y' = b₀ + b₁x + b₂y + b₃xy + b₄x² + b₅y²
 **Concept:** Smooth interpolation surface through control points (like bending a rubber sheet)
 
 **Mathematical basis:** Radial basis functions (RBF)
+
 ```
 f(x,y) = a₀ + a₁x + a₂y + Σᵢ wᵢ × φ(||P - Pᵢ||)
 where φ(r) = r² log(r)  (TPS kernel)
 ```
 
 **What it corrects:**
+
 - All polynomial distortions (above)
 - Arbitrary non-linear local deformations
 - Different error patterns in different map regions
@@ -194,16 +210,19 @@ where φ(r) = r² log(r)  (TPS kernel)
 **Minimum points:** 10 (but 20+ can be used)
 
 **Solving:** RBF interpolation
+
 - Input: 10+ pairs of (vector point, GPS point)
 - Output: N+3 parameters (weights for each control point)
 - Quality metric: RMS residual error, interpolation smoothness
 
 **Advantages:**
+
 - Maximum flexibility
 - Handles complex distortions
 - Smooth interpolation
 
 **Limitations:**
+
 - Requires more control points
 - Slower computation
 - Can oscillate if points badly distributed
@@ -277,15 +296,15 @@ where φ(r) = r² log(r)  (TPS kernel)
 
 **Key attributes:**
 
-| Attribute | Purpose | Example |
-|-----------|---------|---------|
-| `data-id` | Unique control point ID | `cp-001` |
-| `data-vector-x`, `data-vector-y` | Vector coordinates | `150`, `200` |
-| `data-gps-lat`, `data-gps-lon` | GPS coordinates (decimal) | `60.12345`, `24.98765` |
-| `data-name` | Readable name/landmark | "Entrance gate" |
-| `data-accuracy` | Quality indicator | `high`, `medium`, `low` |
-| `data-transformation-model` | Active model | `affine`, `polynomial`, `tps` |
-| `data-rms-error-meters` | Overall accuracy | `0.23` |
+| Attribute                        | Purpose                   | Example                       |
+| -------------------------------- | ------------------------- | ----------------------------- |
+| `data-id`                        | Unique control point ID   | `cp-001`                      |
+| `data-vector-x`, `data-vector-y` | Vector coordinates        | `150`, `200`                  |
+| `data-gps-lat`, `data-gps-lon`   | GPS coordinates (decimal) | `60.12345`, `24.98765`        |
+| `data-name`                      | Readable name/landmark    | "Entrance gate"               |
+| `data-accuracy`                  | Quality indicator         | `high`, `medium`, `low`       |
+| `data-transformation-model`      | Active model              | `affine`, `polynomial`, `tps` |
+| `data-rms-error-meters`          | Overall accuracy          | `0.23`                        |
 
 #### Schema Updates
 
@@ -302,7 +321,7 @@ DATA_ATTRIBUTES.push(
   'data-accuracy',
   'data-transformation-model',
   'data-rms-error-meters',
-  'data-point-count'
+  'data-point-count',
 );
 
 // New layer kind
@@ -352,6 +371,7 @@ LAYER_KINDS.push('control-points');
 ### During Normal Map Usage
 
 **Automatic transformation selection:**
+
 ```
 When converting vector point (x, y) to GPS:
 
@@ -369,9 +389,11 @@ else:
 ### Phase 1: Core System (Foundation)
 
 **Files to create:**
+
 - `src/web/admin/core/controlPointsOps.js` (transform solvers)
 
 **Features:**
+
 - Add/remove/list control points
 - Affine solver (least-squares)
 - Transform: `vectorToGPSWithControl(root, x, y)` → (lat, lon)
@@ -383,6 +405,7 @@ else:
 ### Phase 2: Visualization & QA
 
 **Features:**
+
 - Show control points as overlay markers in editor
 - Display per-point residual errors
 - Display overall RMS error
@@ -395,6 +418,7 @@ else:
 ### Phase 3: Advanced Models (Future)
 
 **Features:**
+
 - Polynomial solver (order selection)
 - TPS solver (radial basis functions)
 - Model comparison tool
@@ -408,12 +432,14 @@ else:
 
 ### Q1: When to Use Control Points vs. Single Origin?
 
-**Decision:** 
+**Decision:**
+
 - If control points exist → use control point transformation
 - Otherwise → fall back to single GPS origin (backward compatible)
 - This requires minimal code changes to existing `vectorToGPS()` function
 
 **Rationale:**
+
 - Zero breaking changes for existing maps
 - Gradual adoption possible
 - Can add control points to existing maps incrementally
@@ -421,6 +447,7 @@ else:
 ### Q2: Where to Store Transformation Parameters?
 
 **Decision:** Store computed transformation parameters in SVG metadata
+
 ```xml
 <metadata>
   <data-transformation-model>affine</data-transformation-model>
@@ -429,6 +456,7 @@ else:
 ```
 
 **Alternatives considered:**
+
 - Recalculate every time from control points (slower, cleaner)
 - Store in separate JSON file (complicates export)
 
@@ -437,11 +465,13 @@ else:
 ### Q3: Minimum Points Policy?
 
 **Decision:**
+
 - Affine: 4 points minimum, 6-8 recommended
 - Polynomial: 6 points minimum, 10+ recommended
 - TPS: 10 points minimum
 
 **Rationale:**
+
 - 4 points = exactly determined affine (no redundancy for error checking)
 - 6+ points = can verify fit quality
 - 10+ points = needed for polynomial stability
@@ -452,6 +482,7 @@ else:
 **Problem:** Adding 10+ control points via manual clicks could be tedious
 
 **Solutions (future phases):**
+
 1. Import from spreadsheet/CSV
 2. Batch geocoding API integration
 3. Landmarks database (pre-populate known graveyards)
@@ -464,6 +495,7 @@ else:
 **Current GPS tool:** Already has device geolocation
 
 **Control points on mobile:**
+
 - Click on map (vector space) → auto-fetches device GPS
 - If no device GPS available → allow manual entry
 - Significantly faster workflow than desktop manual entry
@@ -474,29 +506,30 @@ else:
 
 ### Expected Improvements
 
-| Scenario | Current (1 point) | With 6 Affine Points | With 10+ TPS Points |
-|----------|-------------------|----------------------|-------------------|
-| Near origin | ±2m | ±2m | ±0.3m |
-| 100m from origin | ±5m | ±3m | ±0.5m |
-| 200m away | ±10-15m | ±4m | ±0.8m |
-| Map corners | ±20-30m | ±5-8m | ±1m |
-| Across full 300m cemetery | Varies 2-30m | Consistent ±4m | Consistent ±0.5-1m |
+| Scenario                  | Current (1 point) | With 6 Affine Points | With 10+ TPS Points |
+| ------------------------- | ----------------- | -------------------- | ------------------- |
+| Near origin               | ±2m               | ±2m                  | ±0.3m               |
+| 100m from origin          | ±5m               | ±3m                  | ±0.5m               |
+| 200m away                 | ±10-15m           | ±4m                  | ±0.8m               |
+| Map corners               | ±20-30m           | ±5-8m                | ±1m                 |
+| Across full 300m cemetery | Varies 2-30m      | Consistent ±4m       | Consistent ±0.5-1m  |
 
 ### Error Sources Addressed
 
-| Error Source | Current | Affine | Polynomial | TPS |
-|--------------|---------|--------|------------|-----|
-| Translation offset | ✓ | ✓ | ✓ | ✓ |
-| Uniform rotation | ✓ | ✓ | ✓ | ✓ |
-| Non-uniform scale | ✗ | ✓ | ✓ | ✓ |
-| Camera tilt/perspective | ✗ | ✗ | ✓ | ✓ |
-| Lens barrel/pincushion | ✗ | ✗ | ✓ | ✓ |
-| Local deformations | ✗ | ✗ | (partial) | ✓ |
-| Sheet misalignments | ✗ | (partial) | ✓ | ✓ |
+| Error Source            | Current | Affine    | Polynomial | TPS |
+| ----------------------- | ------- | --------- | ---------- | --- |
+| Translation offset      | ✓       | ✓         | ✓          | ✓   |
+| Uniform rotation        | ✓       | ✓         | ✓          | ✓   |
+| Non-uniform scale       | ✗       | ✓         | ✓          | ✓   |
+| Camera tilt/perspective | ✗       | ✗         | ✓          | ✓   |
+| Lens barrel/pincushion  | ✗       | ✗         | ✓          | ✓   |
+| Local deformations      | ✗       | ✗         | (partial)  | ✓   |
+| Sheet misalignments     | ✗       | (partial) | ✓          | ✓   |
 
 ### How to Achieve 10cm Target
 
 **Strategy:**
+
 1. Place control points at known landmarks (physical features you can verify)
    - Cemetery entrance/gate (high confidence)
    - Monument/chapel corners (high confidence)
@@ -517,6 +550,7 @@ else:
    - Achieves 10cm or better
 
 **Key insight:** 10cm accuracy requires:
+
 - Good control point distribution (across full map, not just center)
 - High-confidence landmarks (better than ±20cm themselves)
 - Minimum 8-10 control points for typical cemetery
@@ -555,28 +589,29 @@ else:
 ### Algorithm Pseudo-code
 
 **Affine Solver:**
+
 ```
 function solveAffine(controlPoints) {
   // controlPoints = [{vector: {x, y}, gps: {lat, lon}}, ...]
-  
+
   // Convert GPS to meters from origin
   for each point:
     meters_x = (lon - origin.lon) * cos(lat) * metersPerDegree
     meters_y = (lat - origin.lat) * metersPerDegree
-  
+
   // Build matrix equation: A * params = B
   A = []  // 2N x 6 matrix
   B = []  // 2N x 1 vector
-  
+
   for i = 1 to N:
     A[2i] = [x_i, y_i, 1, 0, 0, 0]
     A[2i+1] = [0, 0, 0, x_i, y_i, 1]
     B[2i] = meters_x[i]
     B[2i+1] = meters_y[i]
-  
+
   // Solve via least-squares: (A^T A)^-1 A^T B
   params = lstsq(A, B)  // returns [a, b, tx, c, d, ty]
-  
+
   return params
 }
 

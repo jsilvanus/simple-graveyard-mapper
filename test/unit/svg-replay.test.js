@@ -42,7 +42,14 @@ describe('SVG Edit Replay Engine', () => {
           operation: 'create',
           elementId: 'row-2',
           elementType: 'polygon',
-          newGeometry: { points: [[0, 100], [100, 100], [100, 200], [0, 200]] },
+          newGeometry: {
+            points: [
+              [0, 100],
+              [100, 100],
+              [100, 200],
+              [0, 200],
+            ],
+          },
           newAttributes: { fill: 'white', stroke: 'black' },
         },
       ];
@@ -114,7 +121,14 @@ describe('SVG Edit Replay Engine', () => {
           operation: 'move',
           elementId: 'row-1',
           elementType: 'polygon',
-          newGeometry: { points: [[10, 10], [110, 10], [110, 110], [10, 110]] },
+          newGeometry: {
+            points: [
+              [10, 10],
+              [110, 10],
+              [110, 110],
+              [10, 110],
+            ],
+          },
         },
       ];
 
@@ -211,7 +225,14 @@ describe('SVG Edit Replay Engine', () => {
           operation: 'move',
           elementId: 'row-1',
           elementType: 'polygon',
-          newGeometry: { points: [[10, 10], [110, 10], [110, 110], [10, 110]] },
+          newGeometry: {
+            points: [
+              [10, 10],
+              [110, 10],
+              [110, 110],
+              [10, 110],
+            ],
+          },
         },
       ];
 
@@ -228,7 +249,14 @@ describe('SVG Edit Replay Engine', () => {
           operation: 'create',
           elementId: 'row-2',
           elementType: 'polygon',
-          newGeometry: { points: [[0, 100], [100, 100], [100, 200], [0, 200]] },
+          newGeometry: {
+            points: [
+              [0, 100],
+              [100, 100],
+              [100, 200],
+              [0, 200],
+            ],
+          },
           newAttributes: null,
         },
         {
@@ -388,8 +416,18 @@ describe('SVG Edit Replay Engine', () => {
         operation: 'move',
         elementId: 'row-1',
         elementType: 'polygon',
-        oldGeometry: { points: [[0, 0], [100, 0]] },
-        newGeometry: { points: [[10, 10], [110, 10]] },
+        oldGeometry: {
+          points: [
+            [0, 0],
+            [100, 0],
+          ],
+        },
+        newGeometry: {
+          points: [
+            [10, 10],
+            [110, 10],
+          ],
+        },
         oldAttributes: null,
         newAttributes: null,
       };
@@ -425,7 +463,14 @@ describe('SVG Edit Replay Engine', () => {
           operation: 'create',
           elementId: 'row-2',
           elementType: 'polygon',
-          newGeometry: { points: [[0, 100], [100, 100], [100, 200], [0, 200]] },
+          newGeometry: {
+            points: [
+              [0, 100],
+              [100, 100],
+              [100, 200],
+              [0, 200],
+            ],
+          },
           newAttributes: { fill: 'white' },
         },
       ];

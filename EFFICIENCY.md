@@ -12,11 +12,13 @@ This document outlines performance optimization strategies for the graveyard map
 **Files**: `src/web/admin/editor/editor.js`
 
 **What was done**:
+
 - Added `scheduleOverlayRender()` function using `requestAnimationFrame`
 - Batches overlay DOM rebuilds to screen refresh rate (~60fps)
 - Replaced 2 direct `renderOverlay()` calls in high-frequency drag paths
 
 **Impact**:
+
 - Reduced overlay redraws from ~100 per 100-pixel drag to 1-2
 - 50-100x fewer DOM mutations during dragging
 - Perceived smoothness improvement: ~5x
@@ -32,20 +34,23 @@ This document outlines performance optimization strategies for the graveyard map
 **Problem**: 30MB PNG background increases GPU compositing overhead during dragging
 
 **Solution**:
+
 ```javascript
 // In editor.js: onPointerDown()
-layers.background.classList.add('hidden-during-edit');  // CSS display: none
+layers.background.classList.add('hidden-during-edit'); // CSS display: none
 
 // In editor.js: onPointerUp()
 layers.background.classList.remove('hidden-during-edit');
 ```
 
 **Expected Results**:
+
 - Smoother drags with large background images
 - Cleaner visual feedback during editing
 - Zero impact on save/load
 
 **Testing**:
+
 1. Drag geometry with background visible
 2. Toggle "Hide background while editing" (or auto-hide)
 3. Verify same 50-100x improvement holds
@@ -61,6 +66,7 @@ layers.background.classList.remove('hidden-during-edit');
 **Problem**: 30MB PNG loaded entirely even when only viewing subset of map
 
 **Solution**: Use existing SVG tileset system to load PNG in tiles
+
 ```
 Existing tileset infrastructure: src/web/admin/core/tiles.js
 Current usage: For GIS/OSM tiles
@@ -68,16 +74,19 @@ Extend to: User-uploaded background PNG
 ```
 
 **How it works**:
+
 1. Split 30MB PNG into 256×256 tiles during upload
 2. Only load tiles within viewport during pan/zoom
 3. Reuse existing `TileCache` system
 
 **Expected Results**:
+
 - Reduce initial memory from 30MB to ~2-5MB (visible tiles)
 - Faster pan/zoom with large backgrounds
 - Improved browser responsiveness
 
 **Implementation Steps**:
+
 1. Add PNG tiling logic to `BackgroundService`
 2. Update viewport clip calculation
 3. Extend `TileCache` to PNG sources
@@ -92,10 +101,11 @@ Extend to: User-uploaded background PNG
 **Problem**: `renderOverlay()` calls `replaceChildren()`, destroying and recreating all handles/lines every frame
 
 **Solution**: Reuse DOM elements, update attributes instead
+
 ```javascript
 // Before:
 overlay.replaceChildren();
-createVertexHandles();  // Creates 100 DOM elements
+createVertexHandles(); // Creates 100 DOM elements
 
 // After:
 updateVertexHandles(); // Updates existing 100 elements
@@ -104,11 +114,13 @@ addNewHandles();
 ```
 
 **Expected Results**:
+
 - Further 2x drag performance improvement
 - Reduced GC pressure (fewer allocations)
 - 1-2 fewer RAF frames needed per drag update
 
 **Key Changes**:
+
 1. Store handle elements in `state.handles` Map
 2. Add `updateHandle(id, x, y)` method
 3. Modify `renderOverlay()` to use differential updates
@@ -123,22 +135,25 @@ addNewHandles();
 **Problem**: 10k SVG elements may exceed DOM performance budgets at large zoom levels
 
 **Solution**: Render graves as canvas when count >5k
+
 ```javascript
 if (graves.length > 5000) {
-  useCanvasRenderer();  // 2D context rendering
+  useCanvasRenderer(); // 2D context rendering
 } else {
-  useSVGRenderer();     // Current approach
+  useSVGRenderer(); // Current approach
 }
 ```
 
 **When to use**: 10k+ graves, full-map view
 
 **Current State**:
+
 - DOM/SVG works comfortably for 5k graves
 - 10k should work with Priorities 1-4 implemented
-- >50k requires canvas/WebGL
+- > 50k requires canvas/WebGL
 
 **Implementation**:
+
 1. Create `CanvasGraveRenderer` class
 2. Keep SVG for editing (single selected grave)
 3. Switch to canvas for overview/navigation
@@ -150,18 +165,20 @@ if (graves.length > 5000) {
 
 **Current Benchmarks** (from tests):
 
-| Count | Render Time | Pan/Zoom Time | Status |
-|-------|------------|---------------|--------|
-| 1,000 | 2-3s | 3-5s | Optimal |
-| 5,000 | 15s | 20s | Acceptable |
-| 10,000 | 25-30s est. | 40s est. | Needs P1-P3 |
-| 50,000+ | >60s | >120s | Needs canvas |
+| Count   | Render Time | Pan/Zoom Time | Status       |
+| ------- | ----------- | ------------- | ------------ |
+| 1,000   | 2-3s        | 3-5s          | Optimal      |
+| 5,000   | 15s         | 20s           | Acceptable   |
+| 10,000  | 25-30s est. | 40s est.      | Needs P1-P3  |
+| 50,000+ | >60s        | >120s         | Needs canvas |
 
 **Expected with Priorities 1-3**:
+
 - 10k: 5-8s render, 10-15s pan/zoom (3x improvement)
 - 20k: 10-15s render, 20-30s pan/zoom
 
 **Minimum Viable Performance** (user acceptable):
+
 - Initial render: <10s
 - Drag response: <16ms (1 frame)
 - Pan/zoom response: <100ms
@@ -173,6 +190,7 @@ if (graves.length > 5000) {
 If performance is still unsatisfactory after Priority 1:
 
 ### Chrome DevTools Method
+
 1. F12 → Performance tab
 2. Record 5-second interaction
 3. Look for:
@@ -181,6 +199,7 @@ If performance is still unsatisfactory after Priority 1:
    - Layout thrashing (indicates DOM reuse issue)
 
 ### Flamechart Analysis
+
 ```
 Expected pattern (with RAF throttling):
 ├── onPointerMove() [many small]  ← Geometry updates
@@ -192,6 +211,7 @@ Expected pattern (with RAF throttling):
 ```
 
 ### Memory Analysis
+
 - Record heap snapshot before/after drag
 - Target: <50MB delta for 5k graves
 - If >100MB: Likely duplicate element creation (Priority 4)

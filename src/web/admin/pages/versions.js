@@ -63,7 +63,7 @@ export const versionsPage = {
         const { versions } = await api(`${base}map/versions`, { signal: ctx.signal });
         const { drafts } = await api(`${base}map/drafts`, { signal: ctx.signal });
         list.replaceChildren();
-        
+
         if (versions.length === 0 && drafts.length === 0) {
           msg.textContent = t('empty');
           return;

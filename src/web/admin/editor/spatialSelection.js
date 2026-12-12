@@ -157,7 +157,7 @@ export function createSpatialSelection(svgElement, options = {}) {
             count: selectedElements.size,
             selectedElements: Array.from(selectedElements),
           },
-        })
+        }),
       );
     }
   }

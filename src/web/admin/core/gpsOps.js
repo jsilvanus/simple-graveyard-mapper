@@ -90,8 +90,7 @@ export function vectorToGPS(root, vx, vy) {
   const lat = gpsOrigin.lat + (my_rotated / EARTH_RADIUS_M) * (180 / Math.PI);
   const lon =
     gpsOrigin.lon +
-    ((mx_rotated / EARTH_RADIUS_M) * (180 / Math.PI)) /
-      Math.cos((gpsOrigin.lat * Math.PI) / 180);
+    ((mx_rotated / EARTH_RADIUS_M) * (180 / Math.PI)) / Math.cos((gpsOrigin.lat * Math.PI) / 180);
 
   return { lat, lon };
 }
@@ -119,9 +118,7 @@ export function gpsToVector(root, lat, lon) {
 
   // Convert to meters
   const my = (dlat / 180) * Math.PI * EARTH_RADIUS_M;
-  const mx =
-    ((dlon / 180) * Math.PI * EARTH_RADIUS_M) *
-    Math.cos((gpsOrigin.lat * Math.PI) / 180);
+  const mx = (dlon / 180) * Math.PI * EARTH_RADIUS_M * Math.cos((gpsOrigin.lat * Math.PI) / 180);
 
   // Reverse north rotation
   const angleRad = ((90 - northBearing) * Math.PI) / 180;
@@ -209,7 +206,7 @@ export async function requestDeviceGPS() {
         enableHighAccuracy: true,
         timeout: 10000,
         maximumAge: 0,
-      }
+      },
     );
   });
 }

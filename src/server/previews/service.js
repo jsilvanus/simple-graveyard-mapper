@@ -51,7 +51,7 @@ export async function savePreview(client, graveyardId, tenantId, data) {
   } = data;
 
   const svgHash = calculateSvgHash(svgContent);
-  
+
   // TTL: 1 hour for ephemeral preview, NULL (permanent) for published
   const expiresAt = isPublished ? null : new Date(Date.now() + 60 * 60 * 1000);
 
@@ -75,7 +75,20 @@ export async function savePreview(client, graveyardId, tenantId, data) {
        generated_at = now(),
        status = 'ready'
      RETURNING id`,
-    [tenantId, graveyardId, pngBuffer, widthPx, heightPx, fileSizeBytes, generationMs, baseVersionNo, svgHash, generatedBy, expiresAt, isPublished],
+    [
+      tenantId,
+      graveyardId,
+      pngBuffer,
+      widthPx,
+      heightPx,
+      fileSizeBytes,
+      generationMs,
+      baseVersionNo,
+      svgHash,
+      generatedBy,
+      expiresAt,
+      isPublished,
+    ],
   );
 
   return { id: rows[0].id };
@@ -138,7 +151,7 @@ export async function updatePreviewStatus(client, graveyardId, status, errorMess
  */
 export async function promotePreviewToPermanent(client, graveyardId, svgContent) {
   const newHash = calculateSvgHash(svgContent);
-  
+
   // Check if preview with same hash already exists
   const { rows } = await client.query(
     `SELECT id, is_published FROM graveyard_previews
@@ -152,7 +165,7 @@ export async function promotePreviewToPermanent(client, graveyardId, svgContent)
   }
 
   const preview = rows[0];
-  
+
   // If already permanent, nothing to do
   if (preview.is_published) {
     return { promoted: false, reusingExisting: true };

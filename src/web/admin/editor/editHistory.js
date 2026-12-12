@@ -33,7 +33,7 @@ export function createEditHistoryPanel(graveyardId) {
     height: 100%;
     overflow: hidden;
   `;
-  
+
   // Store graveyardId on panel for access by child elements
   panel._graveyardId = graveyardId;
   document.body.dataset.graveyardId = graveyardId;
@@ -305,7 +305,9 @@ async function loadVersions(graveyardId, dropdown, editContainer) {
  */
 async function loadArchivedEditsForVersion(graveyardId, versionId, container) {
   try {
-    const response = await api(`/api/graveyard/${graveyardId}/map/versions/${versionId}/edits?limit=50&page=0`);
+    const response = await api(
+      `/api/graveyard/${graveyardId}/map/versions/${versionId}/edits?limit=50&page=0`,
+    );
 
     if (!response.success) {
       showError(container, 'Failed to load archived edits');
@@ -564,11 +566,11 @@ async function undoEdit(graveyardId, editId, onSuccess) {
         font-size: 0.85em;
       `;
       msg.textContent = `✓ Edit undone`;
-      
+
       if (onSuccess) {
         onSuccess(response);
       }
-      
+
       // Show message briefly
       const container = document.querySelector('.edit-history-current');
       if (container) {

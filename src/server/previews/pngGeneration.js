@@ -100,7 +100,10 @@ export function prepareSvgForPreview(svgContent) {
   svg = svg.replace(/<!--[\s\S]*?-->/g, '');
 
   // Remove editor state attributes
-  svg = svg.replace(/\s+data-(?:owner|vertex|row-polygon|grave-widths|entry-line|headstone-line-segment)\s*=\s*"[^"]*"/gi, '');
+  svg = svg.replace(
+    /\s+data-(?:owner|vertex|row-polygon|grave-widths|entry-line|headstone-line-segment)\s*=\s*"[^"]*"/gi,
+    '',
+  );
 
   // Optimize background layer opacity for better visibility
   // Set to 0.3 so the map image shows but doesn't overwhelm

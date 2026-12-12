@@ -125,7 +125,10 @@ export function convertToPolygonTypeCommand(doc, elementId, kind, featureId = nu
       }
 
       // Preserve color for notes and features
-      if (!element.hasAttribute('data-color') && (kind === 'note' || kind === 'area' || kind === 'building')) {
+      if (
+        !element.hasAttribute('data-color') &&
+        (kind === 'note' || kind === 'area' || kind === 'building')
+      ) {
         element.setAttribute('data-color', '#85C1E2');
       }
 

@@ -22,13 +22,16 @@ Phase 3 simplifies the type conversion system to match the actual graveyard mapp
 ### Schema Updates (`src/shared/svg/schema.js`)
 
 **Removed:**
+
 - 'path' from FEATURE_KINDS (UI creation)
 
 **Renamed:**
+
 - 'line' data-kind → 'row' (new elements use 'row')
 - 'lines' layer → 'rows' (new elements use 'rows')
 
 **Kept for backward compatibility:**
+
 - 'line' in KIND_LAYER mapping (legacy SVG files)
 - 'lines' in LAYER_KINDS (legacy SVG files)
 - 'path' in FEATURE_KINDS (legacy SVG files)
@@ -37,12 +40,14 @@ Phase 3 simplifies the type conversion system to match the actual graveyard mapp
 ### Type Conversion Simplification (`src/web/admin/core/typeOps.js`)
 
 **Before (Complex)**:
+
 - 6 separate conversion command functions
 - Multiple validation checks
 - Complex parameter handling
 - Cross-type conversions (polygon ↔ polyline)
 
 **After (Simple)**:
+
 - 2 conversion command functions:
   - `convertToPolygonTypeCommand()` - handles all polygon types
   - `convertToPolylineTypeCommand()` - handles all polyline types
@@ -52,14 +57,17 @@ Phase 3 simplifies the type conversion system to match the actual graveyard mapp
 - Geometry preservation
 
 **Polygon types** (can convert to each other):
+
 - building, area, section, row, note
 
 **Polyline types** (can convert to each other):
+
 - road, pathway
 
 ### UI Updates (`src/web/admin/editor/rowFeaturePanels.js`)
 
 **Type conversion menu now shows:**
+
 - Polygon conversions only for polygon elements
 - Polyline conversions only for polyline elements
 - 5 valid polygon targets max
@@ -67,6 +75,7 @@ Phase 3 simplifies the type conversion system to match the actual graveyard mapp
 - No cross-type conversions offered
 
 **Removed from feature creation:**
+
 - 'path' option from feature tool kinds
 
 ### Internationalization Updates
@@ -74,29 +83,34 @@ Phase 3 simplifies the type conversion system to match the actual graveyard mapp
 Updated all 3 language files:
 
 **Removed labels:**
+
 - kindPath (EN: "Path", FI: "Polku", SV: "Stig")
 - convertToPath (EN, FI, SV)
 - convertToLine (EN, FI, SV) - replaced with convertToRow
 
 **Added labels:**
+
 - convertToRow (EN: "Convert to Row", FI: "Muuta riviksi", SV: "Ändra till rad")
 - convertToSection (EN, FI, SV) - now available for polygon conversions
 
 ### Validation Updates (`src/shared/svg/validate.js`)
 
 **Backward compatibility:**
+
 - Accepts both 'line' and 'row' data-kind values
 - Error messages updated to use 'row' terminology
 
 ### Indexing Updates (`src/shared/svg/indexer.js`)
 
 **Backward compatibility:**
+
 - Processes both 'line' (legacy) and 'row' (new) kinds
 - Both map to the same 'lines' array in output
 
 ### Editor Updates (`src/web/admin/editor/editor.js`)
 
 **Layer order:**
+
 - Maintains 'lines' and 'paths' layers for backward compatibility
 - New elements created in 'rows' layer by default
 - New 'rows' layer ordered before 'lines' (legacy)
@@ -106,12 +120,14 @@ Updated all 3 language files:
 ✅ **100% backward compatible with existing maps**
 
 Existing SVG files with:
+
 - data-kind="line" → still works, treated as row
 - data-kind="path" → still works, treated as area feature
 - <g data-layer="lines"/> → still valid
 - <g data-layer="paths"/> → still valid
 
 When editing and re-saving:
+
 - New rows created with data-kind="row" in 'rows' layer
 - New areas created instead of "path" features
 - Existing elements preserve their original data-kind and layer
@@ -119,6 +135,7 @@ When editing and re-saving:
 ## Code Quality
 
 **Metrics:**
+
 - 547/547 unit tests PASS ✓
 - 0 ESLint errors ✓
 - 0 warnings ✓
@@ -129,6 +146,7 @@ When editing and re-saving:
 ## Testing
 
 All existing tests pass without modification:
+
 - ✔ validate.test.js: Schema validation
 - ✔ indexer.test.js: SVG indexing
 - ✔ lineOps.test.js: Row operations
@@ -139,12 +157,14 @@ All existing tests pass without modification:
 ## Migration Notes
 
 **For end users:**
+
 - No action needed - all existing maps work
 - When editing rows, they'll appear as "row" type (not "line")
 - When creating new paths, use roads/pathways instead
 - Color system still works for notes and features
 
 **For developers:**
+
 - Use 'row' kind for new row elements (not 'line')
 - Use 'area' kind for new area features (not 'path')
 - Use 'rows' layer for new rows (not 'lines')
@@ -154,6 +174,7 @@ All existing tests pass without modification:
 ## Related Documentation
 
 See these files for comprehensive details:
+
 - `TYPE_CONVERSION_GUIDE.md` - Full conversion system documentation
 - `FEATURES_SHOWCASE.md` - Phase 1 feature overview
 - `IMPLEMENTATION_NOTES.md` - Phase 1 technical details

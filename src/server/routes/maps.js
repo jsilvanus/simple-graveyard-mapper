@@ -141,7 +141,7 @@ async function storeImportSession(client, data) {
       data.total_elements || 0,
       data.conflicting_elements || 0,
       data.created_by,
-    ]
+    ],
   );
   return result.rows[0].id;
 }
@@ -175,7 +175,7 @@ async function storeConflict(client, conflict) {
       conflict.imported_edited_at,
       conflict.imported_edited_by,
       'unresolved',
-    ]
+    ],
   );
 }
 
@@ -287,7 +287,7 @@ export function createMapRouter({ pool, storage }) {
           userSub: req.user.sub,
           note: body.note,
         });
-        
+
         // Promote PNG preview to permanent (if same content) or regenerate as permanent
         const { promotePreviewToPermanent, generatePreview } = await import('../previews/job.js');
         try {
@@ -302,9 +302,12 @@ export function createMapRouter({ pool, storage }) {
           }
         } catch (err) {
           // PNG generation errors should not block publish
-          req.log?.warn({ err, graveyardId: req.graveyard.id }, 'preview generation failed on publish');
+          req.log?.warn(
+            { err, graveyardId: req.graveyard.id },
+            'preview generation failed on publish',
+          );
         }
-        
+
         await record(client, {
           tenantId: req.tenant.id,
           graveyardId: req.graveyard.id,
@@ -349,7 +352,9 @@ export function createMapRouter({ pool, storage }) {
         });
         return result;
       });
-      res.status(201).json({ draft_no: draft.draft_no, sha256: draft.sha256, validation: draft.validation });
+      res
+        .status(201)
+        .json({ draft_no: draft.draft_no, sha256: draft.sha256, validation: draft.validation });
     }),
   );
 
@@ -391,7 +396,7 @@ export function createMapRouter({ pool, storage }) {
           draftNo: body.draft_no,
           note: body.note,
         });
-        
+
         // Promote PNG preview to permanent (if same content) or regenerate as permanent
         const { promotePreviewToPermanent, generatePreview } = await import('../previews/job.js');
         try {
@@ -406,16 +411,23 @@ export function createMapRouter({ pool, storage }) {
           }
         } catch (err) {
           // PNG generation errors should not block publish
-          req.log?.warn({ err, graveyardId: req.graveyard.id }, 'preview generation failed on publish');
+          req.log?.warn(
+            { err, graveyardId: req.graveyard.id },
+            'preview generation failed on publish',
+          );
         }
-        
+
         await record(client, {
           tenantId: req.tenant.id,
           graveyardId: req.graveyard.id,
           actorSub: req.user.sub,
           action: 'map.publish-draft',
           target: req.params.graveyard,
-          after: { draft_no: body.draft_no, version_no: result.version.version_no, sha256: result.sha256 },
+          after: {
+            draft_no: body.draft_no,
+            version_no: result.version.version_no,
+            sha256: result.sha256,
+          },
         });
         return result;
       });
@@ -760,7 +772,7 @@ export function createMapRouter({ pool, storage }) {
     handle(async (req, res) => {
       // Queue async PNG generation
       const { generatePreview } = await import('../previews/job.js');
-      
+
       const result = await generatePreview(pool, req.tenant.id, req.graveyard.id, {
         force: true,
         generatedBy: req.user.sub,
@@ -926,9 +938,7 @@ export function createMapRouter({ pool, storage }) {
     handle(async (req, res) => {
       const { checkpoint } = await withTenant(pool, req.tenant.id, async (client) => {
         // Import createCheckpoint from service
-        const { createCheckpoint, loadWorkingCopyWithEdits } = await import(
-          '../maps/service.js'
-        );
+        const { createCheckpoint, loadWorkingCopyWithEdits } = await import('../maps/service.js');
 
         const working = await loadWorkingCopyWithEdits(client, req.graveyard.id);
         if (!working) {
@@ -1010,18 +1020,23 @@ export function createMapRouter({ pool, storage }) {
         include_edit_log: z.boolean().default(true),
         edit_log_depth: z.number().int().min(0).max(500).default(100),
         selective_export: z.boolean().default(false),
-        element_types: z.object({
-          graves: z.boolean().default(true),
-          sections: z.boolean().default(true),
-          rows: z.boolean().default(true),
-          features: z.boolean().default(true),
-        }).optional(),
-        area_selection: z.object({
-          x: z.number(),
-          y: z.number(),
-          width: z.number(),
-          height: z.number(),
-        }).nullable().optional(),
+        element_types: z
+          .object({
+            graves: z.boolean().default(true),
+            sections: z.boolean().default(true),
+            rows: z.boolean().default(true),
+            features: z.boolean().default(true),
+          })
+          .optional(),
+        area_selection: z
+          .object({
+            x: z.number(),
+            y: z.number(),
+            width: z.number(),
+            height: z.number(),
+          })
+          .nullable()
+          .optional(),
         version_id: z.string().uuid().optional(),
       });
 
@@ -1161,7 +1176,7 @@ export function createMapRouter({ pool, storage }) {
     '/import',
     mapRight,
     multer({ storage: multer.memoryStorage(), limits: { fileSize: MAX_SIGMA_BYTES } }).single(
-      'sigma_file'
+      'sigma_file',
     ),
     express.json(),
     handle(async (req, res) => {
@@ -1336,7 +1351,12 @@ export function createMapRouter({ pool, storage }) {
           `UPDATE graveyard_import_conflicts 
            SET status = 'resolved', resolution = $1, manual_svg = $2, resolved_by = $3, resolved_at = now()
            WHERE id = $4`,
-          [options.resolution, options.manual_svg || null, req.user.email || req.user.sub, conflict.id],
+          [
+            options.resolution,
+            options.manual_svg || null,
+            req.user.email || req.user.sub,
+            conflict.id,
+          ],
         );
 
         // Check if all conflicts are resolved

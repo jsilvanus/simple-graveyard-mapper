@@ -28,10 +28,7 @@ import {
   snapNearbyCornersCommand,
 } from '../core/editOps.js';
 import { setColorCommand } from '../core/colorOps.js';
-import {
-  convertToPolygonTypeCommand,
-  convertToPolylineTypeCommand,
-} from '../core/typeOps.js';
+import { convertToPolygonTypeCommand, convertToPolylineTypeCommand } from '../core/typeOps.js';
 import { formatBezierPath } from '../core/geometry.js';
 import { moveAvailability, reorderPlan } from './photoOrder.js';
 import { pointInPolygon } from '../../../shared/svg/geometry.js';
@@ -539,7 +536,15 @@ export function createRowFeaturePanels(deps) {
     }
 
     // Feature polygon types: building, area, tree, statue, waterSource, trashCan, infoScreen
-    const featureTypes = ['building', 'area', 'tree', 'statue', 'waterSource', 'trashCan', 'infoScreen'];
+    const featureTypes = [
+      'building',
+      'area',
+      'tree',
+      'statue',
+      'waterSource',
+      'trashCan',
+      'infoScreen',
+    ];
     if (featureTypes.includes(currentKind)) {
       for (const target of featureTypes) {
         if (target !== currentKind) {

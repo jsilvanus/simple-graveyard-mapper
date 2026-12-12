@@ -207,7 +207,9 @@ describe('Phase 2b Event Sourcing Integration', () => {
 
       // Cycle 1: Create 20 graves, checkpoint
       for (let i = 1; i <= 20; i++) {
-        const newSvg = currentSvg.slice(0, -6) + `<circle id="grave-${i}" cx="${10 * i}" cy="50" r="5" fill="gray" /></svg>`;
+        const newSvg =
+          currentSvg.slice(0, -6) +
+          `<circle id="grave-${i}" cx="${10 * i}" cy="50" r="5" fill="gray" /></svg>`;
         currentSvg = newSvg;
       }
 
@@ -217,7 +219,9 @@ describe('Phase 2b Event Sourcing Integration', () => {
 
       // Cycle 2: Create 15 more graves on new base, checkpoint
       for (let i = 21; i <= 35; i++) {
-        const newSvg = currentSvg.slice(0, -6) + `<circle id="grave-${i}" cx="${10 * (i % 20)}" cy="80" r="5" fill="gray" /></svg>`;
+        const newSvg =
+          currentSvg.slice(0, -6) +
+          `<circle id="grave-${i}" cx="${10 * (i % 20)}" cy="80" r="5" fill="gray" /></svg>`;
         currentSvg = newSvg;
       }
 

@@ -234,7 +234,7 @@ function getColorForUser(userId) {
   let hash = 0;
 
   for (let i = 0; i < userId.length; i++) {
-    hash = ((hash << 5) - hash) + userId.charCodeAt(i);
+    hash = (hash << 5) - hash + userId.charCodeAt(i);
     hash = hash & hash; // Convert to 32-bit integer
   }
 

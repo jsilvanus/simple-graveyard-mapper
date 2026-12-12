@@ -8,8 +8,40 @@
  * 3. Conflict-Aware: Detect conflicts when both sides modified same elements
  */
 
-import { unzipWithStream } from 'unzipper';
+import unzipper from 'unzipper';
 import { createHash } from 'crypto';
+
+/**
+ * Validate that an entry path does not contain path traversal sequences.
+ * Prevents path traversal attacks (CVE-2024-50646, GHSA-2756-j7rr-9464).
+ * Only allows relative paths without .. sequences.
+ * @param {string} entryPath - Path from ZIP entry
+ * @throws {Error} If path contains traversal attempts or is absolute
+ */
+function validateEntryPath(entryPath) {
+  // Reject null bytes
+  if (entryPath.includes('\0')) {
+    throw new Error(`Invalid path (null byte): ${entryPath}`);
+  }
+
+  // Reject absolute paths
+  if (entryPath.startsWith('/') || entryPath.startsWith('\\')) {
+    throw new Error(`Invalid path (absolute): ${entryPath}`);
+  }
+
+  // Reject paths containing .. traversal sequences (before or after normalization)
+  // Check both forward and backward slash variants
+  const pathParts = entryPath.split(/[/\\]/);
+  for (const part of pathParts) {
+    if (part === '..' || part === '.' || part === '') {
+      if (part === '..') {
+        throw new Error(`Path traversal detected: ${entryPath}`);
+      }
+    }
+  }
+
+  return entryPath;
+}
 
 /**
  * Extract and validate sigma file contents.
@@ -26,46 +58,67 @@ export async function extractSigmaFile(sigmaBuffer) {
   };
 
   return new Promise((resolve, reject) => {
-    const stream = unzipWithStream.Open.buffer(sigmaBuffer);
+    const stream = unzipper.Open.buffer(sigmaBuffer);
 
     stream
       .on('entry', (entry) => {
-        const name = entry.path;
+        try {
+          // Validate entry path to prevent traversal attacks
+          const name = validateEntryPath(entry.path);
 
-        if (name === 'manifest.json') {
-          entry.buffer().then((buf) => {
-            try {
-              contents.manifest = JSON.parse(buf.toString('utf-8'));
-            } catch (e) {
-              throw new Error(`Invalid manifest.json: ${e.message}`);
-            }
-          });
-        } else if (name === 'schema.json') {
-          entry.buffer().then((buf) => {
-            try {
-              contents.schema = JSON.parse(buf.toString('utf-8'));
-            } catch (e) {
-              throw new Error(`Invalid schema.json: ${e.message}`);
-            }
-          });
-        } else if (name === 'map.svg') {
-          entry.buffer().then((buf) => {
-            contents.mapSvg = buf.toString('utf-8');
-          });
-        } else if (name === 'edit-log.json') {
-          entry.buffer().then((buf) => {
-            try {
-              contents.editLog = JSON.parse(buf.toString('utf-8'));
-            } catch (e) {
-              throw new Error(`Invalid edit-log.json: ${e.message}`);
-            }
-          });
-        } else if (name.startsWith('backgrounds/')) {
-          entry.buffer().then((buf) => {
-            contents.backgrounds[name] = buf;
-          });
-        } else {
+          if (name === 'manifest.json') {
+            entry
+              .buffer()
+              .then((buf) => {
+                try {
+                  contents.manifest = JSON.parse(buf.toString('utf-8'));
+                } catch (e) {
+                  reject(new Error(`Invalid manifest.json: ${e.message}`));
+                }
+              })
+              .catch(reject);
+          } else if (name === 'schema.json') {
+            entry
+              .buffer()
+              .then((buf) => {
+                try {
+                  contents.schema = JSON.parse(buf.toString('utf-8'));
+                } catch (e) {
+                  reject(new Error(`Invalid schema.json: ${e.message}`));
+                }
+              })
+              .catch(reject);
+          } else if (name === 'map.svg') {
+            entry
+              .buffer()
+              .then((buf) => {
+                contents.mapSvg = buf.toString('utf-8');
+              })
+              .catch(reject);
+          } else if (name === 'edit-log.json') {
+            entry
+              .buffer()
+              .then((buf) => {
+                try {
+                  contents.editLog = JSON.parse(buf.toString('utf-8'));
+                } catch (e) {
+                  reject(new Error(`Invalid edit-log.json: ${e.message}`));
+                }
+              })
+              .catch(reject);
+          } else if (name.startsWith('backgrounds/')) {
+            entry
+              .buffer()
+              .then((buf) => {
+                contents.backgrounds[name] = buf;
+              })
+              .catch(reject);
+          } else {
+            entry.autodrain();
+          }
+        } catch (error) {
           entry.autodrain();
+          reject(error);
         }
       })
       .on('end', () => {
@@ -393,20 +446,14 @@ function extractElementType(elementId) {
  * @returns {Promise<{type, svgResult, editLog, conflicts?, newElements?}>}
  */
 export async function importSigma(options) {
-  const {
-    sigmaBuffer,
-    mergeMode,
-    localSvg,
-    localEditLog,
-    parse,
-    serialize,
-    computeDiff,
-  } = options;
+  const { sigmaBuffer, mergeMode, localSvg, localEditLog, parse, serialize, computeDiff } = options;
 
   // Extract and validate sigma file
-  const { manifest, mapSvg: importedSvg, editLog: importedEditLog } = await extractSigmaFile(
-    sigmaBuffer
-  );
+  const {
+    manifest,
+    mapSvg: importedSvg,
+    editLog: importedEditLog,
+  } = await extractSigmaFile(sigmaBuffer);
 
   // Route to appropriate merge mode
   if (mergeMode === 'fresh') {
