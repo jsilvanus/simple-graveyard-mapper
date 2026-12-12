@@ -1434,3 +1434,122 @@ input[type="color"]:disabled {
   color: var(--accent);
   font-weight: 500;
 }
+
+/* Collaborative editing indicator styles */
+.collaborative-indicator {
+  position: fixed;
+  top: 10px;
+  right: 10px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 0.3em;
+  padding: 0.5em;
+  max-width: 200px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.15);
+  z-index: 1000;
+  font-size: 0.75em;
+}
+
+.collaborative-users-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2em;
+}
+
+.collaborative-user-item {
+  padding: 0.3em 0.4em;
+  background: var(--bg);
+  border-radius: 0.2em;
+  font-size: 0.75em;
+  display: flex;
+  align-items: center;
+  gap: 0.3em;
+  transition: background-color 150ms ease;
+}
+
+.collaborative-user-item:hover {
+  background: var(--bg-alt);
+}
+
+.collaborative-user-item > div:nth-child(1) {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.collaborative-user-item > div:nth-child(2) {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.1em;
+}
+
+.collaborative-user-item strong {
+  color: var(--text);
+  font-weight: 500;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  display: block;
+}
+
+.collaborative-user-item small {
+  color: var(--mute);
+  font-size: 0.7em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  display: block;
+}
+
+/* User element highlighting */
+.user-editing-highlight {
+  filter: drop-shadow(0 0 3px currentColor);
+  stroke-width: 2;
+  opacity: 0.8;
+  transition: all 200ms ease;
+}
+
+/* Edit notification toast */
+.edit-notification {
+  position: fixed;
+  bottom: 20px;
+  left: 20px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 0.3em;
+  padding: 0.5em 0.8em;
+  font-size: 0.85em;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.15);
+  z-index: 999;
+  max-width: 250px;
+  animation: slideIn 200ms ease;
+}
+
+@keyframes slideIn {
+  from {
+    transform: translateX(-100%);
+    opacity: 0;
+  }
+  to {
+    transform: translateX(0);
+    opacity: 1;
+  }
+}
+
+@keyframes pulse {
+  0%, 100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.5;
+  }
+}
+
+.collaborative-indicator-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  animation: pulse 2s infinite;
+}

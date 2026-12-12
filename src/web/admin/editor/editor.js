@@ -58,6 +58,7 @@ import {
 } from '../core/graveOps.js';
 import { calculateCascadingUpdates } from '../core/rowCascadeOps.js';
 import { createCanvas, parseForCanvas } from './canvas.js';
+import { createCollaborativeIndicator } from './collaborativeIndicators.js';
 import { rowTicks } from '../core/lineOps.js';
 import { createRowFeaturePanels, FEATURE_TOOL_KINDS } from './rowFeaturePanels.js';
 import { toScreen } from '../core/viewport.js';
@@ -253,6 +254,10 @@ export function mountEditor(container, ctx) {
     rightPanel: right,
     graveyardId: ctx.graveyard,
   });
+
+  // Initialize collaborative indicators (Phase 2e)
+  const collaborativeIndicator = createCollaborativeIndicator(ctx.graveyard);
+  document.body.append(collaborativeIndicator);
 
   // Load the working copy.
   load().catch((err) => showBanner(err.message || t('loadFailed')));
