@@ -18,13 +18,15 @@ export const LAYER_KINDS = [
   'sections',
   'roads',
   'pathways',
-  'lines',
+  'rows',
+  'lines', // legacy: use 'rows' for new elements
   'graves',
   'buildings',
   'trees',
   'statues',
-  'paths',
   'areas',
+  'paths', // legacy: use 'areas' for new elements
+  'notes',
 ];
 
 /** Feature `data-kind` values; they carry names and geometry, text lives in the DB. */
@@ -32,11 +34,12 @@ export const FEATURE_KINDS = [
   'building',
   'tree',
   'statue',
-  'path',
   'area',
   'waterSource',
   'trashCan',
   'infoScreen',
+  'note',
+  'path', // legacy: use 'area' for new elements
 ];
 
 /** Which layer a drawn element with a given `data-kind` must sit in. */
@@ -44,16 +47,18 @@ export const KIND_LAYER = {
   section: 'sections',
   road: 'roads',
   pathway: 'pathways',
-  line: 'lines',
+  row: 'rows',
+  line: 'lines', // legacy
   grave: 'graves',
   building: 'buildings',
   tree: 'trees',
   statue: 'statues',
-  path: 'paths',
   area: 'areas',
+  path: 'paths', // legacy
   waterSource: 'buildings',
   trashCan: 'buildings',
   infoScreen: 'buildings',
+  note: 'notes',
 };
 
 /** Elements that draw something (and therefore need a `data-kind`). */
@@ -116,6 +121,7 @@ export const DATA_ATTRIBUTES = [
   'data-slot',
   'data-feature',
   'data-id',
+  'data-color',
 ];
 
 /** Attributes whose numbers are rounded to 2 decimals on parse and serialize. */

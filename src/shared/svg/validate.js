@@ -125,7 +125,7 @@ export function validate(doc) {
   }
 
   // Rule 4: a (section, line) pair is one single row, or exactly an a and a b row.
-  const lineEls = everything.filter((el) => attr(el, 'data-kind') === 'line');
+  const lineEls = everything.filter((el) => attr(el, 'data-kind') === 'line' || attr(el, 'data-kind') === 'row');
   const groups = new Map();
   const validLineKeys = new Set();
   for (const el of lineEls) {

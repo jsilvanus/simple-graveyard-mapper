@@ -86,7 +86,7 @@ export function index(doc) {
       if (kind === null) continue;
       const id = attr(el, 'id');
       if (kind === 'section') out.sections.push(sectionRow(el, id));
-      else if (kind === 'line') out.lines.push(lineRow(el, id));
+      else if (kind === 'line' || kind === 'row') out.lines.push(lineRow(el, id));
       else if (kind === 'grave') out.gravePoints.push(graveRow(el, id));
       else if (FEATURE_KINDS.includes(kind)) out.features.push(featureRow(el, id, kind, layer));
     }
