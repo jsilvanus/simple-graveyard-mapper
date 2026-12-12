@@ -254,6 +254,20 @@ button.linkish {
 .overlay .handle.active {
   fill: var(--danger);
 }
+.overlay .road-surface {
+  pointer-events: none;
+  stroke-linejoin: round;
+}
+.overlay .road-width-handle {
+  fill: #fff;
+  stroke: #b45309;
+  cursor: ew-resize;
+}
+.road-confidence {
+  display: block;
+  color: var(--muted);
+  font-size: 12px;
+}
 .overlay .handle.first {
   stroke: var(--danger);
 }

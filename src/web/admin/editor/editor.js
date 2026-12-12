@@ -18,8 +18,19 @@ import { t } from '../../shared/i18n/index.js';
 import { createHistory } from '../core/commands.js';
 import { createAutosave } from '../core/autosave.js';
 import { snapPoint } from '../core/snap.js';
-import { detectRowBlockFromPatch, findNearestInkSnap, rgbaToGray } from '../core/backgroundInk.js';
+import {
+  detectRoadFromPatch,
+  detectRowBlockFromPatch,
+  findNearestInkSnap,
+  rgbaToGray,
+} from '../core/backgroundInk.js';
 import { getPathPoints } from '../core/geometry.js';
+import {
+  formatRoadPolygon,
+  parseRoadProfile,
+  serializeRoadProfile,
+  variableWidthPolygon,
+} from '../core/roadGeometry.js';
 import { assignSectionContentsCommand, longestEdgePair } from '../core/lineOps.js';
 import {
   addBackgroundItemCommand,
@@ -153,7 +164,7 @@ export function mountEditor(container, ctx) {
     curveHandles: /** @type {{ x: number, y: number }[]} */ ([]),
     pendingPoint: /** @type {{ x: number, y: number } | null} */ (null),
     pendingGrave: /** @type {{ x: number, y: number } | null} */ (null),
-    wandProposal: /** @type {{ isPair: boolean, graveCount: number } | null} */ (null),
+    wandProposal: /** @type {{ isPair: boolean, graveCount: number, road?: boolean, left?: number, right?: number, confidence?: number, profile?: any[] } | null} */ (null),
     groupMoveSections: false,
     features: /** @type {any[]} */ ([]),
     focusedSection: /** @type {string | null} */ (null),
@@ -582,6 +593,60 @@ export function mountEditor(container, ctx) {
     const NS = 'http://www.w3.org/2000/svg';
     if (doc) {
       for (const node of walkElements(doc.documentElement)) {
+        const kind = node.getAttribute('data-kind');
+        if (kind !== 'road' && kind !== 'pathway') continue;
+        const points = getPathPoints(node);
+        if (points.length < 2) continue;
+        const profile = parseRoadProfile(node, points);
+        const surface = variableWidthPolygon(points, profile, 4);
+        if (surface.length >= 3) {
+          const polygon = document.createElementNS(NS, 'polygon');
+          polygon.setAttribute('points', formatRoadPolygon(surface));
+          polygon.setAttribute('class', 'road-surface');
+          polygon.setAttribute('fill', kind === 'road' ? '#b8a88a' : '#cbbfb0');
+          polygon.setAttribute('fill-opacity', '0.7');
+          polygon.setAttribute('stroke', kind === 'road' ? '#75684f' : '#8d8171');
+          polygon.setAttribute('stroke-width', String(1 / z));
+          polygon.setAttribute('vector-effect', 'non-scaling-stroke');
+          polygon.setAttribute('data-source-road', node.getAttribute('id') ?? '');
+          canvas.overlay.append(polygon);
+        }
+        if (state.selection === node.getAttribute('id')) {
+          profile.forEach((p, index) => {
+            for (const side of [
+              { key: 'left', sign: 1 },
+              { key: 'right', sign: -1 },
+            ]) {
+              const prev = points[Math.max(0, index - 1)];
+              const next = points[Math.min(points.length - 1, index + 1)];
+              const dx = next.x - prev.x;
+              const dy = next.y - prev.y;
+              const length = Math.hypot(dx, dy);
+              if (!length) continue;
+              const nx = -dy / length;
+              const ny = dx / length;
+              const handle = document.createElementNS(NS, 'circle');
+              handle.setAttribute(
+                'cx',
+                String(p.x + nx * p[side.key] * side.sign),
+              );
+              handle.setAttribute(
+                'cy',
+                String(p.y + ny * p[side.key] * side.sign),
+              );
+              handle.setAttribute('r', String(4 / z));
+              handle.setAttribute('class', 'handle road-width-handle');
+              handle.setAttribute('data-road-width-side', side.key);
+              handle.setAttribute('data-road-index', String(index));
+              handle.setAttribute('data-owner', node.getAttribute('id') ?? '');
+              canvas.overlay.append(handle);
+            }
+          });
+        }
+      }
+    }
+    if (doc) {
+      for (const node of walkElements(doc.documentElement)) {
         if (node.getAttribute('data-kind') !== 'line' || !node.getAttribute('data-grave-count')) {
           continue;
         }
@@ -613,7 +678,9 @@ export function mountEditor(container, ctx) {
     }
     if (state.draft && state.draft.length > 0) {
       const isClosedPoly =
-        state.draftClosed && !(state.tool === 'feature' && state.featureKind === 'path');
+        state.draftClosed &&
+        !['road', 'pathway', 'roadwand'].includes(state.tool) &&
+        !(state.tool === 'feature' && state.featureKind === 'path');
       const pts = state.draftClosed ? state.draft : [...state.draft, state.pointer];
       const shape = document.createElementNS(NS, isClosedPoly ? 'polygon' : 'polyline');
       shape.setAttribute('points', formatPoints(pts));
@@ -818,6 +885,29 @@ export function mountEditor(container, ctx) {
         closeDraft();
         return;
       }
+      const roadWidthHandle = target?.closest?.('[data-road-width-side][data-owner]');
+      if (roadWidthHandle && canWrite) {
+        const id = roadWidthHandle.getAttribute('data-owner');
+        const index = Number(roadWidthHandle.getAttribute('data-road-index'));
+        const side = roadWidthHandle.getAttribute('data-road-width-side');
+        const el = resolve(doc, id);
+        if (el) {
+          const points = getPathPoints(el);
+          const profile = parseRoadProfile(el, points);
+          const prevSide = el.getAttribute(`data-road-width-${side}`);
+          state.drag = {
+            kind: 'road-width',
+            id,
+            index,
+            side,
+            last: v,
+            prevProfile: serializeRoadProfile(profile),
+            prevSide,
+            profile,
+          };
+        }
+        return;
+      }
     }
     // Handle curve handle dragging for roads/pathways
     const curveHandle = target?.closest?.('[data-index].curve-handle');
@@ -890,6 +980,10 @@ export function mountEditor(container, ctx) {
     }
     if (state.tool === 'wand') {
       if (canWrite) void runMagicWand(v);
+      return;
+    }
+    if (state.tool === 'roadwand') {
+      if (canWrite) void runRoadMagicWand(v);
       return;
     }
     if (state.tool === 'road' || state.tool === 'pathway') {
@@ -979,7 +1073,30 @@ export function mountEditor(container, ctx) {
     const d = state.drag;
     if (state.draft) scheduleOverlayRender();
     if (!d) return;
-    if (d.kind === 'grave-width' && canWrite) {
+    if (d.kind === 'road-width' && canWrite) {
+      const el = resolve(doc, d.id);
+      if (!el) return;
+      const points = getPathPoints(el);
+      const p = d.profile[d.index];
+      if (!p) return;
+      const prev = points[Math.max(0, d.index - 1)];
+      const next = points[Math.min(points.length - 1, d.index + 1)];
+      const dx = next.x - prev.x;
+      const dy = next.y - prev.y;
+      const length = Math.hypot(dx, dy);
+      if (!length) return;
+      const nx = -dy / length;
+      const ny = dx / length;
+      const deltaX = v.x - p.x;
+      const deltaY = v.y - p.y;
+      const projected = (deltaX * nx + deltaY * ny) * (d.side === 'left' ? 1 : -1);
+      p[d.side] = Math.max(0, projected);
+      p.locked = true;
+      el.setAttribute('data-road-profile', serializeRoadProfile(d.profile));
+      el.setAttribute(`data-road-width-${d.side}`, String(Math.max(0, projected)));
+      d.last = v;
+      scheduleOverlayRender();
+    } else if (d.kind === 'grave-width' && canWrite) {
       // Calculate width change from horizontal drag
       const dx = v.x - d.last.x;
       if (dx === 0) return;
@@ -1072,7 +1189,31 @@ export function mountEditor(container, ctx) {
 
   function onUp() {
     if (state.drag) {
-      if (state.drag.kind === 'grave-width' && canWrite && state.selectedRow) {
+      if (state.drag.kind === 'road-width' && canWrite) {
+        const d = state.drag;
+        const nextProfile = serializeRoadProfile(d.profile);
+        commit(
+          {
+            label: t('roadWidthLeft'),
+            do(target) {
+              const el = resolve(target, d.id);
+              if (el) {
+                el.setAttribute('data-road-profile', nextProfile);
+                el.setAttribute(`data-road-width-${d.side}`, String(d.profile[d.index][d.side]));
+              }
+            },
+            undo(target) {
+              const el = resolve(target, d.id);
+              if (el) {
+                el.setAttribute('data-road-profile', d.prevProfile);
+                if (d.prevSide === null) el.removeAttribute(`data-road-width-${d.side}`);
+                else el.setAttribute(`data-road-width-${d.side}`, d.prevSide);
+              }
+            },
+          },
+          { skipPanels: false },
+        );
+      } else if (state.drag.kind === 'grave-width' && canWrite && state.selectedRow) {
         // Finalize grave width change - calculate new widths based on drag
         const rowEl = resolve(doc, state.selectedRow);
         if (rowEl) {
@@ -1104,6 +1245,7 @@ export function mountEditor(container, ctx) {
   /** Fewest points a draft needs before it can close (a path is a polyline). */
   function minDraftPoints() {
     if (state.tool === 'scale' || state.tool === 'north') return 2;
+    if (state.tool === 'road' || state.tool === 'pathway' || state.tool === 'roadwand') return 2;
     return state.tool === 'feature' && state.featureKind === 'path' ? 2 : 3;
   }
 
@@ -1774,6 +1916,51 @@ export function mountEditor(container, ctx) {
     renderPanels();
   }
 
+  async function runRoadMagicWand(v) {
+    const patch = await samplePatchAsync(v, 450);
+    if (!patch) {
+      showBanner(t('roadWandNoRoad'));
+      return;
+    }
+    const res = detectRoadFromPatch(
+      patch.gray,
+      patch.w,
+      patch.h,
+      patch.bx - patch.originBx,
+      patch.by - patch.originBy,
+    );
+    if (!res) {
+      showBanner(t('roadWandNoRoad'));
+      return;
+    }
+    const scale = patch.item.scale || 1;
+    state.draft = res.points.map((c) => ({
+      x: patch.item.dx + (patch.originBx + c.x) * scale,
+      y: patch.item.dy + (patch.originBy + c.y) * scale,
+    }));
+    state.draftClosed = true;
+    const profile = res.profile.map((p) => ({
+      x: patch.item.dx + (patch.originBx + p.x) * scale,
+      y: patch.item.dy + (patch.originBy + p.y) * scale,
+      left: res.left * scale,
+      right: res.right * scale,
+      confidence: res.confidence,
+      locked: false,
+    }));
+    state.wandProposal = {
+      isPair: false,
+      graveCount: 0,
+      road: true,
+      left: res.left * scale,
+      right: res.right * scale,
+      confidence: res.confidence,
+      profile,
+    };
+    setStatus(t('roadWandProposed'));
+    renderOverlay();
+    renderPanels();
+  }
+
   /** Snap targets from visible, unlocked geometry (cached per doc revision & tool). */
   function snapScene(excludeId) {
     if (!doc) return { vertices: [], segments: [] };
@@ -2141,7 +2328,7 @@ export function mountEditor(container, ctx) {
         text: t('toolGPS'),
         onclick: () => setTool('gps'),
       }),
-      ...['line', 'pair', 'wand', 'grave', 'feature', 'road', 'pathway'].map((tool) =>
+      ...['line', 'pair', 'wand', 'roadwand', 'grave', 'feature', 'road', 'pathway'].map((tool) =>
         el('button', {
           type: 'button',
           'data-tool': tool,
@@ -2151,6 +2338,7 @@ export function mountEditor(container, ctx) {
               line: 'toolLine',
               pair: 'toolPair',
               wand: 'toolWand',
+              roadwand: 'toolRoadWand',
               grave: 'toolGrave',
               feature: 'toolFeature',
               road: 'toolRoad',
