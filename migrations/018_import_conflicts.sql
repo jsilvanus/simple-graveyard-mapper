@@ -46,6 +46,27 @@ CREATE INDEX idx_import_conflicts_session ON graveyard_import_conflicts(import_s
 CREATE INDEX idx_import_conflicts_status ON graveyard_import_conflicts(status);
 CREATE INDEX idx_import_conflicts_element ON graveyard_import_conflicts(element_id);
 
+-- Row-level security for import conflicts
+ALTER TABLE graveyard_import_conflicts ENABLE ROW LEVEL SECURITY;
+ALTER TABLE graveyard_import_conflicts FORCE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS import_conflicts_read ON graveyard_import_conflicts;
+CREATE POLICY import_conflicts_read ON graveyard_import_conflicts FOR SELECT
+  USING (tenant_id = app_tenant_id());
+
+DROP POLICY IF EXISTS import_conflicts_insert ON graveyard_import_conflicts;
+CREATE POLICY import_conflicts_insert ON graveyard_import_conflicts FOR INSERT
+  WITH CHECK (tenant_id = app_tenant_id());
+
+DROP POLICY IF EXISTS import_conflicts_update ON graveyard_import_conflicts;
+CREATE POLICY import_conflicts_update ON graveyard_import_conflicts FOR UPDATE
+  USING (tenant_id = app_tenant_id())
+  WITH CHECK (tenant_id = app_tenant_id());
+
+DROP POLICY IF EXISTS import_conflicts_delete ON graveyard_import_conflicts;
+CREATE POLICY import_conflicts_delete ON graveyard_import_conflicts FOR DELETE
+  USING (tenant_id = app_tenant_id());
+
 -- Import sessions table (tracks each import operation)
 CREATE TABLE graveyard_import_sessions (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -80,6 +101,27 @@ CREATE TABLE graveyard_import_sessions (
 CREATE INDEX idx_import_sessions_graveyard ON graveyard_import_sessions(graveyard_id);
 CREATE INDEX idx_import_sessions_status ON graveyard_import_sessions(status);
 CREATE INDEX idx_import_sessions_created_at ON graveyard_import_sessions(created_at DESC);
+
+-- Row-level security for import sessions
+ALTER TABLE graveyard_import_sessions ENABLE ROW LEVEL SECURITY;
+ALTER TABLE graveyard_import_sessions FORCE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS import_sessions_read ON graveyard_import_sessions;
+CREATE POLICY import_sessions_read ON graveyard_import_sessions FOR SELECT
+  USING (tenant_id = app_tenant_id());
+
+DROP POLICY IF EXISTS import_sessions_insert ON graveyard_import_sessions;
+CREATE POLICY import_sessions_insert ON graveyard_import_sessions FOR INSERT
+  WITH CHECK (tenant_id = app_tenant_id());
+
+DROP POLICY IF EXISTS import_sessions_update ON graveyard_import_sessions;
+CREATE POLICY import_sessions_update ON graveyard_import_sessions FOR UPDATE
+  USING (tenant_id = app_tenant_id())
+  WITH CHECK (tenant_id = app_tenant_id());
+
+DROP POLICY IF EXISTS import_sessions_delete ON graveyard_import_sessions;
+CREATE POLICY import_sessions_delete ON graveyard_import_sessions FOR DELETE
+  USING (tenant_id = app_tenant_id());
 
 -- Audit trail for imports (in audit_log table)
 -- Entries recorded with action: 'map.import' and details containing import_session_id
