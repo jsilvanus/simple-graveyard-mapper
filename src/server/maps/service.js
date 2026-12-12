@@ -306,3 +306,115 @@ export async function saveWorkingText(
   });
   return { ...saved, sha256: sha256Hex(prepared.text), validation: prepared.validation };
 }
+
+/**
+ * Save working copy as a draft snapshot.
+ * @param {import('pg').PoolClient} client
+ * @param {{ tenantId: string, graveyardId: string, userSub: string, svgText?: string, note?: string }} input
+ * @returns {Promise<{ id: string, draft_no: number, sha256: string, validation: any }>}
+ */
+export async function saveDraft(client, { tenantId, graveyardId, userSub, svgText, note = '' }) {
+  let svg;
+  let validation;
+  if (svgText) {
+    const prepared = prepareSvg(svgText);
+    svg = prepared.text;
+    validation = prepared.validation;
+  } else {
+    // Use current working copy
+    const working = await findWorking(client, graveyardId);
+    if (!working) throw new HttpError(409, 'No working copy to save as draft');
+    svg = working.svg;
+    const { validation: v } = inspectStored(svg);
+    validation = v;
+  }
+
+  const { rows: next } = await client.query(
+    `SELECT COALESCE(MAX(draft_no), 0) + 1 AS draft_no FROM map_drafts WHERE graveyard_id = $1`,
+    [graveyardId],
+  );
+  const draftNo = next[0].draft_no;
+  const sha = sha256Hex(svg);
+
+  const { rows: inserted } = await client.query(
+    `INSERT INTO map_drafts
+       (tenant_id, graveyard_id, draft_no, svg, sha256, note, created_by)
+     VALUES ($1, $2, $3, $4, $5, $6, $7)
+     RETURNING id, draft_no, created_by, created_at`,
+    [tenantId, graveyardId, draftNo, svg, sha, note, userSub],
+  );
+
+  return { ...inserted[0], sha256: sha, validation };
+}
+
+/**
+ * List all draft versions for a graveyard.
+ * @param {import('pg').PoolClient} client
+ * @param {string} graveyardId
+ * @returns {Promise<Array<{ id: string, draft_no: number, sha256: string, note: string, created_by: string, created_at: Date }>>}
+ */
+export async function listDrafts(client, graveyardId) {
+  const { rows } = await client.query(
+    `SELECT id, draft_no, sha256, note, created_by, created_at
+       FROM map_drafts WHERE graveyard_id = $1 ORDER BY draft_no DESC`,
+    [graveyardId],
+  );
+  return rows;
+}
+
+/**
+ * Get a specific draft.
+ * @param {import('pg').PoolClient} client
+ * @param {string} graveyardId
+ * @param {number} draftNo
+ * @returns {Promise<{ id: string, svg: string, draft_no: number, sha256: string, note: string, created_by: string, created_at: Date } | null>}
+ */
+export async function findDraft(client, graveyardId, draftNo) {
+  const { rows } = await client.query(
+    `SELECT id, svg, draft_no, sha256, note, created_by, created_at
+       FROM map_drafts WHERE graveyard_id = $1 AND draft_no = $2`,
+    [graveyardId, draftNo],
+  );
+  return rows[0] || null;
+}
+
+/**
+ * Publish a draft version (creates a published version from the draft).
+ * @param {import('pg').PoolClient} client
+ * @param {{ tenantId: string, graveyardId: string, userSub: string, draftNo: number, note: string }} input
+ */
+export async function publishDraft(client, { tenantId, graveyardId, userSub, draftNo, note }) {
+  const draft = await findDraft(client, graveyardId, draftNo);
+  if (!draft) throw new HttpError(404, `Draft ${draftNo} not found`);
+
+  const { doc, validation } = inspectStored(draft.svg);
+  if (validation.errors.length > 0) {
+    throw new HttpError(422, 'The draft has validation errors and was not published', {
+      details: { errors: validation.errors, warnings: validation.warnings },
+    });
+  }
+
+  const text = serialize(doc);
+  const sha256 = sha256Hex(text);
+  const { rows: next } = await client.query(
+    `SELECT COALESCE(MAX(version_no), 0) + 1 AS version_no FROM map_versions WHERE graveyard_id = $1`,
+    [graveyardId],
+  );
+  const versionNo = next[0].version_no;
+
+  const { rows: inserted } = await client.query(
+    `INSERT INTO map_versions
+       (tenant_id, graveyard_id, version_no, svg, sha256, note, created_by, published_from_draft_no)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+     RETURNING id, version_no, sha256, note, created_by, created_at`,
+    [tenantId, graveyardId, versionNo, text, sha256, note, userSub, draftNo],
+  );
+
+  await rebuildIndex(client, { tenantId, graveyardId, versionNo, doc });
+  await client.query('UPDATE map_working_copies SET base_version_no = $2 WHERE graveyard_id = $1', [
+    graveyardId,
+    versionNo,
+  ]);
+
+  return { version: inserted[0], sha256, warnings: validation.warnings };
+}

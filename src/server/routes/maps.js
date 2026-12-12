@@ -18,6 +18,10 @@ import {
   publishWorking,
   rollbackToVersion,
   saveWorkingText,
+  saveDraft,
+  listDrafts,
+  findDraft,
+  publishDraft,
 } from '../maps/service.js';
 
 /** Largest SVG body the save route accepts (the SVG core refuses anything above 5 MB). */
@@ -32,6 +36,18 @@ const saveSchema = z.object({
   lock_version: z.number().int().min(0),
 });
 const publishSchema = z.object({
+  note: z.string().trim().max(500, 'must be at most 500 characters').default(''),
+});
+const draftSchema = z.object({
+  svg: z
+    .string()
+    .min(1, 'is required')
+    .max(6 * 1024 * 1024, 'must be at most 6 MB')
+    .optional(),
+  note: z.string().trim().max(500, 'must be at most 500 characters').default(''),
+});
+const publishDraftSchema = z.object({
+  draft_no: z.number().int().min(1),
   note: z.string().trim().max(500, 'must be at most 500 characters').default(''),
 });
 const rollbackSchema = z.object({
@@ -212,6 +228,110 @@ export function createMapRouter({ pool, storage }) {
           action: 'map.publish',
           target: req.params.graveyard,
           after: { version_no: result.version.version_no, sha256: result.sha256 },
+        });
+        return result;
+      });
+      invalidateGraveyardMaps(req.graveyard.id);
+      res.status(201).json({ version: published.version, warnings: published.warnings });
+    }),
+  );
+
+  // Draft save endpoints
+
+  router.post(
+    `${base}/map/draft`,
+    mapRight,
+    express.json({ limit: SAVE_BODY_LIMIT }),
+    handle(async (req, res) => {
+      const body = parseBody(draftSchema, req.body);
+      const draft = await withTenant(pool, req.tenant.id, async (client) => {
+        const result = await saveDraft(client, {
+          tenantId: req.tenant.id,
+          graveyardId: req.graveyard.id,
+          userSub: req.user.sub,
+          svgText: body.svg,
+          note: body.note,
+        });
+        await record(client, {
+          tenantId: req.tenant.id,
+          graveyardId: req.graveyard.id,
+          actorSub: req.user.sub,
+          action: 'map.draft-save',
+          target: req.params.graveyard,
+          after: {
+            draft_no: result.draft_no,
+            sha256: result.sha256,
+          },
+        });
+        return result;
+      });
+      res.status(201).json({ draft_no: draft.draft_no, sha256: draft.sha256, validation: draft.validation });
+    }),
+  );
+
+  router.get(
+    `${base}/map/drafts`,
+    view,
+    handle(async (req, res) => {
+      const drafts = await withTenant(pool, req.tenant.id, (client) =>
+        listDrafts(client, req.graveyard.id),
+      );
+      res.json({ drafts });
+    }),
+  );
+
+  router.get(
+    `${base}/map/drafts/:no`,
+    view,
+    handle(async (req, res) => {
+      const draftNo = versionParam(req.params.no);
+      const draft = await withTenant(pool, req.tenant.id, (client) =>
+        findDraft(client, req.graveyard.id, draftNo),
+      );
+      if (!draft) throw new HttpError(404, 'Draft not found');
+      res.json({ draft });
+    }),
+  );
+
+  router.post(
+    `${base}/map/publish-draft`,
+    mapRight,
+    express.json(),
+    handle(async (req, res) => {
+      const body = parseBody(publishDraftSchema, req.body);
+      const published = await withTenant(pool, req.tenant.id, async (client) => {
+        const result = await publishDraft(client, {
+          tenantId: req.tenant.id,
+          graveyardId: req.graveyard.id,
+          userSub: req.user.sub,
+          draftNo: body.draft_no,
+          note: body.note,
+        });
+        
+        // Promote PNG preview to permanent (if same content) or regenerate as permanent
+        const { promotePreviewToPermanent, generatePreview } = await import('../previews/job.js');
+        try {
+          const promoted = await promotePreviewToPermanent(client, req.graveyard.id, result.svg);
+          if (!promoted.promoted && !promoted.reusingExisting) {
+            // Generate new permanent preview for published version
+            await generatePreview(pool, req.tenant.id, req.graveyard.id, {
+              version: 'published',
+              isPublished: true,
+              generatedBy: req.user.sub,
+            });
+          }
+        } catch (err) {
+          // PNG generation errors should not block publish
+          req.log?.warn({ err, graveyardId: req.graveyard.id }, 'preview generation failed on publish');
+        }
+        
+        await record(client, {
+          tenantId: req.tenant.id,
+          graveyardId: req.graveyard.id,
+          actorSub: req.user.sub,
+          action: 'map.publish-draft',
+          target: req.params.graveyard,
+          after: { draft_no: body.draft_no, version_no: result.version.version_no, sha256: result.sha256 },
         });
         return result;
       });
