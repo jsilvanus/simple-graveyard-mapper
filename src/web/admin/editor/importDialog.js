@@ -5,7 +5,55 @@
 
 import { api } from '../api.js';
 import { t } from '../../shared/i18n/index.js';
-import { el } from '../ui/el.js';
+
+// Helper to create elements with attributes and children
+function el(tag, attrs = {}, children = []) {
+  const element = document.createElement(tag);
+
+  if (typeof attrs === 'string') {
+    // If second arg is string, it's the text content
+    element.textContent = attrs;
+  } else if (typeof attrs === 'object') {
+    // Handle attributes
+    for (const [key, value] of Object.entries(attrs)) {
+      if (key === 'text') {
+        element.textContent = value;
+      } else if (key === 'innerHTML') {
+        element.innerHTML = value;
+      } else if (key === 'style' && typeof value === 'object') {
+        Object.assign(element.style, value);
+      } else if (key.startsWith('on')) {
+        element[key] = value;
+      } else if (key === 'class') {
+        element.className = value;
+      } else {
+        element.setAttribute(key, value);
+      }
+    }
+  }
+
+  // Handle children (second or third argument)
+  if (Array.isArray(children)) {
+    for (const child of children) {
+      if (child instanceof Node) {
+        element.appendChild(child);
+      } else if (typeof child === 'string') {
+        element.appendChild(document.createTextNode(child));
+      }
+    }
+  } else if (Array.isArray(attrs) && typeof attrs !== 'string') {
+    // Children as second argument (when no attrs)
+    for (const child of attrs) {
+      if (child instanceof Node) {
+        element.appendChild(child);
+      } else if (typeof child === 'string') {
+        element.appendChild(document.createTextNode(child));
+      }
+    }
+  }
+
+  return element;
+}
 
 /**
  * Create import dialog element.
