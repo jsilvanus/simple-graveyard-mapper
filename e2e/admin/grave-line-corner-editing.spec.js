@@ -25,7 +25,12 @@ test.describe.serial('grave line polygon corner editing', () => {
 
     // Create a section
     await page.getByRole('button', { name: 'Piirrä osasto (S)' }).click();
-    for (const [fx, fy] of [[0.2, 0.2], [0.8, 0.2], [0.8, 0.8], [0.2, 0.8]]) {
+    for (const [fx, fy] of [
+      [0.2, 0.2],
+      [0.8, 0.2],
+      [0.8, 0.8],
+      [0.2, 0.8],
+    ]) {
       await page.mouse.click(at(fx, fy).x, at(fx, fy).y);
     }
     await page.mouse.click(at(0.2, 0.2).x, at(0.2, 0.2).y);
@@ -34,7 +39,12 @@ test.describe.serial('grave line polygon corner editing', () => {
 
     // Create a grave row (line polygon)
     await page.getByRole('button', { name: 'Rivi', exact: true }).click();
-    for (const [fx, fy] of [[0.3, 0.3], [0.7, 0.3], [0.7, 0.5], [0.3, 0.5]]) {
+    for (const [fx, fy] of [
+      [0.3, 0.3],
+      [0.7, 0.3],
+      [0.7, 0.5],
+      [0.3, 0.5],
+    ]) {
       await page.mouse.click(at(fx, fy).x, at(fx, fy).y);
     }
     await page.mouse.click(at(0.3, 0.3).x, at(0.3, 0.3).y);
@@ -50,7 +60,7 @@ test.describe.serial('grave line polygon corner editing', () => {
     // The overlay should contain circles representing vertex handles
     const vertexHandles = page.locator('.overlay circle[data-owner*="l-D-1"]');
     const handleCount = await vertexHandles.count();
-    
+
     // Should have vertex handles (at minimum corners, plus potential edge handles)
     expect(handleCount).toBeGreaterThan(0);
 

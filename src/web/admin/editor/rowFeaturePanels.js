@@ -313,9 +313,7 @@ export function createRowFeaturePanels(deps) {
     });
     const confidence = el('span', {
       class: 'road-confidence',
-      text: proposal?.road
-        ? t('roadConfidence', { n: Math.round(proposal.confidence * 100) })
-        : '',
+      text: proposal?.road ? t('roadConfidence', { n: Math.round(proposal.confidence * 100) }) : '',
     });
 
     const updateNameField = (checked) => {
