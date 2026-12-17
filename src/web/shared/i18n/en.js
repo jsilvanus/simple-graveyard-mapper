@@ -428,6 +428,7 @@ export const strings = {
   draftTitle: 'Save a draft snapshot',
   draftNote: 'Note',
   draftSaved: 'Draft saved.',
+  requestId: 'Request ID',
   publish: 'Publish',
   publishTitle: 'Publish a version',
   publishNote: 'Note',

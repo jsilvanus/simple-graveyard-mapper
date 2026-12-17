@@ -131,6 +131,7 @@ async function loadUserActivity(tenant, graveyardId, container) {
         if (!userMap.has(edit.user_id)) {
           userMap.set(edit.user_id, {
             userId: edit.user_id,
+            userName: edit.user_name ?? null,
             lastEdit: edit.created_at,
             recentElements: [],
             editCount: 0,
@@ -196,14 +197,7 @@ function createUserIndicator(user) {
     flex-shrink: 0;
     animation: pulse 2s infinite;
   `;
-  avatar.innerHTML = `
-    <style>
-      @keyframes pulse {
-        0%, 100% { opacity: 1; }
-        50% { opacity: 0.5; }
-      }
-    </style>
-  `;
+  avatar.classList.add('active-user-avatar');
 
   // User info
   const info = document.createElement('div');
@@ -220,7 +214,7 @@ function createUserIndicator(user) {
     overflow: hidden;
     text-overflow: ellipsis;
   `;
-  userId.textContent = formatUserId(user.userId);
+  userId.textContent = user.userName ? formatUserName(user.userName) : formatUserId(user.userId);
 
   const activity = document.createElement('div');
   activity.style.cssText = `
@@ -246,6 +240,10 @@ function createUserIndicator(user) {
  * @param {string} userId
  * @returns {string}
  */
+function formatUserName(name) {
+  return name.trim().slice(0, 80) || 'Unknown';
+}
+
 function formatUserId(userId) {
   if (!userId) return 'Unknown';
 

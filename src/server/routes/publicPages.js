@@ -27,7 +27,7 @@ import { applyLangChoice, requestLang } from '../i18n/request.js';
 export const PUBLIC_PAGE_CSP = [
   "default-src 'self'",
   "img-src 'self' data:",
-  "style-src 'self'",
+  "style-src 'self' 'unsafe-inline'",
   "script-src 'self'",
   "connect-src 'self'",
   'frame-ancestors *',
@@ -37,7 +37,7 @@ export const PUBLIC_PAGE_CSP = [
 export const PUBLIC_PAGE_NO_EMBED_CSP = [
   "default-src 'self'",
   "img-src 'self' data:",
-  "style-src 'self'",
+  "style-src 'self' 'unsafe-inline'",
   "script-src 'self'",
   "connect-src 'self'",
   "frame-ancestors 'none'",

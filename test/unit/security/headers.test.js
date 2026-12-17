@@ -60,14 +60,15 @@ describe('security headers', () => {
     });
     after(async () => app.close());
 
-    it('admin page: CSP without unsafe-inline and frame-ancestors none', async () => {
+    it('admin page: CSP allows dynamic styles but blocks inline scripts and frames', async () => {
       const res = await fetch(`${app.base}/admin/`);
       assert.equal(res.status, 401);
       const csp = res.headers.get('content-security-policy');
       assert.match(csp, /script-src 'self'(;|$)/);
       assert.match(csp, /style-src 'self'(;|$)/);
       assert.match(csp, /frame-ancestors 'none'/);
-      assert.doesNotMatch(csp, /unsafe-inline|unsafe-eval/);
+      assert.match(csp, /style-src 'self' 'unsafe-inline'/);
+      assert.doesNotMatch(csp, /script-src[^;]*unsafe-inline|unsafe-eval/);
       assert.doesNotMatch(csp, /upgrade-insecure-requests/);
     });
 

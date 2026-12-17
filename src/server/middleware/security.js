@@ -8,7 +8,9 @@ import helmet from 'helmet';
 export const DEFAULT_CSP_DIRECTIVES = Object.freeze({
   defaultSrc: ["'self'"],
   scriptSrc: ["'self'"],
-  styleSrc: ["'self'"],
+  // The editor uses dynamically generated inline styles for canvas controls.
+  // Scripts remain restricted to same-origin files.
+  styleSrc: ["'self'", "'unsafe-inline'"],
   imgSrc: ["'self'", 'data:'],
   connectSrc: ["'self'"],
   fontSrc: ["'self'"],
