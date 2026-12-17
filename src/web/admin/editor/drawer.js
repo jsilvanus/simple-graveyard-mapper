@@ -2,10 +2,11 @@
  * Persistent edge controls for the editor's side drawers.
  */
 
-export function initializeDrawers({ editorBody, leftPanel, rightPanel, graveyardId }) {
+export function initializeDrawers({ editorBody, leftPanel, rightPanel, tenant, graveyardId }) {
   let leftExpanded = true;
   let rightExpanded = true;
   let activeRightTab = 'properties';
+  let activeLeftTab = 'layers';
 
   const createToggle = (side, label) => {
     const button = document.createElement('button');
@@ -40,8 +41,11 @@ export function initializeDrawers({ editorBody, leftPanel, rightPanel, graveyard
   update();
 
   function decorateRightPanel() {
-    const header = document.createElement('div');
-    header.className = 'right-panel-tabs';
+    let header = rightPanel.querySelector('.right-panel-tabs');
+    if (!header) {
+      header = document.createElement('div');
+      header.className = 'right-panel-tabs';
+    }
     const properties = document.createElement('button');
     properties.type = 'button';
     properties.className = 'panel-tab';
@@ -50,19 +54,27 @@ export function initializeDrawers({ editorBody, leftPanel, rightPanel, graveyard
     history.type = 'button';
     history.className = 'panel-tab';
     history.textContent = 'History';
+    const validation = document.createElement('button');
+    validation.type = 'button';
+    validation.className = 'panel-tab';
+    validation.textContent = 'Tarkistus';
 
     const showProperties = () => {
       activeRightTab = 'properties';
       properties.classList.add('active');
       history.classList.remove('active');
+      validation.classList.remove('active');
       for (const child of rightPanel.children) {
-        if (child !== header) child.style.display = child.classList.contains('edit-history-panel') ? 'none' : '';
+        if (child !== header) {
+          child.style.display = child.classList.contains('right-properties-panel') ? '' : 'none';
+        }
       }
     };
     const showHistory = async () => {
       activeRightTab = 'history';
       properties.classList.remove('active');
       history.classList.add('active');
+      validation.classList.remove('active');
       for (const child of rightPanel.children) {
         if (child !== header) child.style.display = 'none';
       }
@@ -70,24 +82,78 @@ export function initializeDrawers({ editorBody, leftPanel, rightPanel, graveyard
       if (!historyPanel) {
         const { createEditHistoryPanel } = await import('./editHistory.js');
         if (activeRightTab !== 'history') return;
-        historyPanel = createEditHistoryPanel(graveyardId);
+        historyPanel = createEditHistoryPanel(tenant, graveyardId);
         rightPanel.append(historyPanel);
       }
       historyPanel.style.display = '';
     };
+    const showValidation = () => {
+      activeRightTab = 'validation';
+      properties.classList.remove('active');
+      history.classList.remove('active');
+      validation.classList.add('active');
+      for (const child of rightPanel.children) {
+        if (child !== header) {
+          child.style.display = child.classList.contains('validation-panel') ? '' : 'none';
+        }
+      }
+    };
 
     properties.addEventListener('click', showProperties);
     history.addEventListener('click', () => void showHistory());
-    header.append(properties, history);
-    rightPanel.prepend(header);
+    validation.addEventListener('click', showValidation);
+    header.replaceChildren(properties, history, validation);
+    if (!header.parentElement) rightPanel.prepend(header);
     if (activeRightTab === 'history') void showHistory();
+    else if (activeRightTab === 'validation') showValidation();
     else showProperties();
+  }
+
+  function decorateLeftPanel() {
+    let header = leftPanel.querySelector('.left-panel-tabs');
+    if (!header) {
+      header = document.createElement('div');
+      header.className = 'left-panel-tabs';
+    }
+
+    const tabs = [
+      ['layers', 'Tasot'],
+      ['background', 'Taustakuvat'],
+      ['commands', 'Komennot'],
+    ].map(([id, label]) => {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'panel-tab';
+      button.dataset.leftTab = id;
+      button.textContent = label;
+      return button;
+    });
+
+    const show = (id) => {
+      activeLeftTab = id;
+      for (const tab of tabs) tab.classList.toggle('active', tab.dataset.leftTab === id);
+      for (const child of leftPanel.children) {
+        if (child === header) continue;
+        child.style.display =
+          child.classList.contains(`left-${childClassName(id)}-panel`) ? '' : 'none';
+      }
+    };
+    const childClassName = (id) =>
+      id === 'layers' ? 'layers' : id === 'background' ? 'background' : 'commands';
+
+    tabs.forEach((tab) =>
+      tab.addEventListener('click', () => show(tab.dataset.leftTab)),
+    );
+    header.replaceChildren(...tabs);
+    if (!header.parentElement) leftPanel.prepend(header);
+    show(activeLeftTab);
   }
 
   return {
     toggleLeftPanel: () => toggle('left'),
     toggleRightPanel: () => toggle('right'),
     decorateRightPanel,
+    decorateLeftPanel,
     dispose() {
       rightPanel.querySelector('.edit-history-panel')?.dispose?.();
       leftToggle.remove();

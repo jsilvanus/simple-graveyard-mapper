@@ -3,28 +3,29 @@
  * Displays current edits and archived edits per snapshot version.
  */
 
-import { api } from '../api.js';
+import { api, mapPath } from '../api.js';
 
 const OPERATION_ICONS = {
-  CREATE: '➕',
-  DELETE: '➖',
-  MOVE: '➡️',
-  UPDATE: '✏️',
+  create: '➕',
+  delete: '➖',
+  move: '➡️',
+  update: '✏️',
 };
 
 const OPERATION_LABELS = {
-  CREATE: 'Created',
-  DELETE: 'Deleted',
-  MOVE: 'Moved',
-  UPDATE: 'Updated',
+  create: 'Created',
+  delete: 'Deleted',
+  move: 'Moved',
+  update: 'Updated',
 };
 
 /**
  * Create the edit history panel.
+ * @param {string} tenant - Tenant ID
  * @param {string} graveyardId - Graveyard ID
  * @returns {HTMLElement}
  */
-export function createEditHistoryPanel(graveyardId) {
+export function createEditHistoryPanel(tenant, graveyardId) {
   const panel = document.createElement('div');
   panel.className = 'edit-history-panel';
   panel.style.cssText = `
@@ -90,7 +91,7 @@ export function createEditHistoryPanel(graveyardId) {
 
   // Archived edits container
   const archivedEdits = document.createElement('div');
-  currentEdits.className = 'edit-history-archived';
+  archivedEdits.className = 'edit-history-archived';
   archivedEdits.style.display = 'none';
 
   content.append(currentEdits, archivedEdits);
@@ -98,8 +99,8 @@ export function createEditHistoryPanel(graveyardId) {
   panel.append(tabs, content);
 
   // Load initial data
-  loadCurrentEdits(graveyardId, currentEdits);
-  loadArchivedEdits(graveyardId, archivedEdits);
+  loadCurrentEdits(tenant, graveyardId, currentEdits);
+  loadArchivedEdits(tenant, graveyardId, archivedEdits);
 
   // Tab switching
   currentTab.addEventListener('click', () => {
@@ -116,9 +117,15 @@ export function createEditHistoryPanel(graveyardId) {
     archivedEdits.style.display = 'block';
   });
 
+  let refreshLoading = false;
   // Auto-refresh current edits every 5 seconds
   const refreshInterval = setInterval(() => {
-    loadCurrentEdits(graveyardId, currentEdits);
+    if (!refreshLoading) {
+      refreshLoading = true;
+      loadCurrentEdits(tenant, graveyardId, currentEdits).finally(() => {
+        refreshLoading = false;
+      });
+    }
   }, 5000);
 
   // Cleanup function
@@ -134,11 +141,12 @@ export function createEditHistoryPanel(graveyardId) {
  * @param {string} graveyardId
  * @param {HTMLElement} container
  */
-async function loadCurrentEdits(graveyardId, container) {
+async function loadCurrentEdits(tenant, graveyardId, container) {
   try {
-    const response = await api(`/api/graveyard/${graveyardId}/map/history?limit=50&page=0`);
+    const base = mapPath(tenant, graveyardId);
+    const response = await api(`${base}map/history?limit=50&page=0`);
 
-    if (!response.success) {
+    if (!Array.isArray(response.edits)) {
       showError(container, 'Failed to load edit history');
       return;
     }
@@ -167,17 +175,17 @@ async function loadCurrentEdits(graveyardId, container) {
       font-size: 0.85em;
       color: var(--mute);
     `;
-    summary.textContent = `${response.totalEdits} total edits`;
+    summary.textContent = `${response.totalCount} total edits`;
     container.append(summary);
 
     // Add individual edits
     for (const edit of response.edits) {
-      const editEl = createEditElement(edit);
+      const editEl = createEditElement(edit, false, tenant, graveyardId);
       container.append(editEl);
     }
 
     // Add checkpoint button if edits > 20
-    if (response.totalEdits >= 20) {
+    if (response.totalCount >= 20) {
       const checkpointBtn = document.createElement('button');
       checkpointBtn.style.cssText = `
         width: 100%;
@@ -191,8 +199,13 @@ async function loadCurrentEdits(graveyardId, container) {
         font-size: 0.85em;
       `;
       checkpointBtn.textContent = 'Create Checkpoint';
-      checkpointBtn.addEventListener('click', () => {
-        createCheckpoint(graveyardId, container);
+      checkpointBtn.addEventListener('click', async () => {
+        checkpointBtn.disabled = true;
+        try {
+          await createCheckpoint(tenant, graveyardId, container);
+        } finally {
+          checkpointBtn.disabled = false;
+        }
       });
       container.append(checkpointBtn);
     }
@@ -206,7 +219,7 @@ async function loadCurrentEdits(graveyardId, container) {
  * @param {string} graveyardId
  * @param {HTMLElement} container
  */
-async function loadArchivedEdits(graveyardId, container) {
+async function loadArchivedEdits(tenant, graveyardId, container) {
   try {
     container.innerHTML = '';
 
@@ -238,7 +251,7 @@ async function loadArchivedEdits(graveyardId, container) {
     container.append(selector);
 
     // Load available versions
-    loadVersions(graveyardId, dropdown, container);
+    loadVersions(tenant, graveyardId, dropdown, container);
   } catch (err) {
     showError(container, `Error: ${err.message}`);
   }
@@ -250,11 +263,12 @@ async function loadArchivedEdits(graveyardId, container) {
  * @param {HTMLElement} dropdown
  * @param {HTMLElement} editContainer
  */
-async function loadVersions(graveyardId, dropdown, editContainer) {
+async function loadVersions(tenant, graveyardId, dropdown, editContainer) {
   try {
-    const response = await api(`/api/graveyard/${graveyardId}/map/versions`);
+    const base = mapPath(tenant, graveyardId);
+    const response = await api(`${base}map/versions`);
 
-    if (!response.success || !response.versions || response.versions.length === 0) {
+    if (!Array.isArray(response.versions) || response.versions.length === 0) {
       const noVersions = document.createElement('option');
       noVersions.value = '';
       noVersions.textContent = 'No archived versions yet';
@@ -281,15 +295,15 @@ async function loadVersions(graveyardId, dropdown, editContainer) {
     // Add version options
     for (const version of response.versions) {
       const option = document.createElement('option');
-      option.value = version.id;
-      option.textContent = `v${version.version_number} (${version.edit_count} edits, ${formatTime(version.created_at)})`;
+      option.value = version.id ?? version.version_no ?? version.version_number;
+      option.textContent = `v${version.version_number ?? version.version_no} (${version.edit_count ?? 0} edits, ${formatTime(version.created_at)})`;
       dropdown.append(option);
     }
 
     // Handle version selection
     dropdown.addEventListener('change', () => {
       if (dropdown.value) {
-        loadArchivedEditsForVersion(graveyardId, dropdown.value, editContainer);
+        loadArchivedEditsForVersion(tenant, graveyardId, dropdown.value, editContainer);
       }
     });
   } catch (err) {
@@ -303,13 +317,14 @@ async function loadVersions(graveyardId, dropdown, editContainer) {
  * @param {string} versionId
  * @param {HTMLElement} container
  */
-async function loadArchivedEditsForVersion(graveyardId, versionId, container) {
+async function loadArchivedEditsForVersion(tenant, graveyardId, versionId, container) {
   try {
+    const base = mapPath(tenant, graveyardId);
     const response = await api(
-      `/api/graveyard/${graveyardId}/map/versions/${versionId}/edits?limit=50&page=0`,
+      `${base}map/versions/${encodeURIComponent(versionId)}/edits?limit=50&page=0`,
     );
 
-    if (!response.success) {
+    if (!Array.isArray(response.edits)) {
       showError(container, 'Failed to load archived edits');
       return;
     }
@@ -349,7 +364,7 @@ async function loadArchivedEditsForVersion(graveyardId, versionId, container) {
 
     // Add individual edits
     for (const edit of response.edits) {
-      const editEl = createEditElement(edit, true); // true = archived (no undo button)
+      const editEl = createEditElement(edit, true, tenant, graveyardId); // true = archived (no undo button)
       editsDiv.append(editEl);
     }
   } catch (err) {
@@ -363,7 +378,8 @@ async function loadArchivedEditsForVersion(graveyardId, versionId, container) {
  * @param {boolean} isArchived - Whether this is an archived edit (no undo)
  * @returns {HTMLElement}
  */
-function createEditElement(edit, isArchived = false) {
+function createEditElement(edit, isArchived = false, tenant, graveyardId) {
+  const normalizedOperation = String(edit.operation || '').toLowerCase();
   const el = document.createElement('div');
   el.className = 'edit-history-item';
   el.style.cssText = `
@@ -384,11 +400,11 @@ function createEditElement(edit, isArchived = false) {
   `;
 
   const icon = document.createElement('span');
-  icon.textContent = OPERATION_ICONS[edit.operation] || '•';
+  icon.textContent = OPERATION_ICONS[normalizedOperation] || '•';
   icon.style.fontSize = '0.9em';
 
   const operationLabel = document.createElement('strong');
-  operationLabel.textContent = OPERATION_LABELS[edit.operation] || edit.operation;
+  operationLabel.textContent = OPERATION_LABELS[normalizedOperation] || edit.operation;
   operationLabel.style.cssText = `
     flex: 1;
     color: var(--text);
@@ -425,7 +441,7 @@ function createEditElement(edit, isArchived = false) {
   el.append(header, element);
 
   // Add undo button only for current edits (not archived)
-  if (!isArchived && ['CREATE', 'DELETE', 'MOVE'].includes(edit.operation)) {
+  if (!isArchived && ['create', 'delete', 'move', 'update'].includes(normalizedOperation)) {
     const undoBtn = document.createElement('button');
     undoBtn.style.cssText = `
       margin-top: 0.3em;
@@ -438,20 +454,20 @@ function createEditElement(edit, isArchived = false) {
       color: var(--mute);
     `;
     undoBtn.textContent = 'Undo';
-    undoBtn.addEventListener('click', () => {
-      // Need to pass graveyardId through - this is set via panel context
-      const graveyardId = document.body.dataset.graveyardId;
-      if (graveyardId) {
-        undoEdit(graveyardId, edit.id, () => {
-          // Reload current edits after successful undo
-          const container = document.querySelector('.edit-history-current');
-          if (container) {
-            const graveyardIdFromPanel = container.closest('.edit-history-panel')?._graveyardId;
-            if (graveyardIdFromPanel) {
-              loadCurrentEdits(graveyardIdFromPanel, container);
+    undoBtn.addEventListener('click', async () => {
+      if (tenant && graveyardId) {
+        undoBtn.disabled = true;
+        try {
+          await undoEdit(tenant, graveyardId, edit.id, () => {
+            // Reload current edits after successful undo
+            const container = document.querySelector('.edit-history-current');
+            if (container) {
+              loadCurrentEdits(tenant, graveyardId, container);
             }
-          }
-        });
+          });
+        } finally {
+          undoBtn.disabled = false;
+        }
       }
     });
     el.append(undoBtn);
@@ -513,13 +529,14 @@ function showError(container, message) {
  * @param {string} graveyardId
  * @param {HTMLElement} container
  */
-async function createCheckpoint(graveyardId, container) {
+async function createCheckpoint(tenant, graveyardId, container) {
   try {
-    const response = await api(`/api/graveyard/${graveyardId}/map/checkpoint`, {
+    const base = mapPath(tenant, graveyardId);
+    const response = await api(`${base}map/checkpoint`, {
       method: 'POST',
     });
 
-    if (response.success) {
+    if (response.new_version_number) {
       const msg = document.createElement('div');
       msg.style.cssText = `
         background: var(--success);
@@ -529,14 +546,14 @@ async function createCheckpoint(graveyardId, container) {
         margin-bottom: 0.5em;
         font-size: 0.85em;
       `;
-      msg.textContent = `✓ Checkpoint created (v${response.newVersionNumber})`;
+      msg.textContent = `✓ Checkpoint created (v${response.new_version_number})`;
       container.insertBefore(msg, container.firstChild);
 
       // Remove after 3 seconds
       setTimeout(() => msg.remove(), 3000);
 
       // Reload
-      loadCurrentEdits(graveyardId, container);
+      loadCurrentEdits(tenant, graveyardId, container);
     }
   } catch (err) {
     showError(container, `Checkpoint failed: ${err.message}`);
@@ -549,13 +566,14 @@ async function createCheckpoint(graveyardId, container) {
  * @param {number} editId
  * @param {function} onSuccess - Callback when undo succeeds
  */
-async function undoEdit(graveyardId, editId, onSuccess) {
+async function undoEdit(tenant, graveyardId, editId, onSuccess) {
   try {
-    const response = await api(`/api/graveyard/${graveyardId}/map/undo/${editId}`, {
+    const base = mapPath(tenant, graveyardId);
+    const response = await api(`${base}map/undo/${encodeURIComponent(editId)}`, {
       method: 'POST',
     });
 
-    if (response.success) {
+    if (response.undo_edit_id) {
       const msg = document.createElement('div');
       msg.style.cssText = `
         background: #4caf50;

@@ -1566,6 +1566,15 @@ input[type='color']:disabled {
   flex: 1;
 }
 
+.left-panel-tabs {
+  display: flex;
+  gap: 0.2em;
+  padding: 0.35em;
+  border-bottom: 1px solid var(--line);
+  background: var(--panel);
+  overflow-x: auto;
+}
+
 .panel-tab {
   padding: 0.2em 0.5em;
   border: none;
