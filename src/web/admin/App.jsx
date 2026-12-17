@@ -14,6 +14,7 @@ export function App() {
   const [status, setStatus] = useState('loading');
   const [lang, setLangState] = useState(() => getLang());
   const [hash, setHash] = useState(() => window.location.hash);
+  const [uiHidden, setUiHidden] = useState(false);
 
   const loadMe = useCallback(async () => {
     try {
@@ -182,8 +183,14 @@ export function App() {
 
   return (
     <>
-      <Header me={me} lang={lang} onLangChange={setLangState} />
-      {nav}
+      <Header
+        me={me}
+        lang={lang}
+        onLangChange={setLangState}
+        uiHidden={uiHidden}
+        onUiToggle={() => setUiHidden(!uiHidden)}
+      />
+      {!uiHidden && nav}
       {content}
     </>
   );
