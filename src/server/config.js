@@ -245,6 +245,19 @@ export function loadConfig(env = process.env) {
   const retentionDisabled = readBool('RETENTION_DISABLED', false);
   const gatePassword = read('GATE_PASSWORD');
 
+  const discoveryEnabled = readBool('DISCOVERY_ENABLED', !isProduction || !!read('TUNNUS_URL'));
+  const tunnus = Object.freeze({
+    url: readUrl('TUNNUS_URL') ?? 'https://tunnus.riihimaenseurakunta.fi',
+    enabled: discoveryEnabled,
+    environment: read('DISCOVERY_ENVIRONMENT'),
+  });
+  if (discoveryEnabled && !oidc.clientId) {
+    problems.push('OIDC_CLIENT_ID is required when discovery registration is enabled');
+  }
+  if (discoveryEnabled && !oidc.clientSecret) {
+    problems.push('OIDC_CLIENT_SECRET is required when discovery registration is enabled');
+  }
+
   if (problems.length > 0) throw new ConfigError(problems);
 
   return Object.freeze({
@@ -258,6 +271,7 @@ export function loadConfig(env = process.env) {
     gatePassword,
     auth: Object.freeze({ mode: authMode, adminPassword, oidc }),
     mcp: Object.freeze({ oauthIssuer: mcpOauthIssuer }),
+    tunnus,
     storage: Object.freeze({
       driver: storageDriver,
       localDir: read('STORAGE_LOCAL_DIR') ?? './data/assets',
