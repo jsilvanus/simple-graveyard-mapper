@@ -63,7 +63,7 @@ import {
   requestDeviceGPS,
   parseGPS,
 } from '../core/gpsOps.js';
-import { generateGravesForRow, loadGraveWidthsFromRow } from '../core/graveOps.js';
+import { getGraveLayout, generateGravesForRow, loadGraveWidthsFromRow } from '../core/graveOps.js';
 import { calculateCascadingUpdates } from '../core/rowCascadeOps.js';
 import { createCanvas, parseForCanvas } from './canvas.js';
 import { createCollaborativeIndicator } from './collaborativeIndicators.js';
@@ -71,7 +71,6 @@ import { createSpatialSelection } from './spatialSelection.js';
 import { createExportDialog } from './exportDialog.js';
 import { createImportDialog, showImportDialog } from './importDialog.js';
 import { createConflictResolver, showConflictResolver } from './mergeConflictResolver.js';
-import { rowTicks } from '../core/lineOps.js';
 import { createRowFeaturePanels, FEATURE_TOOL_KINDS } from './rowFeaturePanels.js';
 import { toScreen } from '../core/viewport.js';
 import { initializeDrawers, markPanelsAsDrawers } from './drawer.js';
@@ -144,7 +143,7 @@ export function mountEditor(container, ctx) {
     pointer: { x: 0, y: 0 },
     snap: { vertices: true, edges: true, grid: false, ink: false, gridSize: 1 },
     visible: /** @type {Record<string, boolean>} */ ({}),
-    locked: /** @type {Set<string>} */ (new Set()),
+    locked: /** @type {Set<string>} */ (new Set(LAYER_ORDER)),
     validation: { errors: [], warnings: [] },
     bgAssets: /** @type {Map<string, { w: number, h: number }>} */ (new Map()),
     bgTilesets:
@@ -173,7 +172,6 @@ export function mountEditor(container, ctx) {
     focusedSection: /** @type {string | null} */ (null),
     selectedRow: /** @type {string | null} */ (null),
     graves: /** @type {any[]} */ ([]),
-    showAllGraves: false,
     // Multi-user editing: track who last edited the working copy
     lastEditedBy: /** @type {string | null} */ (null),
     lastEditedAt: /** @type {Date | null} */ (null),
@@ -231,6 +229,12 @@ export function mountEditor(container, ctx) {
     if (selection !== undefined) {
       state.selection = selection;
       state.vertex = null;
+      const selected = selection ? resolve(doc, selection) : null;
+      state.selectedRow = ['line', 'row'].includes(selected?.getAttribute('data-kind'))
+        ? selection
+        : null;
+      if (state.selectedRow) renderGraves();
+      else state.graves = [];
     }
     render();
     renderPanels();
@@ -279,7 +283,7 @@ export function mountEditor(container, ctx) {
 
   // Initialize drawer functionality
   markPanelsAsDrawers(left, right);
-  initializeDrawers({
+  const drawers = initializeDrawers({
     toolbar,
     editorBody,
     leftPanel: left,
@@ -368,6 +372,7 @@ export function mountEditor(container, ctx) {
     if (opts.mergeSync) syncElement(opts.mergeSync);
     else if (opts.mergeSyncBg) syncBackgroundItem(opts.mergeSyncBg);
     else render();
+    if (state.selectedRow) renderGraves();
     if (!opts.skipPanels) renderPanels();
   }
 
@@ -395,6 +400,7 @@ export function mountEditor(container, ctx) {
     if (opts.mergeSync) syncElement(opts.mergeSync);
     else if (opts.mergeSyncBg) syncBackgroundItem(opts.mergeSyncBg);
     else render();
+    if (isRow && elementId === state.selectedRow) renderGraves();
     if (!opts.skipPanels) renderPanels();
   }
 
@@ -402,6 +408,7 @@ export function mountEditor(container, ctx) {
     if (history.undo(doc)) {
       docRevision++;
       autosave.markDirty();
+      if (state.selectedRow) renderGraves();
       render();
       renderPanels();
     }
@@ -410,6 +417,7 @@ export function mountEditor(container, ctx) {
     if (history.redo(doc)) {
       docRevision++;
       autosave.markDirty();
+      if (state.selectedRow) renderGraves();
       render();
       renderPanels();
     }
@@ -456,7 +464,7 @@ export function mountEditor(container, ctx) {
     for (const layer of doc.documentElement.childNodes) {
       if (layer.nodeType !== 1 || !layer.getAttribute('data-layer')) continue;
       const kind = layer.getAttribute('data-layer');
-      if (kind === 'background') continue;
+      if (kind === 'background' || kind === 'graves') continue;
       const g = document.createElementNS('http://www.w3.org/2000/svg', 'g');
       g.setAttribute('data-layer', kind);
       if (state.visible[kind] === false) g.setAttribute('display', 'none');
@@ -647,28 +655,6 @@ export function mountEditor(container, ctx) {
         }
       }
     }
-    if (doc) {
-      for (const node of walkElements(doc.documentElement)) {
-        if (node.getAttribute('data-kind') !== 'line' || !node.getAttribute('data-grave-count')) {
-          continue;
-        }
-        for (const tick of rowTicks(node)) {
-          const dot = document.createElementNS(NS, 'circle');
-          dot.setAttribute('cx', String(tick.x));
-          dot.setAttribute('cy', String(tick.y));
-          dot.setAttribute('r', String(1.2 / z));
-          dot.setAttribute('class', 'tick');
-          canvas.overlay.append(dot);
-          const label = document.createElementNS(NS, 'text');
-          label.setAttribute('x', String(tick.x + 1.5 / z));
-          label.setAttribute('y', String(tick.y - 1.5 / z));
-          label.setAttribute('font-size', String(3 / z));
-          label.setAttribute('class', 'tick-label');
-          label.textContent = String(tick.place);
-          canvas.overlay.append(label);
-        }
-      }
-    }
     for (const p of [state.pendingPoint, state.pendingGrave]) {
       if (!p) continue;
       const mark = document.createElementNS(NS, 'circle');
@@ -699,10 +685,14 @@ export function mountEditor(container, ctx) {
     }
     const sel = state.selection ? resolve(doc, state.selection) : null;
 
-    // Render entry and headstone lines for all grave rows (always visible)
+    // Row edge guides are shown only while that row is active.
     if (doc) {
       for (const node of walkElements(doc.documentElement)) {
-        if (node.getAttribute('data-kind') !== 'line') continue;
+        if (
+          node.getAttribute('data-kind') !== 'line' ||
+          node.getAttribute('id') !== state.selectedRow
+        )
+          continue;
         const pts = getPoints(node);
         if (pts.length < 3) continue;
 
@@ -747,27 +737,26 @@ export function mountEditor(container, ctx) {
         poly.setAttribute('stroke-width', String(1.5 / z));
         poly.setAttribute('class', 'grave-polygon');
         poly.setAttribute('data-grave-index', String(idx));
+        poly.setAttribute('fill', 'rgba(59, 130, 246, 0.08)');
         canvas.overlay.append(poly);
-
-        // Show grave width handles if not all graves
-        if (!state.showAllGraves || idx === 0) {
-          // Width side: headstone side
-          if (grave.points.length >= 4) {
-            const p3 = grave.points[2];
-            const p4 = grave.points[3];
-            const mx = (p3.x + p4.x) / 2;
-            const my = (p3.y + p4.y) / 2;
-            const handle = document.createElementNS(NS, 'circle');
-            handle.setAttribute('cx', String(mx));
-            handle.setAttribute('cy', String(my));
-            handle.setAttribute('r', String(5 / z));
-            handle.setAttribute('class', 'grave-width-handle');
-            handle.setAttribute('data-grave-index', String(idx));
-            handle.setAttribute('title', t('graveWidth'));
-            canvas.overlay.append(handle);
-          }
-        }
       });
+      for (let index = 0; index < state.graves.length - 1; index++) {
+        const shared = state.graves[index].points.filter((point) =>
+          state.graves[index + 1].points.some(
+            (candidate) => Math.hypot(point.x - candidate.x, point.y - candidate.y) < 0.0001,
+          ),
+        );
+        if (shared.length < 2) continue;
+        const [a, b] = shared;
+        const handle = document.createElementNS(NS, 'circle');
+        handle.setAttribute('cx', String((a.x + b.x) / 2));
+        handle.setAttribute('cy', String((a.y + b.y) / 2));
+        handle.setAttribute('r', String(5 / z));
+        handle.setAttribute('class', 'handle grave-side-handle');
+        handle.setAttribute('data-grave-side', String(index));
+        handle.setAttribute('title', t('graveWidth'));
+        canvas.overlay.append(handle);
+      }
     }
 
     const selectedShape =
@@ -925,16 +914,22 @@ export function mountEditor(container, ctx) {
       return;
     }
 
-    // Handle grave width editing
-    const graveWidthHandle = target?.closest?.('[data-grave-index].grave-width-handle');
-    if (graveWidthHandle && canWrite && state.selectedRow) {
-      const graveIndex = Number(graveWidthHandle.getAttribute('data-grave-index'));
+    const graveSideHandle = target?.closest?.('[data-grave-side].grave-side-handle');
+    if (graveSideHandle && canWrite && state.selectedRow) {
+      const graveIndex = Number(graveSideHandle.getAttribute('data-grave-side'));
+      const row = resolve(doc, state.selectedRow);
+      const graveCount = Number(row?.getAttribute('data-grave-count') || 0);
+      const widths = loadGraveWidthsFromRow(row, graveCount);
+      const layout = getGraveLayout(row, graveCount, widths);
       state.drag = {
-        kind: 'grave-width',
+        kind: 'grave-side',
         graveIndex,
         rowId: state.selectedRow,
         last: v,
-        startGrave: state.graves[graveIndex],
+        widths,
+        axis: layout.axis,
+        min: layout.min,
+        max: layout.max,
       };
       return;
     }
@@ -1051,7 +1046,7 @@ export function mountEditor(container, ctx) {
       state.selection = hit.getAttribute('id');
       state.vertex = null;
 
-      if (hit.nodeName === 'g' && hit.getAttribute('data-row')) {
+      if (['line', 'row'].includes(hit.getAttribute('data-kind'))) {
         state.selectedRow = state.selection;
         renderGraves();
       } else {
@@ -1104,25 +1099,22 @@ export function mountEditor(container, ctx) {
       el.setAttribute(`data-road-width-${d.side}`, String(Math.max(0, projected)));
       d.last = v;
       scheduleOverlayRender();
-    } else if (d.kind === 'grave-width' && canWrite) {
-      // Calculate width change from horizontal drag
-      const dx = v.x - d.last.x;
-      if (dx === 0) return;
-
-      const grave = state.graves[d.graveIndex];
-      if (!grave || !grave.points || grave.points.length < 4) return;
-
-      // Width is perpendicular distance; use headstone side (p3-p4)
-      const p3 = grave.points[2];
-      const p4 = grave.points[3];
-      const headstoneDir = {
-        x: p4.x - p3.x,
-        y: p4.y - p3.y,
-      };
-      const len = Math.hypot(headstoneDir.x, headstoneDir.y);
-      if (len <= 0) return;
-
-      // Track drag movement (width delta calculation reserved for future fine-tuning)
+    } else if (d.kind === 'grave-side' && canWrite) {
+      const row = resolve(doc, d.rowId);
+      if (!row || d.max <= d.min) return;
+      const projection = v.x * d.axis.x + v.y * d.axis.y;
+      const total = d.widths.reduce((sum, width) => sum + width, 0);
+      const before = d.widths
+        .slice(0, d.graveIndex)
+        .reduce((sum, width) => sum + width, 0);
+      const pair = d.widths[d.graveIndex] + d.widths[d.graveIndex + 1];
+      const cumulative = Math.max(
+        before + 0.15,
+        Math.min(before + pair - 0.15, ((projection - d.min) / (d.max - d.min)) * total),
+      );
+      d.widths[d.graveIndex] = cumulative - before;
+      d.widths[d.graveIndex + 1] = pair - d.widths[d.graveIndex];
+      state.graves = getGraveLayout(row, d.widths.length, d.widths).graves;
       d.last = v;
       scheduleOverlayRender();
     } else if (d.kind === 'curve-handle' && canWrite) {
@@ -1221,22 +1213,17 @@ export function mountEditor(container, ctx) {
           },
           { skipPanels: false },
         );
-      } else if (state.drag.kind === 'grave-width' && canWrite && state.selectedRow) {
-        // Finalize grave width change - calculate new widths based on drag
+      } else if (state.drag.kind === 'grave-side' && canWrite && state.selectedRow) {
         const rowEl = resolve(doc, state.selectedRow);
         if (rowEl) {
-          const graveCount = parseInt(rowEl.getAttribute('data-grave-count') || 0, 10);
-          const widths = loadGraveWidthsFromRow(rowEl, graveCount);
-
-          // Update just the dragged grave's width (clamped to bounds)
-          if (state.drag.graveIndex >= 0 && state.drag.graveIndex < widths.length) {
-            // Preserve the form-adjusted width if it was already changed
-            // The form updates will have been captured in state via setAttributesCommand
-          }
-
-          // Render graves again to show final state
-          renderGraves();
-          renderPanels();
+          history.execute(
+            setAttributesCommand(doc, state.selectedRow, {
+              'data-grave-widths': state.drag.widths.map((width) => width.toFixed(3)).join(','),
+            }),
+            doc,
+          );
+          docRevision++;
+          autosave.markDirty();
         }
       }
       state.drag = null;
@@ -2315,66 +2302,57 @@ export function mountEditor(container, ctx) {
         disabled: canWrite ? undefined : '',
         onclick: () => setTool('section'),
       }),
-      el('button', {
-        type: 'button',
-        'data-tool': 'scale',
-        'aria-pressed': String(state.tool === 'scale'),
-        text: t('toolScale'),
-        onclick: () => setTool('scale'),
-      }),
-      el('button', {
-        type: 'button',
-        'data-tool': 'north',
-        'aria-pressed': String(state.tool === 'north'),
-        text: t('toolNorth'),
-        onclick: () => setTool('north'),
-      }),
-      el('button', {
-        type: 'button',
-        'data-tool': 'gps',
-        'aria-pressed': String(state.tool === 'gps'),
-        text: t('toolGPS'),
-        onclick: () => setTool('gps'),
-      }),
-      ...['line', 'pair', 'wand', 'roadwand', 'grave', 'feature', 'road', 'pathway'].map((tool) =>
+      el('div', { class: 'toolbar-tool-group' }, [
         el('button', {
           type: 'button',
-          'data-tool': tool,
-          'aria-pressed': String(state.tool === tool),
-          text: t(
-            {
-              line: 'toolLine',
-              pair: 'toolPair',
-              wand: 'toolWand',
-              roadwand: 'toolRoadWand',
-              grave: 'toolGrave',
-              feature: 'toolFeature',
-              road: 'toolRoad',
-              pathway: 'toolPathway',
-            }[tool],
-          ),
+          'data-tool': 'line',
+          'aria-pressed': String(state.tool === 'line'),
+          text: t('toolLine'),
           disabled: canWrite ? undefined : '',
-          onclick: () => setTool(tool),
+          onclick: () => setTool('line'),
         }),
-      ),
-      el(
-        'select',
-        {
-          'aria-label': t('featureKind'),
+        el('button', {
+          type: 'button',
+          'data-tool': 'wand',
+          'aria-pressed': String(state.tool === 'wand'),
+          text: t('toolWand'),
           disabled: canWrite ? undefined : '',
-          onchange: (e) => {
-            state.featureKind = e.target.value;
-            setTool('feature');
+          onclick: () => setTool('wand'),
+        }),
+      ]),
+      toolbarDropdown(t('toolRoad'), [
+        ['roadwand', 'toolRoadWand'],
+        ['road', 'toolRoad'],
+        ['pathway', 'toolPathway'],
+      ]),
+      el('div', { class: 'toolbar-tool-group feature-tool-group' }, [
+        el('button', {
+          type: 'button',
+          'data-tool': 'feature',
+          'aria-pressed': String(state.tool === 'feature'),
+          text: t('toolFeature'),
+          disabled: canWrite ? undefined : '',
+          onclick: () => setTool('feature'),
+        }),
+        el(
+          'select',
+          {
+            'aria-label': t('featureKind'),
+            disabled: canWrite ? undefined : '',
+            onchange: (e) => {
+              state.featureKind = e.target.value;
+              setTool('feature');
+            },
           },
-        },
-        FEATURE_TOOL_KINDS.map((k) =>
-          el('option', {
-            value: k.kind,
-            text: t(k.labelKey),
-            selected: state.featureKind === k.kind ? '' : undefined,
-          }),
+          FEATURE_TOOL_KINDS.map((k) =>
+            el('option', {
+              value: k.kind,
+              text: t(k.labelKey),
+              selected: state.featureKind === k.kind ? '' : undefined,
+            }),
+          ),
         ),
-      ),
+      ]),
       sectionZoomControl(),
       el('button', {
         type: 'button',
@@ -2418,6 +2396,11 @@ export function mountEditor(container, ctx) {
         }),
       ]),
       el('span', { class: 'spacer' }),
+      toolbarDropdown(t('calibration'), [
+        ['scale', 'toolScale'],
+        ['north', 'toolNorth'],
+        ['gps', 'toolGPS'],
+      ], 'calibration-dropdown'),
       el('button', {
         type: 'button',
         text: '⬇️ Export',
@@ -2478,12 +2461,6 @@ export function mountEditor(container, ctx) {
       }),
       el('button', {
         type: 'button',
-        text: t('importLegacy'),
-        disabled: canWrite ? undefined : '',
-        onclick: () => importInput.click(),
-      }),
-      el('button', {
-        type: 'button',
         text: t('previewWorking'),
         onclick: openPreview,
       }),
@@ -2501,7 +2478,25 @@ export function mountEditor(container, ctx) {
         onclick: openPublish,
       }),
     );
-    toolbar.append(importInput);
+  }
+
+  function toolbarDropdown(label, tools, className = '') {
+    return el('details', { class: `toolbar-dropdown ${className}`.trim() }, [
+      el('summary', { text: label }),
+      el('div', { class: 'toolbar-dropdown-menu' }, tools.map(([tool, labelKey]) =>
+        el('button', {
+          type: 'button',
+          'data-tool': tool,
+          'aria-pressed': String(state.tool === tool),
+          text: t(labelKey),
+          disabled: canWrite ? undefined : '',
+          onclick: (event) => {
+            event.currentTarget.closest('details')?.removeAttribute('open');
+            setTool(tool);
+          },
+        }),
+      )),
+    ]);
   }
 
   function snapToggle(key, label) {
@@ -2517,13 +2512,6 @@ export function mountEditor(container, ctx) {
     ]);
   }
 
-  const importInput = el('input', {
-    type: 'file',
-    accept: '.svg,image/svg+xml',
-    hidden: '',
-    onchange: onImportPicked,
-  });
-
   function fitAll() {
     const vb = (doc?.documentElement.getAttribute('viewBox') ?? '0 0 1000 1000')
       .split(/\s+/)
@@ -2536,6 +2524,7 @@ export function mountEditor(container, ctx) {
     for (const layer of doc.documentElement.childNodes) {
       if (layer.nodeType !== 1 || !layer.getAttribute('data-layer')) continue;
       const kind = layer.getAttribute('data-layer');
+      if (kind === 'graves') continue;
       items.push(
         el('li', { class: 'layer-row' }, [
           el('div', { class: 'layer-controls' }, [
@@ -2869,17 +2858,7 @@ export function mountEditor(container, ctx) {
     const widths = loadGraveWidthsFromRow(rowNode, graveCount);
     const panelContents = [
       el('h3', { text: t('graveEditTitle') }),
-      el('label', {}, [
-        el('input', {
-          type: 'checkbox',
-          checked: state.showAllGraves ? '' : undefined,
-          onchange: (e) => {
-            state.showAllGraves = e.target.checked;
-            renderGraves();
-          },
-        }),
-        ' ' + t('graveShowAll'),
-      ]),
+      el('p', { class: 'hint', text: t('graveLinkedHint') }),
     ];
 
     // Show grave controls
@@ -2998,6 +2977,7 @@ export function mountEditor(container, ctx) {
     }
     children.push(el('h2', { text: t('validation') }), validationBox());
     right.replaceChildren(...children);
+    drawers.decorateRightPanel();
   }
 
   function sectionLabelForm() {
@@ -3160,9 +3140,13 @@ export function mountEditor(container, ctx) {
   }
 
   function selectById(id) {
-    if (!id || !resolve(doc, id)) return;
+    const node = id ? resolve(doc, id) : null;
+    if (!node) return;
     state.selection = id;
     state.vertex = null;
+    state.selectedRow = ['line', 'row'].includes(node.getAttribute('data-kind')) ? id : null;
+    if (state.selectedRow) renderGraves();
+    else state.graves = [];
     render();
     renderPanels();
   }
@@ -3559,29 +3543,6 @@ export function mountEditor(container, ctx) {
     dialog.showModal();
   }
 
-  async function onImportPicked(e) {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    const form = new FormData();
-    form.append('file', file);
-    try {
-      const res = await api(`${base}map/import-legacy`, {
-        method: 'POST',
-        form,
-        signal: ctx.signal,
-      });
-      autosave.acceptServerVersion(res.lock_version);
-      const reportText = Object.entries(res.report ?? {})
-        .map(([k, v]) => `${k}: ${Array.isArray(v) ? v.length : v}`)
-        .join(', ');
-      await reloadFromServer();
-      showBanner(`${t('importDone')} ${reportText}`);
-    } catch (err) {
-      showBanner(err.message);
-    }
-    importInput.value = '';
-  }
-
   // Working copy preview (staging verification without publishing).
 
   async function openPreview() {
@@ -3637,11 +3598,59 @@ export function mountEditor(container, ctx) {
       }
       previewCanvas.layers.append(g);
     }
+    for (const row of walkElements(pubDoc.documentElement)) {
+      if (row.getAttribute('data-kind') !== 'line') continue;
+      const count = Number(row.getAttribute('data-grave-count') || 0);
+      if (count < 1) continue;
+      const graves = generateGravesForRow(
+        row,
+        count,
+        loadGraveWidthsFromRow(row, count),
+      );
+      for (const grave of graves) {
+        const polygon = document.createElementNS('http://www.w3.org/2000/svg', 'polygon');
+        polygon.setAttribute('points', formatPoints(grave.points));
+        polygon.setAttribute('class', 'preview-grave-polygon');
+        polygon.setAttribute('fill', 'rgba(43, 93, 138, 0.06)');
+        polygon.setAttribute('stroke', '#3b82f6');
+        polygon.setAttribute('vector-effect', 'non-scaling-stroke');
+        previewCanvas.overlay.append(polygon);
+      }
+    }
+    const lineOptions = ['solid', 'dashed', 'dotted'].map((value) =>
+      el('option', { value, text: t(`lineStyle.${value}`) }),
+    );
+    const sectionStyle = el('select', { 'aria-label': t('previewSectionLines') }, lineOptions);
+    const graveStyle = el(
+      'select',
+      { 'aria-label': t('previewGraveLines') },
+      lineOptions.map((option) => option.cloneNode(true)),
+    );
+    const applyLineStyles = () => {
+      const dash = { solid: '', dashed: '8 5', dotted: '2 4' };
+      for (const element of previewCanvas.layers.querySelectorAll('[data-kind="section"]')) {
+        element.style.strokeDasharray = dash[sectionStyle.value];
+      }
+      for (const element of previewCanvas.layers.querySelectorAll(
+        '[data-kind="line"], [data-kind="row"]',
+      )) {
+        element.style.strokeDasharray = dash[graveStyle.value];
+      }
+      for (const element of previewCanvas.overlay.querySelectorAll('.preview-grave-polygon')) {
+        element.style.strokeDasharray = dash[graveStyle.value];
+      }
+    };
+    sectionStyle.addEventListener('change', applyLineStyles);
+    graveStyle.addEventListener('change', applyLineStyles);
     const vb = (doc.documentElement.getAttribute('viewBox') ?? '0 0 1000 1000')
       .split(/\s+/)
       .map(Number);
     const dialog = el('dialog', {}, [
       el('h2', { text: t('previewTitle') }),
+      el('div', { class: 'preview-line-controls' }, [
+        el('label', {}, [t('previewSectionLines'), sectionStyle]),
+        el('label', {}, [t('previewGraveLines'), graveStyle]),
+      ]),
       stageHost,
       el('menu', { class: 'dialog-actions' }, [
         el('button', { type: 'button', text: t('back'), onclick: () => dialog.close() }),
@@ -3653,6 +3662,7 @@ export function mountEditor(container, ctx) {
       dialog.remove();
     });
     dialog.showModal();
+    applyLineStyles();
     previewCanvas.fit({ minX: vb[0], minY: vb[1], maxX: vb[0] + vb[2], maxY: vb[1] + vb[3] });
   }
 
@@ -3742,14 +3752,23 @@ export function mountEditor(container, ctx) {
   function renderGraves() {
     if (!state.selectedRow) {
       state.graves = [];
+      scheduleOverlayRender();
       return;
     }
 
     const rowEl = resolve(doc, state.selectedRow);
-    if (!rowEl) return;
+    if (!rowEl) {
+      state.graves = [];
+      scheduleOverlayRender();
+      return;
+    }
 
     const graveCount = parseInt(rowEl.getAttribute('data-grave-count') || 0, 10);
-    if (graveCount === 0) return;
+    if (graveCount <= 0) {
+      state.graves = [];
+      scheduleOverlayRender();
+      return;
+    }
 
     const widths = loadGraveWidthsFromRow(rowEl, graveCount);
     const graves = generateGravesForRow(rowEl, graveCount, widths);
@@ -3769,6 +3788,8 @@ export function mountEditor(container, ctx) {
 
   return () => {
     autosave?.dispose();
+    collaborativeIndicator.dispose();
+    drawers.dispose();
     canvas.destroy();
     stopMultiUserCheck();
     root.remove();

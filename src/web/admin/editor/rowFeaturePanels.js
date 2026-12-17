@@ -10,7 +10,6 @@ import { t } from '../../shared/i18n/index.js';
 import { SVG_NAMESPACE } from '../../../shared/svg/schema.js';
 import {
   createFeatureElementCommand,
-  createGravePointCommand,
   createMultiRowsCommand,
   createRowCommand,
   flipRowCommand,
@@ -20,7 +19,6 @@ import {
   validateEdgeSelection,
   sectionAt,
   setFeatureNameCommand,
-  splitRowCommand,
 } from '../core/lineOps.js';
 import {
   removeElementCommand,
@@ -32,7 +30,6 @@ import { convertToPolygonTypeCommand, convertToPolylineTypeCommand } from '../co
 import { formatBezierPath } from '../core/geometry.js';
 import { serializeRoadProfile } from '../core/roadGeometry.js';
 import { moveAvailability, reorderPlan } from './photoOrder.js';
-import { pointInPolygon } from '../../../shared/svg/geometry.js';
 import { walkElements } from '../../../shared/svg/xml.js';
 
 /** @param {string} tag @param {Record<string, any>} [attrs] @param {any[]} [children] */
@@ -84,12 +81,11 @@ export function createRowFeaturePanels(deps) {
   /** Form shown while a draft is open (after drawing a row, a feature or a grave point). */
   function draftForm() {
     const tool = deps.tool();
-    if (tool === 'line' || tool === 'pair') return rowForm(tool === 'pair');
+    if (tool === 'line') return rowForm(false);
     if (tool === 'wand') {
       const prop = deps.wandProposal?.();
-      return rowForm(Boolean(prop?.isPair), prop?.graveCount ?? null);
+      return rowForm(false, prop?.graveCount ?? null);
     }
-    if (tool === 'grave') return graveForm();
     if (tool === 'feature') return featureForm(deps.featureKind(), null);
     if (tool === 'roadwand') return roadForm(false);
     if (tool === 'road' || tool === 'pathway') return roadForm(tool === 'pathway');
@@ -145,24 +141,7 @@ export function createRowFeaturePanels(deps) {
             return (msg.textContent = t('rowNeedsNumber'));
           }
           try {
-            if (pair && countVal === 2) {
-              const create = createRowCommand(deps.doc(), { section: sec, line: num, points });
-              deps.commit(create);
-              deps.commit(splitRowCommand(deps.doc(), create.id));
-              if (Number.isInteger(graveVal) && graveVal >= 1) {
-                for (const side of ['a', 'b']) {
-                  deps.commit(
-                    setAttributesCommand(
-                      deps.doc(),
-                      `l-${sec}-${num}-${side}`,
-                      { 'data-grave-count': String(graveVal) },
-                      t('rowCount'),
-                    ),
-                  );
-                }
-              }
-              deps.afterChange({ selection: `l-${sec}-${num}-a`, clearDraft: true });
-            } else if (countVal > 1) {
+            if (countVal > 1) {
               const multi = createMultiRowsCommand(deps.doc(), {
                 section: sec,
                 startLine: num,
@@ -200,7 +179,7 @@ export function createRowFeaturePanels(deps) {
         el('button', {
           type: 'submit',
           class: 'primary',
-          text: pair ? t('rowSplitAdd') : t('rowAdd'),
+          text: t('rowAdd'),
         }),
         el('button', {
           type: 'button',
@@ -210,76 +189,6 @@ export function createRowFeaturePanels(deps) {
         msg,
       ],
     );
-  }
-
-  function graveForm() {
-    const point = deps.pendingGrave();
-    const place = el('input', { type: 'number', min: '1', step: '1', 'aria-label': t('place') });
-    const slot = el('select', { 'aria-label': t('slot') }, [
-      el('option', { value: '', text: t('slotNone') }),
-      el('option', { value: 'a', text: t('slotA') }),
-      el('option', { value: 'b', text: t('slotB') }),
-    ]);
-    const msg = el('p', { class: 'error', role: 'alert' });
-    return el(
-      'form',
-      {
-        onsubmit: (e) => {
-          e.preventDefault();
-          const num = Number(place.value);
-          if (!Number.isInteger(num) || num < 1) return (msg.textContent = t('graveNeedsPlace'));
-          const row = rowAt(point);
-          if (!row) return (msg.textContent = t('graveNoRow'));
-          try {
-            deps.commit(
-              createGravePointCommand(deps.doc(), {
-                section: row.section,
-                line: row.line,
-                place: num,
-                slot: slot.value || null,
-                x: point.x,
-                y: point.y,
-              }),
-            );
-            deps.afterChange({ clearDraft: true });
-          } catch (err) {
-            msg.textContent = err.message;
-          }
-        },
-      },
-      [
-        el('label', {}, [t('place'), place]),
-        el('label', {}, [t('slot'), slot]),
-        el('button', { type: 'submit', class: 'primary', text: t('graveAdd') }),
-        el('button', {
-          type: 'button',
-          text: t('cancel'),
-          onclick: () => deps.afterChange({ clearDraft: true }),
-        }),
-        msg,
-      ],
-    );
-  }
-
-  /** The line element whose polygon contains a point, or null. */
-  function rowAt(point) {
-    const doc = deps.doc();
-    for (const node of walkElements(doc.documentElement)) {
-      if (node.getAttribute('data-kind') !== 'line' || node.nodeName !== 'polygon') continue;
-      const pts = node
-        .getAttribute('points')
-        .trim()
-        .split(/\s+/)
-        .map((pair) => pair.split(',').map(Number))
-        .map(([x, y]) => ({ x, y }));
-      if (pointInPolygon(point, pts)) {
-        return {
-          section: node.getAttribute('data-section'),
-          line: Number(node.getAttribute('data-line')),
-        };
-      }
-    }
-    return null;
   }
 
   function roadForm(isPathway = false) {
@@ -775,22 +684,6 @@ export function createRowFeaturePanels(deps) {
           disabled: canWrite ? undefined : '',
           onclick: () => {
             showBanner('Migration tool coming soon');
-          },
-        }),
-      );
-    } else if (node.getAttribute('data-side') === 'single') {
-      children.push(
-        el('button', {
-          type: 'button',
-          text: t('rowSplit'),
-          disabled: canWrite ? undefined : '',
-          onclick: () => {
-            try {
-              deps.commit(splitRowCommand(deps.doc(), id));
-              deps.afterChange({ selection: null });
-            } catch (err) {
-              showBanner(err.message);
-            }
           },
         }),
       );

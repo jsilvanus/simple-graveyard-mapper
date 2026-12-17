@@ -1,290 +1,186 @@
 /**
- * Grave polygon operations: calculate, edit, and render grave polygons.
- * Graves are rectangles along row midlines, with width as the main editable parameter.
- * Entry and headstone sides are derived from row geometry.
+ * Graves are derived polygons inside a row. They are not independent map
+ * elements: changing the row changes all of its graves.
  */
 
+const DEFAULT_GRAVE_WIDTH = 2.1;
+
+function rowPoints(row) {
+  if (Array.isArray(row?.points)) return row.points.map((p) => ({ x: Number(p.x), y: Number(p.y) }));
+  if (!row?.getAttribute) return [];
+  return String(row.getAttribute('points') ?? '')
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean)
+    .map((pair) => {
+      const [x, y] = pair.split(',').map(Number);
+      return { x, y };
+    });
+}
+
+function principalAxis(points) {
+  const origin = {
+    x: points.reduce((sum, p) => sum + p.x, 0) / points.length,
+    y: points.reduce((sum, p) => sum + p.y, 0) / points.length,
+  };
+  let sxx = 0;
+  let syy = 0;
+  let sxy = 0;
+  for (const point of points) {
+    const dx = point.x - origin.x;
+    const dy = point.y - origin.y;
+    sxx += dx * dx;
+    syy += dy * dy;
+    sxy += dx * dy;
+  }
+  const angle = 0.5 * Math.atan2(2 * sxy, sxx - syy);
+  return { x: Math.cos(angle), y: Math.sin(angle) };
+}
+
+function clipHalfPlane(points, keep) {
+  const result = [];
+  for (let i = 0; i < points.length; i++) {
+    const current = points[i];
+    const next = points[(i + 1) % points.length];
+    const currentValue = keep(current);
+    const nextValue = keep(next);
+    const currentInside = currentValue >= 0;
+    const nextInside = nextValue >= 0;
+    if (currentInside) result.push(current);
+    if (currentInside !== nextInside) {
+      const t = currentValue / (currentValue - nextValue);
+      result.push({
+        x: current.x + (next.x - current.x) * t,
+        y: current.y + (next.y - current.y) * t,
+      });
+    }
+  }
+  return dedupe(result);
+}
+
+function dedupe(points) {
+  const result = [];
+  for (const point of points) {
+    const previous = result[result.length - 1];
+    if (
+      !previous ||
+      Math.hypot(point.x - previous.x, point.y - previous.y) > Number.EPSILON * 100
+    ) {
+      result.push(point);
+    }
+  }
+  if (
+    result.length > 1 &&
+    Math.hypot(result[0].x - result.at(-1).x, result[0].y - result.at(-1).y) <=
+      Number.EPSILON * 100
+  ) {
+    result.pop();
+  }
+  return result;
+}
+
+function normaliseWidths(widths, count) {
+  const values = Array.from({ length: count }, (_, index) => {
+    const value = Number(widths?.[index]);
+    return Number.isFinite(value) && value > 0 ? value : DEFAULT_GRAVE_WIDTH;
+  });
+  return values;
+}
+
 /**
- * Calculate a single grave polygon.
- * @param {Object} row - Row object with midline, entryLine, headstoneLineSegments
- * @param {number} placeIndex - 0-based place index (0 = place 1a, 1 = place 1b, 2 = place 2a, etc.)
- * @param {number} graveWidth - Width of grave perpendicular to midline (meters)
- * @returns {{x: number, y: number}[]} Array of 4 points [entry-left, entry-right, headstone-right, headstone-left]
+ * Return the complete derived geometry for a row.
+ * @param {any} row
+ * @param {number} graveCount
+ * @param {number[]} [widths]
  */
+export function getGraveLayout(row, graveCount, widths = []) {
+  const points = rowPoints(row);
+  const count = Math.max(1, Math.floor(Number(graveCount) || 1));
+  if (points.length < 3) return { graves: [], axis: { x: 1, y: 0 }, min: 0, max: 0 };
+
+  const axis = principalAxis(points);
+  const project = (point) => point.x * axis.x + point.y * axis.y;
+  const projections = points.map(project);
+  const min = Math.min(...projections);
+  const max = Math.max(...projections);
+  const resolvedWidths = normaliseWidths(widths, count);
+  const totalWidth = resolvedWidths.reduce((sum, width) => sum + width, 0);
+  let cumulative = 0;
+  const graves = [];
+
+  for (let index = 0; index < count; index++) {
+    const lo = min + ((max - min) * cumulative) / totalWidth;
+    cumulative += resolvedWidths[index];
+    const hi = min + ((max - min) * cumulative) / totalWidth;
+    let polygon = clipHalfPlane(points, (point) => project(point) - lo);
+    polygon = clipHalfPlane(polygon, (point) => hi - project(point));
+    if (polygon.length >= 3) {
+      graves.push({
+        place: formatPlace(index),
+        placeIndex: index,
+        width: resolvedWidths[index],
+        points: polygon,
+        rowId: row?.getAttribute?.('id') ?? row?.['data-id'] ?? null,
+        rowSection: row?.getAttribute?.('data-section') ?? row?.['data-section'] ?? null,
+        rowLine: row?.getAttribute?.('data-line') ?? row?.['data-line'] ?? null,
+      });
+    }
+  }
+
+  return { graves, axis, min, max, widths: resolvedWidths };
+}
+
+/**
+ * Generate all grave polygons within a row.
+ * @param {any} row
+ * @param {number} graveCount
+ * @param {number[] | number} [widths]
+ */
+export function generateGravesForRow(row, graveCount, widths = []) {
+  return getGraveLayout(row, graveCount, Array.isArray(widths) ? widths : []).graves;
+}
+
 export function calculateGravePolygon(row, placeIndex, graveWidth) {
-  if (!row.midline || row.midline.length < 2) return null;
-  if (graveWidth <= 0) return null;
-
-  // Row metadata - kept for future entry/headstone detection
-  // const entryLine = row['data-entry-line'] || false;
-  // const headstoneLineData = row['data-headstone-line-segment'];
-
-  // Find this grave's position along the midline
-  const gravePosition = calculateGravePositionAlongRow(
-    row.midline,
-    row.graveCount,
-    placeIndex,
-    row.graveLengths,
-  );
-
-  if (!gravePosition) return null;
-
-  // Point on midline at grave center (along row)
-  const centerPoint = gravePosition.centerPoint;
-  const alongRowIndex = gravePosition.index;
-
-  // Direction along row (from point to next point)
-  let alongRowDir = { x: 0, y: 0 };
-  if (alongRowIndex < row.midline.length - 1) {
-    const p1 = row.midline[alongRowIndex];
-    const p2 = row.midline[alongRowIndex + 1];
-    const len = Math.hypot(p2.x - p1.x, p2.y - p1.y);
-    if (len > 0) {
-      alongRowDir = { x: (p2.x - p1.x) / len, y: (p2.y - p1.y) / len };
-    }
-  }
-
-  // Perpendicular direction (90° rotated, pointing "left" of row direction)
-  // const perpDir = { x: -alongRowDir.y, y: alongRowDir.x };
-
-  // Calculate grave extent perpendicular to row
-  // const halfWidth = graveWidth / 2;
-
-  // Which line? (entry or headstone)
-  // Graves alternate: 1a and 1b (place 1 slot a and b), 2a and 2b, etc.
-  // const isEntryLineSide = entryLine;
-  // const isHeadstoneLineSide = headstoneLineData ? true : false;
-
-  // Get entry and headstone line segments for this grave
-  const entrySegment = getGraveEntryLine(row, placeIndex, centerPoint, alongRowDir);
-  const headstoneSegment = getGraveHeadstoneLine(row, placeIndex, centerPoint, alongRowDir);
-
-  if (!entrySegment || !headstoneSegment) return null;
-
-  // Grave polygon: rectangle with entry and headstone at sides
-  const entryLeft = entrySegment.p1;
-  const entryRight = entrySegment.p2;
-  const headstonRight = headstoneSegment.p2;
-  const headstonLeft = headstoneSegment.p1;
-
-  return [entryLeft, entryRight, headstonRight, headstonLeft];
+  const count = Math.max(1, Math.floor(Number(row?.graveCount ?? row?.['data-grave-count']) || 1));
+  const widths = Array.from({ length: count }, () => graveWidth);
+  return getGraveLayout(row, count, widths).graves[placeIndex]?.points ?? null;
 }
 
 /**
- * Find position of grave along row's midline.
- * @param {Object[]} midline - Array of {x, y} points
- * @param {number} graveCount - Total graves in row
- * @param {number} placeIndex - 0-based index
- * @param {number[]} graveLengths - Optional array of individual grave lengths
- * @returns {Object | null} {centerPoint: {x, y}, index: segmentIndex}
+ * Format place number from 0-based index (0 -> "1a", 1 -> "1b", ...).
  */
-function calculateGravePositionAlongRow(midline, graveCount, placeIndex, graveLengths) {
-  if (!midline || midline.length < 2) return null;
-  if (placeIndex < 0 || placeIndex >= graveCount) return null;
-
-  // Calculate total row length
-  let totalLength = 0;
-  const segmentLengths = [];
-  for (let i = 0; i < midline.length - 1; i++) {
-    const p1 = midline[i];
-    const p2 = midline[i + 1];
-    const len = Math.hypot(p2.x - p1.x, p2.y - p1.y);
-    segmentLengths.push(len);
-    totalLength += len;
-  }
-
-  if (totalLength === 0) return null;
-
-  // Distance along row for this grave
-  let graveLength;
-  if (graveLengths && graveLengths[placeIndex]) {
-    graveLength = graveLengths[placeIndex];
-  } else {
-    graveLength = totalLength / graveCount;
-  }
-
-  // Starting position of this grave
-  let distanceFromStart = 0;
-  for (let i = 0; i < placeIndex; i++) {
-    if (graveLengths && graveLengths[i]) {
-      distanceFromStart += graveLengths[i];
-    } else {
-      distanceFromStart += totalLength / graveCount;
-    }
-  }
-
-  // Find center point along midline
-  const centerDistance = distanceFromStart + graveLength / 2;
-  let currentDist = 0;
-  for (let i = 0; i < segmentLengths.length; i++) {
-    if (currentDist + segmentLengths[i] >= centerDistance) {
-      const p1 = midline[i];
-      const p2 = midline[i + 1];
-      const t = segmentLengths[i] > 0 ? (centerDistance - currentDist) / segmentLengths[i] : 0;
-      const centerPoint = {
-        x: p1.x + t * (p2.x - p1.x),
-        y: p1.y + t * (p2.y - p1.y),
-      };
-      return { centerPoint, index: i };
-    }
-    currentDist += segmentLengths[i];
-  }
-
-  return null;
+export function formatPlace(index) {
+  return `${Math.floor(index / 2) + 1}${index % 2 === 0 ? 'a' : 'b'}`;
 }
 
-/**
- * Get entry line segment for a grave.
- * @param {Object} row
- * @param {number} placeIndex
- * @param {Object} centerPoint - Center of grave along midline
- * @param {Object} alongRowDir - Direction along row
- * @returns {Object | null} {p1: {x, y}, p2: {x, y}}
- */
-function getGraveEntryLine(row, placeIndex, centerPoint, alongRowDir) {
-  const entryLine = row['data-entry-line'];
-  if (!entryLine) return null;
-
-  // Perpendicular to row direction
-  const perpDir = { x: -alongRowDir.y, y: alongRowDir.x };
-
-  // For now: simple width calculation (can be enhanced with actual row entry geometry)
-  const halfWidth = 1.0; // 2m wide by default (overridden by graveWidth parameter)
-
-  return {
-    p1: { x: centerPoint.x + perpDir.x * halfWidth, y: centerPoint.y + perpDir.y * halfWidth },
-    p2: { x: centerPoint.x - perpDir.x * halfWidth, y: centerPoint.y - perpDir.y * halfWidth },
-  };
-}
-
-/**
- * Get headstone line segment for a grave.
- * @param {Object} row
- * @param {number} placeIndex
- * @param {Object} centerPoint - Center of grave along midline
- * @param {Object} alongRowDir - Direction along row
- * @returns {Object | null} {p1: {x, y}, p2: {x, y}}
- */
-function getGraveHeadstoneLine(row, placeIndex, centerPoint, alongRowDir) {
-  const headstonLineData = row['data-headstone-line-segment'];
-  if (!headstonLineData) return null;
-
-  // Perpendicular to row direction
-  const perpDir = { x: -alongRowDir.y, y: alongRowDir.x };
-
-  // For now: simple width calculation
-  const halfWidth = 1.0; // 2m wide by default
-
-  return {
-    p1: { x: centerPoint.x + perpDir.x * halfWidth, y: centerPoint.y + perpDir.y * halfWidth },
-    p2: { x: centerPoint.x - perpDir.x * halfWidth, y: centerPoint.y - perpDir.y * halfWidth },
-  };
-}
-
-/**
- * Generate grave polygons for an entire row.
- * @param {Object} row - Row object
- * @param {number} graveCount - Number of graves (overrides row.graveCount if provided)
- * @param {number} defaultWidth - Default width if graveLengths not set
- * @returns {Object[]} Array of {place, placeIndex, width, points}
- */
-export function generateGravesForRow(row, graveCount, defaultWidth = 2.1) {
-  if (!row || !row.midline) return [];
-
-  const count = graveCount || row['data-grave-count'] || 20;
-  const graves = [];
-
-  for (let i = 0; i < count; i++) {
-    const points = calculateGravePolygon(row, i, defaultWidth);
-    if (points) {
-      graves.push({
-        place: formatPlace(i),
-        placeIndex: i,
-        width: defaultWidth,
-        points,
-        rowId: row['data-id'],
-        rowSection: row['data-section'],
-        rowLine: row['data-line'],
-      });
-    }
-  }
-
-  return graves;
-}
-
-/**
- * Format place number from 0-based index (0 → "1a", 1 → "1b", 2 → "2a", etc.).
- * @param {number} index
- * @returns {string}
- */
-function formatPlace(index) {
-  const slotSize = 2; // a and b slots
-  const placeNum = Math.floor(index / slotSize) + 1;
-  const slot = index % slotSize === 0 ? 'a' : 'b';
-  return `${placeNum}${slot}`;
-}
-
-/**
- * Update grave width and recalculate polygon.
- * @param {Object} grave - Grave object (mutated)
- * @param {number} newWidth
- * @param {Object} row - Row object (for recalculation)
- */
 export function updateGraveWidth(grave, newWidth, row) {
-  if (newWidth <= 0 || newWidth > 5) return false; // Validation
+  if (newWidth <= 0 || newWidth > 5) return false;
   grave.width = newWidth;
+  const count = Math.max(1, Math.floor(Number(row?.graveCount ?? row?.['data-grave-count']) || 1));
   const points = calculateGravePolygon(row, grave.placeIndex, newWidth);
-  if (points) {
-    grave.points = points;
-    return true;
-  }
-  return false;
+  if (!points || count < 1) return false;
+  grave.points = points;
+  return true;
 }
 
-/**
- * Update multiple grave widths at once.
- * @param {Object} row - Row object
- * @param {number[]} widths - Array of widths per place
- * @returns {Object[]} Updated graves
- */
 export function updateGraveWidths(row, widths) {
-  const graves = [];
-  const count = row['data-grave-count'] || widths.length;
-
-  for (let i = 0; i < count; i++) {
-    const width = widths[i] || (count > 0 ? row['data-grave-widths'] : 2.1);
-    const points = calculateGravePolygon(row, i, width);
-    if (points) {
-      graves.push({
-        place: formatPlace(i),
-        placeIndex: i,
-        width,
-        points,
-        rowId: row['data-id'],
-      });
-    }
-  }
-
-  return graves;
+  const count = Math.max(1, Math.floor(Number(row?.graveCount ?? row?.['data-grave-count']) || widths.length));
+  return getGraveLayout(row, count, widths).graves;
 }
 
-/**
- * Save grave widths to row element.
- * @param {SVGElement} rowElement
- * @param {Object[]} graves
- */
 export function saveGraveWidthsToRow(rowElement, graves) {
-  const widths = graves.map((g) => g.width.toFixed(2));
-  rowElement.setAttribute('data-grave-widths', widths.join(','));
+  rowElement.setAttribute('data-grave-widths', graves.map((grave) => grave.width.toFixed(2)).join(','));
 }
 
-/**
- * Load grave widths from row element.
- * @param {SVGElement} rowElement
- * @returns {number[]}
- */
-export function loadGraveWidthsFromRow(rowElement) {
-  const widthsStr = rowElement.getAttribute('data-grave-widths');
-  if (!widthsStr) return [];
-  return widthsStr.split(',').map((w) => parseFloat(w));
+export function loadGraveWidthsFromRow(rowElement, expectedCount = 0) {
+  const values = String(rowElement?.getAttribute?.('data-grave-widths') ?? '')
+    .split(',')
+    .filter(Boolean)
+    .map(Number)
+    .filter((value) => Number.isFinite(value) && value > 0);
+  if (expectedCount <= values.length) return values;
+  return [
+    ...values,
+    ...Array.from({ length: expectedCount - values.length }, () => DEFAULT_GRAVE_WIDTH),
+  ];
 }
