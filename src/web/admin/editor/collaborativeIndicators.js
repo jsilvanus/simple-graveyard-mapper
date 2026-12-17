@@ -3,14 +3,15 @@
  * Shows who's editing the map and what elements they're working on.
  */
 
-import { api } from '../api.js';
+import { api, mapPath } from '../api.js';
 
 /**
  * Create collaborative indicator panel.
+ * @param {string} tenant - Tenant ID
  * @param {string} graveyardId - Graveyard ID
  * @returns {HTMLElement}
  */
-export function createCollaborativeIndicator(graveyardId) {
+export function createCollaborativeIndicator(tenant, graveyardId) {
   const panel = document.createElement('div');
   panel.className = 'collaborative-indicator';
   panel.style.cssText = `
@@ -74,12 +75,21 @@ export function createCollaborativeIndicator(graveyardId) {
   panel._graveyardId = graveyardId;
   panel._usersList = usersList;
 
+  let activityLoading = false;
   // Load initial activity
-  loadUserActivity(graveyardId, usersList);
+  activityLoading = true;
+  loadUserActivity(tenant, graveyardId, usersList).finally(() => {
+    activityLoading = false;
+  });
 
   // Auto-refresh every 3 seconds
   const refreshInterval = setInterval(() => {
-    loadUserActivity(graveyardId, usersList);
+    if (!activityLoading) {
+      activityLoading = true;
+      loadUserActivity(tenant, graveyardId, usersList).finally(() => {
+        activityLoading = false;
+      });
+    }
   }, 3000);
 
   // Cleanup function
@@ -93,15 +103,17 @@ export function createCollaborativeIndicator(graveyardId) {
 
 /**
  * Load and display current user activity.
+ * @param {string} tenant
  * @param {string} graveyardId
  * @param {HTMLElement} container
  */
-async function loadUserActivity(graveyardId, container) {
+async function loadUserActivity(tenant, graveyardId, container) {
   try {
+    const base = mapPath(tenant, graveyardId);
     // Fetch current user activity from recent edits
-    const response = await api(`/api/graveyard/${graveyardId}/map/history?limit=1&page=0`);
+    const response = await api(`${base}map/history?limit=1&page=0`);
 
-    if (!response.success || !response.edits || response.edits.length === 0) {
+    if (!response.edits || response.edits.length === 0) {
       showNoActivity(container);
       return;
     }
@@ -112,7 +124,7 @@ async function loadUserActivity(graveyardId, container) {
     const userMap = new Map();
 
     // Get last 10 edits to show active users
-    const historyResponse = await api(`/api/graveyard/${graveyardId}/map/history?limit=10&page=0`);
+    const historyResponse = await api(`${base}map/history?limit=10&page=0`);
 
     if (historyResponse.edits) {
       for (const edit of historyResponse.edits) {

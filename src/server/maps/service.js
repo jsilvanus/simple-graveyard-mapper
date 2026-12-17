@@ -725,8 +725,9 @@ export async function undoEdit(client, { tenantId, graveyardId, userId, editId }
   const { rows: logRows } = await client.query(
     `SELECT id, version_number, edit_sequence, operation, element_id, element_type,
              old_geometry, new_geometry, old_attributes, new_attributes
-       FROM graveyard_edit_log WHERE id = $1`,
-    [editId],
+       FROM graveyard_edit_log
+      WHERE id = $1 AND tenant_id = $2 AND graveyard_id = $3`,
+    [editId, tenantId, graveyardId],
   );
   if (logRows[0]) {
     originalEdit = logRows[0];
@@ -735,8 +736,9 @@ export async function undoEdit(client, { tenantId, graveyardId, userId, editId }
     const { rows: archiveRows } = await client.query(
       `SELECT id, version_number, edit_sequence, operation, element_id, element_type,
                old_geometry, new_geometry, old_attributes, new_attributes
-         FROM graveyard_edit_archive WHERE id = $1`,
-      [editId],
+         FROM graveyard_edit_archive
+        WHERE id = $1 AND tenant_id = $2 AND graveyard_id = $3`,
+      [editId, tenantId, graveyardId],
     );
     if (!archiveRows[0]) {
       throw new HttpError(404, `Edit ${editId} not found`);
@@ -744,8 +746,20 @@ export async function undoEdit(client, { tenantId, graveyardId, userId, editId }
     originalEdit = archiveRows[0];
   }
 
-  // 2. Create reverse action (swap old/new)
-  const reverseOp = `undo_${originalEdit.operation}`;
+  // 2. Create a replayable inverse action.
+  const originalOperation = String(originalEdit.operation).toLowerCase();
+  let reverseOp = 'update';
+  let reverseNewGeometry = originalEdit.old_geometry;
+  let reverseNewAttributes = originalEdit.old_attributes;
+  if (originalOperation === 'create') {
+    reverseOp = 'delete';
+  } else if (originalOperation === 'delete') {
+    reverseOp = 'create';
+    reverseNewGeometry = originalEdit.old_geometry;
+    reverseNewAttributes = originalEdit.old_attributes;
+  } else if (originalOperation === 'move') {
+    reverseOp = 'move';
+  }
   const undoEdit = await appendEdit(client, {
     tenantId,
     graveyardId,
@@ -754,9 +768,9 @@ export async function undoEdit(client, { tenantId, graveyardId, userId, editId }
     elementId: originalEdit.element_id,
     elementType: originalEdit.element_type,
     oldGeometry: originalEdit.new_geometry,
-    newGeometry: originalEdit.old_geometry,
+    newGeometry: reverseNewGeometry,
     oldAttributes: originalEdit.new_attributes,
-    newAttributes: originalEdit.old_attributes,
+    newAttributes: reverseNewAttributes,
   });
 
   return {

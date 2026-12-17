@@ -834,10 +834,15 @@ export function createMapRouter({ pool, storage }) {
     handle(async (req, res) => {
       const { versions } = await withTenant(pool, req.tenant.id, async (client) => {
         const { rows: versions } = await client.query(
-          `SELECT id, version_number, edit_count, created_at
-           FROM graveyard_svg_versions
-           WHERE graveyard_id = $1
-           ORDER BY version_number DESC`,
+          `SELECT v.id, v.version_number,
+                  (SELECT COUNT(*)
+                     FROM graveyard_edit_archive a
+                    WHERE a.graveyard_id = v.graveyard_id
+                      AND a.version_number = v.version_number) AS edit_count,
+                  v.created_at
+           FROM graveyard_svg_versions v
+           WHERE v.graveyard_id = $1
+           ORDER BY v.version_number DESC`,
           [req.graveyard.id],
         );
 
@@ -861,22 +866,36 @@ export function createMapRouter({ pool, storage }) {
       const { versionId } = req.params;
 
       const { edits, totalCount } = await withTenant(pool, req.tenant.id, async (client) => {
+        let versionNumber = Number(versionId);
+        if (!Number.isInteger(versionNumber) || versionNumber < 1) {
+          const { rows } = await client.query(
+            `SELECT version_number
+               FROM graveyard_svg_versions
+              WHERE graveyard_id = $1 AND id::text = $2
+              LIMIT 1`,
+            [req.graveyard.id, versionId],
+          );
+          versionNumber = rows[0]?.version_number;
+        }
+        if (!Number.isInteger(versionNumber) || versionNumber < 1) {
+          throw new HttpError(404, 'Version not found');
+        }
+
         const { rows: countRows } = await client.query(
           `SELECT COUNT(*) as count
            FROM graveyard_edit_archive
-           WHERE graveyard_id = $1 AND draft_version_id = $2`,
-          [req.graveyard.id, versionId],
+           WHERE graveyard_id = $1 AND version_number = $2`,
+          [req.graveyard.id, versionNumber],
         );
         const totalCount = countRows[0]?.count ?? 0;
 
         const { rows: edits } = await client.query(
-          `SELECT ea.id, el.operation, el.element_id, el.element_type, el.created_at
-           FROM graveyard_edit_archive ea
-           JOIN graveyard_edit_log el ON ea.edit_id = el.id
-           WHERE ea.graveyard_id = $1 AND ea.draft_version_id = $2
-           ORDER BY el.created_at DESC
+          `SELECT id, operation, element_id, element_type, created_at
+           FROM graveyard_edit_archive
+           WHERE graveyard_id = $1 AND version_number = $2
+           ORDER BY created_at DESC
            LIMIT $3 OFFSET $4`,
-          [req.graveyard.id, versionId, pageSize, page * pageSize],
+          [req.graveyard.id, versionNumber, pageSize, page * pageSize],
         );
 
         return { edits, totalCount };

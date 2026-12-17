@@ -118,6 +118,17 @@ function findElementById(node, elementId) {
   return null;
 }
 
+function resolveSvgTagName(elementType, geometry, existingElement = null) {
+  if (existingElement?.nodeName) return existingElement.nodeName;
+  const normalized = String(elementType || '').toLowerCase();
+  if (['circle', 'rect', 'ellipse', 'line', 'polygon', 'polyline', 'path', 'text', 'g'].includes(normalized)) {
+    return normalized;
+  }
+  if (Array.isArray(geometry?.points)) return 'polygon';
+  if (normalized === 'circle' || normalized === 'tree' || normalized === 'statue') return 'circle';
+  return 'polygon';
+}
+
 /**
  * Create SVG element from edit record
  *
@@ -129,7 +140,7 @@ function findElementById(node, elementId) {
  * @returns {Element} New element
  */
 function createElement(doc, elementId, elementType, newGeometry, newAttributes) {
-  const elem = doc.createElement(elementType);
+  const elem = doc.createElement(resolveSvgTagName(elementType, newGeometry));
   elem.setAttribute('id', elementId);
 
   // Apply geometry
@@ -229,12 +240,27 @@ function applyMove(doc, elementId, elementType, newGeometry) {
     console.warn(`Cannot move ${elementId}: not found`);
     return false;
   }
+  elementType = resolveSvgTagName(elementType, newGeometry, elem);
 
-  // Remove old geometry attributes
-  const geomAttrs = geometryToAttributes(elementType, {});
-  Object.keys(geomAttrs).forEach((name) => {
-    elem.removeAttribute(name);
-  });
+  // Remove old geometry attributes before applying the new geometry.
+  [
+    'points',
+    'd',
+    'x',
+    'y',
+    'cx',
+    'cy',
+    'r',
+    'rx',
+    'ry',
+    'width',
+    'height',
+    'x1',
+    'y1',
+    'x2',
+    'y2',
+    'transform',
+  ].forEach((name) => elem.removeAttribute(name));
 
   // Apply new geometry attributes
   const newGeomAttrs = geometryToAttributes(elementType, newGeometry);
@@ -253,15 +279,45 @@ function applyMove(doc, elementId, elementType, newGeometry) {
  * @param {Object} newAttributes Attributes to apply
  * @returns {boolean} True if successful
  */
-function applyUpdate(doc, elementId, newAttributes) {
+function applyUpdate(doc, elementId, elementType, newGeometry, oldAttributes, newAttributes) {
   const elem = findElementById(doc.documentElement, elementId);
   if (!elem) {
     console.warn(`Cannot update ${elementId}: not found`);
     return false;
   }
 
-  if (newAttributes) {
-    Object.entries(newAttributes).forEach(([name, value]) => {
+  if (newGeometry) {
+    if (!applyMove(doc, elementId, elementType, newGeometry)) return false;
+  }
+
+  const attributes = newAttributes ?? {};
+  const oldAttributeNames = oldAttributes ? Object.keys(oldAttributes) : [];
+  const geometryAttributes = new Set([
+    'points',
+    'd',
+    'x',
+    'y',
+    'cx',
+    'cy',
+    'r',
+    'rx',
+    'ry',
+    'width',
+    'height',
+    'x1',
+    'y1',
+    'x2',
+    'y2',
+    'transform',
+  ]);
+  oldAttributeNames.forEach((name) => {
+    if (name !== 'id' && !geometryAttributes.has(name) && attributes[name] === undefined) {
+      elem.removeAttribute(name);
+    }
+  });
+
+  if (attributes) {
+    Object.entries(attributes).forEach(([name, value]) => {
       elem.setAttribute(name, value);
     });
   }
@@ -331,7 +387,7 @@ export function replayEdits(baseSvg, edits) {
   const errors = [];
 
   for (const edit of edits) {
-    const { operation, elementId, elementType, newGeometry, newAttributes } = edit;
+    const { operation, elementId, elementType, newGeometry, oldAttributes, newAttributes } = edit;
 
     let success = false;
 
@@ -349,7 +405,14 @@ export function replayEdits(baseSvg, edits) {
         break;
 
       case 'update':
-        success = applyUpdate(doc, elementId, newAttributes);
+        success = applyUpdate(
+          doc,
+          elementId,
+          elementType,
+          newGeometry,
+          oldAttributes,
+          newAttributes,
+        );
         break;
 
       default:

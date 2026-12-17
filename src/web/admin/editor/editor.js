@@ -31,7 +31,12 @@ import {
   serializeRoadProfile,
   variableWidthPolygon,
 } from '../core/roadGeometry.js';
-import { assignSectionContentsCommand, longestEdgePair } from '../core/lineOps.js';
+import {
+  assignSectionContentsCommand,
+  longestEdgePair,
+  setEntryEdgeCommand,
+  setHeadstoneEdgeCommand,
+} from '../core/lineOps.js';
 import {
   addBackgroundItemCommand,
   convertPathToPolygonCommand,
@@ -288,11 +293,12 @@ export function mountEditor(container, ctx) {
     editorBody,
     leftPanel: left,
     rightPanel: right,
+    tenant: ctx.tenant,
     graveyardId: ctx.graveyard,
   });
 
   // Initialize collaborative indicators (Phase 2e)
-  const collaborativeIndicator = createCollaborativeIndicator(ctx.graveyard);
+  const collaborativeIndicator = createCollaborativeIndicator(ctx.tenant, ctx.graveyard);
   document.body.append(collaborativeIndicator);
 
   // Load the working copy.
@@ -400,7 +406,10 @@ export function mountEditor(container, ctx) {
     if (opts.mergeSync) syncElement(opts.mergeSync);
     else if (opts.mergeSyncBg) syncBackgroundItem(opts.mergeSyncBg);
     else render();
-    if (isRow && elementId === state.selectedRow) renderGraves();
+    if (isRow && elementId === state.selectedRow) {
+      renderGraves();
+      renderOverlay();
+    }
     if (!opts.skipPanels) renderPanels();
   }
 
@@ -719,9 +728,54 @@ export function mountEditor(container, ctx) {
             canvas.overlay.append(line);
           }
         };
+        const drawEdgeIcon = (edgeIdx, kind, label) => {
+          const p1 = pts[edgeIdx];
+          const p2 = pts[(edgeIdx + 1) % pts.length];
+          if (!p1 || !p2) return;
+          const midpoint = { x: (p1.x + p2.x) / 2, y: (p1.y + p2.y) / 2 };
+          const centroid = {
+            x: pts.reduce((sum, p) => sum + p.x, 0) / pts.length,
+            y: pts.reduce((sum, p) => sum + p.y, 0) / pts.length,
+          };
+          const outwardX = midpoint.x - centroid.x;
+          const outwardY = midpoint.y - centroid.y;
+          const outwardLength = Math.hypot(outwardX, outwardY);
+          const distance = 18 / z;
+          const icon = {
+            x: midpoint.x + (outwardLength ? (outwardX / outwardLength) * distance : 0),
+            y: midpoint.y + (outwardLength ? (outwardY / outwardLength) * distance : 0),
+          };
+          const g = document.createElementNS(NS, 'g');
+          g.setAttribute('class', `row-edge-icon ${kind}`);
+          g.setAttribute('transform', `translate(${icon.x} ${icon.y})`);
+          g.setAttribute('title', label);
+          g.setAttribute('data-owner', node.getAttribute('id') ?? '');
+          g.setAttribute(
+            kind === 'entry' ? 'data-entry-side' : 'data-headstone-side',
+            String(edgeIdx),
+          );
+          g.style.cursor = 'pointer';
+
+          const circle = document.createElementNS(NS, 'circle');
+          circle.setAttribute('r', String(9 / z));
+          circle.setAttribute('fill', kind === 'entry' ? '#22c55e' : '#f97316');
+          circle.setAttribute('stroke', '#fff');
+          circle.setAttribute('stroke-width', String(1.5 / z));
+          const text = document.createElementNS(NS, 'text');
+          text.setAttribute('text-anchor', 'middle');
+          text.setAttribute('dominant-baseline', 'central');
+          text.setAttribute('fill', '#fff');
+          text.setAttribute('font-size', String(10 / z));
+          text.setAttribute('font-weight', '700');
+          text.textContent = kind === 'entry' ? 'E' : 'H';
+          g.append(circle, text);
+          canvas.overlay.append(g);
+        };
 
         drawEdgeLine(entryEdgeIdx, '#22c55e', t('graveEntry'));
         drawEdgeLine(headstonEdgeIdx, '#f97316', t('graveHeadstone'));
+        drawEdgeIcon(entryEdgeIdx, 'entry', t('graveEntry'));
+        drawEdgeIcon(headstonEdgeIdx, 'headstone', t('graveHeadstone'));
       }
     }
 
@@ -739,6 +793,23 @@ export function mountEditor(container, ctx) {
         poly.setAttribute('data-grave-index', String(idx));
         poly.setAttribute('fill', 'rgba(59, 130, 246, 0.08)');
         canvas.overlay.append(poly);
+
+        const centroid = {
+          x: grave.points.reduce((sum, point) => sum + point.x, 0) / grave.points.length,
+          y: grave.points.reduce((sum, point) => sum + point.y, 0) / grave.points.length,
+        };
+        const label = document.createElementNS(NS, 'text');
+        label.setAttribute('x', String(centroid.x));
+        label.setAttribute('y', String(centroid.y));
+        label.setAttribute('text-anchor', 'middle');
+        label.setAttribute('dominant-baseline', 'central');
+        label.setAttribute('fill', '#1d4ed8');
+        label.setAttribute('font-size', String(11 / z));
+        label.setAttribute('font-weight', '700');
+        label.setAttribute('pointer-events', 'none');
+        label.setAttribute('class', 'grave-number');
+        label.textContent = grave.place || String(idx + 1);
+        canvas.overlay.append(label);
       });
       for (let index = 0; index < state.graves.length - 1; index++) {
         const shared = state.graves[index].points.filter((point) =>
@@ -876,6 +947,20 @@ export function mountEditor(container, ctx) {
 
   /** @param {PointerEvent} e @param {{x:number,y:number}} v @param {Element | null} target */
   function onDown(e, v, target) {
+    const entryIcon = target?.closest?.('[data-entry-side][data-owner]');
+    if (entryIcon && canWrite) {
+      const id = entryIcon.getAttribute('data-owner');
+      const edgeIndex = Number(entryIcon.getAttribute('data-entry-side'));
+      commit(setEntryEdgeCommand(doc, id, edgeIndex));
+      return;
+    }
+    const headstoneIcon = target?.closest?.('[data-headstone-side][data-owner]');
+    if (headstoneIcon && canWrite) {
+      const id = headstoneIcon.getAttribute('data-owner');
+      const edgeIndex = Number(headstoneIcon.getAttribute('data-headstone-side'));
+      commit(setHeadstoneEdgeCommand(doc, id, edgeIndex));
+      return;
+    }
     // Double-click to close drawing for roads/pathways
     if (e.detail === 2 && (state.tool === 'road' || state.tool === 'pathway')) {
       if (state.draft && state.draft.length >= 2) {
@@ -2812,6 +2897,27 @@ export function mountEditor(container, ctx) {
         }),
       );
     }
+
+    const existing = [...left.children];
+    const overlapIndex = existing.findIndex((child) => child.nodeName === 'H3');
+    const splitIndex = overlapIndex >= 0 ? overlapIndex : existing.length;
+    const layersPanel = el(
+      'div',
+      { class: 'left-layers-panel' },
+      existing.slice(0, 2),
+    );
+    const backgroundPanel = el(
+      'div',
+      { class: 'left-background-panel' },
+      existing.slice(2, splitIndex),
+    );
+    const commandsPanel = el(
+      'div',
+      { class: 'left-commands-panel' },
+      existing.slice(splitIndex),
+    );
+    left.replaceChildren(layersPanel, backgroundPanel, commandsPanel);
+    drawers.decorateLeftPanel();
   }
 
   function moveLayer(kind, delta) {
@@ -2975,8 +3081,13 @@ export function mountEditor(container, ctx) {
     } else {
       children.push(el('p', { text: t('selectSomething') }));
     }
-    children.push(el('h2', { text: t('validation') }), validationBox());
-    right.replaceChildren(...children);
+    const propertiesPanel = el('div', { class: 'right-properties-panel' }, children);
+    const validationPanel = el(
+      'div',
+      { class: 'validation-panel' },
+      [el('h2', { text: t('validation') }), validationBox()],
+    );
+    right.replaceChildren(propertiesPanel, validationPanel);
     drawers.decorateRightPanel();
   }
 
