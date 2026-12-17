@@ -30,6 +30,13 @@ test('rule 1 passes with the schema version and allowed content', () => {
   assert.equal(errorsFor(validate(doc(VALID_BODY)), 1), 0);
 });
 
+test('rule 1 allows grave line entry and headstone edge attributes', () => {
+  const withEdgeAttributes = line(
+    'data-side="single" data-start="0" data-end="2" data-entry-edge="0" data-headstone-edge="2"',
+  );
+  assert.equal(errorsFor(validate(doc(withEdgeAttributes)), 1), 0);
+});
+
 test('rule 1 fails on a disallowed attribute', () => {
   assert.ok(
     errorsFor(
