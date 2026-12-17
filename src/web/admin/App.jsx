@@ -182,7 +182,7 @@ export function App() {
   }
 
   return (
-    <>
+    <div className={uiHidden ? 'admin-shell ui-hidden' : 'admin-shell'}>
       <Header
         me={me}
         lang={lang}
@@ -192,6 +192,6 @@ export function App() {
       />
       {!uiHidden && nav}
       {content}
-    </>
+    </div>
   );
 }

@@ -21,8 +21,18 @@ import { createStorage } from './storage/index.js';
 /** Build output (vite build): browser bundles and the embed script. */
 const DEFAULT_DIST_DIR = fileURLToPath(new URL('../../dist/', import.meta.url));
 
-/** The map save route takes a larger JSON body; it has its own parser. */
-const MAP_SAVE_PATH = /^\/api\/admin\/t\/[^/]+\/g\/[^/]+\/map\/working$/;
+/** Map save routes take larger JSON bodies; each route owns its parser limit. */
+const WORKING_SAVE_PATH = /^\/api\/admin\/t\/[^/]+\/g\/[^/]+\/map\/working$/;
+const DRAFT_SAVE_PATH = /^\/api\/admin\/t\/[^/]+\/g\/[^/]+\/map\/draft$/;
+const CHECKPOINT_SAVE_PATH = /^\/api\/admin\/t\/[^/]+\/g\/[^/]+\/map\/checkpoint$/;
+
+function isLargeMapSaveRequest(req) {
+  return (
+    (req.method === 'PUT' && WORKING_SAVE_PATH.test(req.path)) ||
+    (req.method === 'POST' && DRAFT_SAVE_PATH.test(req.path)) ||
+    (req.method === 'POST' && CHECKPOINT_SAVE_PATH.test(req.path))
+  );
+}
 
 /**
  * Builds the Express application. Route modules added in later phases are
@@ -64,7 +74,7 @@ export function buildApp({
   app.use(metrics.middleware);
   const jsonBody = express.json({ limit: '100kb' });
   app.use((req, res, next) =>
-    req.method === 'PUT' && MAP_SAVE_PATH.test(req.path) ? next() : jsonBody(req, res, next),
+    isLargeMapSaveRequest(req) ? next() : jsonBody(req, res, next),
   );
 
   app.use(createHealthRouter({ pool }));

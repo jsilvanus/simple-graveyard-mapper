@@ -48,6 +48,7 @@ describe('login rate limit', () => {
         DATABASE_URL: 'postgres://unused@localhost/unused',
         AUTH_MODE: 'local',
         ADMIN_PASSWORD: 'correct horse battery',
+        DISCOVERY_ENABLED: 'false',
       }),
       pool: { query: async () => ({ rows: [] }) },
       logger,
@@ -123,12 +124,66 @@ describe('public API rate limit', () => {
 });
 
 describe('request limits and server timeouts', () => {
+  it('allows large SVG JSON on map working, draft, and checkpoint routes', async () => {
+    const app = buildApp({
+      config: loadConfig({
+        NODE_ENV: 'test',
+        DATABASE_URL: 'postgres://unused@localhost/unused',
+        AUTH_MODE: 'dev',
+        DISCOVERY_ENABLED: 'false',
+      }),
+      pool: { query: async () => ({ rows: [] }) },
+      logger,
+      metrics: createMetrics(),
+      distDir: '/nonexistent-dist',
+    });
+    const server = await new Promise((resolve) => {
+      const s = app.listen(0, '127.0.0.1', () => resolve(s));
+    });
+    try {
+      const body = JSON.stringify({
+        svg: `<svg xmlns="http://www.w3.org/2000/svg"><title>${'x'.repeat(150 * 1024)}</title></svg>`,
+        lock_version: 1,
+        note: '',
+      });
+      const base = `http://127.0.0.1:${server.address().port}`;
+      for (const [method, path] of [
+        ['PUT', '/api/admin/t/t/g/g/map/working'],
+        ['POST', '/api/admin/t/t/g/g/map/draft'],
+        ['POST', '/api/admin/t/t/g/g/map/checkpoint'],
+      ]) {
+        const res = await fetch(`${base}${path}`, {
+          method,
+          headers: { 'content-type': 'application/json' },
+          body,
+        });
+        assert.notEqual(res.status, 413);
+      }
+
+      for (const [method, path] of [
+        ['POST', '/api/admin/t/t/g/g/map/working'],
+        ['PUT', '/api/admin/t/t/g/g/map/draft'],
+        ['PUT', '/api/admin/t/t/g/g/map/checkpoint'],
+      ]) {
+        const res = await fetch(`${base}${path}`, {
+          method,
+          headers: { 'content-type': 'application/json' },
+          body,
+        });
+        assert.equal(res.status, 413);
+      }
+    } finally {
+      await new Promise((resolve) => server.close(resolve));
+    }
+  });
+
   it('JSON bodies are limited to 100 kB outside the map save route', async () => {
     const app = buildApp({
       config: loadConfig({
         NODE_ENV: 'test',
         DATABASE_URL: 'postgres://unused@localhost/unused',
         AUTH_MODE: 'dev',
+        DISCOVERY_ENABLED: 'false',
       }),
       pool: { query: async () => ({ rows: [] }) },
       logger,

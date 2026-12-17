@@ -15,7 +15,7 @@ export function createCollaborativeIndicator(graveyardId) {
   panel.className = 'collaborative-indicator';
   panel.style.cssText = `
     position: fixed;
-    top: 10px;
+    top: 58px;
     right: 10px;
     background: var(--panel);
     border: 1px solid var(--line);
@@ -32,8 +32,12 @@ export function createCollaborativeIndicator(graveyardId) {
     font-weight: bold;
     color: var(--mute);
     margin-bottom: 0.3em;
+    cursor: move;
+    user-select: none;
+    touch-action: none;
   `;
   title.textContent = 'Active Users';
+  title.title = 'Drag to move';
 
   const usersList = document.createElement('div');
   usersList.className = 'collaborative-users-list';
@@ -44,6 +48,27 @@ export function createCollaborativeIndicator(graveyardId) {
   `;
 
   panel.append(title, usersList);
+
+  let drag = null;
+  const onPointerMove = (event) => {
+    if (!drag) return;
+    const maxX = Math.max(0, window.innerWidth - panel.offsetWidth);
+    const maxY = Math.max(0, window.innerHeight - panel.offsetHeight);
+    panel.style.left = `${Math.max(0, Math.min(maxX, event.clientX - drag.x))}px`;
+    panel.style.top = `${Math.max(0, Math.min(maxY, event.clientY - drag.y))}px`;
+    panel.style.right = 'auto';
+  };
+  const endDrag = () => {
+    drag = null;
+  };
+  title.addEventListener('pointerdown', (event) => {
+    const rect = panel.getBoundingClientRect();
+    drag = { x: event.clientX - rect.left, y: event.clientY - rect.top };
+    title.setPointerCapture(event.pointerId);
+  });
+  title.addEventListener('pointermove', onPointerMove);
+  title.addEventListener('pointerup', endDrag);
+  title.addEventListener('pointercancel', endDrag);
 
   // Store references
   panel._graveyardId = graveyardId;
@@ -60,6 +85,7 @@ export function createCollaborativeIndicator(graveyardId) {
   // Cleanup function
   panel.dispose = () => {
     clearInterval(refreshInterval);
+    title.removeEventListener('pointermove', onPointerMove);
   };
 
   return panel;
