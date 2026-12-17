@@ -257,6 +257,147 @@ export function splitRowCommand(doc, id) {
   };
 }
 
+function mergeSplitPolygon(a, b) {
+  const polygons = [getPoints(a), getPoints(b)];
+  const counts = new Map();
+  for (const points of polygons) {
+    for (let i = 0; i < points.length; i++) {
+      const p = points[i];
+      const q = points[(i + 1) % points.length];
+      const key = [p, q]
+        .map((point) => `${point.x.toFixed(3)},${point.y.toFixed(3)}`)
+        .sort()
+        .join('|');
+      counts.set(key, (counts.get(key) ?? 0) + 1);
+    }
+  }
+
+  const adjacency = new Map();
+  const addEdge = (p, q) => {
+    const pk = `${p.x.toFixed(3)},${p.y.toFixed(3)}`;
+    const qk = `${q.x.toFixed(3)},${q.y.toFixed(3)}`;
+    if (!adjacency.has(pk)) adjacency.set(pk, []);
+    if (!adjacency.get(pk).includes(qk)) adjacency.get(pk).push(qk);
+  };
+  for (const points of polygons) {
+    for (let i = 0; i < points.length; i++) {
+      const p = points[i];
+      const q = points[(i + 1) % points.length];
+      const key = [p, q]
+        .map((point) => `${point.x.toFixed(3)},${point.y.toFixed(3)}`)
+        .sort()
+        .join('|');
+      if (counts.get(key) !== 1) continue;
+      addEdge(p, q);
+      addEdge(q, p);
+    }
+  }
+
+  const first = adjacency.keys().next().value;
+  if (!first) return [];
+  const firstPoint = polygons
+    .flat()
+    .find((point) => `${point.x.toFixed(3)},${point.y.toFixed(3)}` === first);
+  const result = [firstPoint];
+  let previous = null;
+  let current = first;
+  while (true) {
+    const neighbors = adjacency.get(current) ?? [];
+    const next = neighbors.find((key) => key !== previous);
+    if (!next) break;
+    const point = polygons
+      .flat()
+      .find((candidate) => `${candidate.x.toFixed(3)},${candidate.y.toFixed(3)}` === next);
+    if (!point) break;
+    if (next === first) break;
+    result.push(point);
+    previous = current;
+    current = next;
+  }
+  return result;
+}
+
+/** Migrates every legacy a/b row pair to a single row. */
+export function migrateLegacySplitRowsCommand(doc) {
+  const pairs = new Map();
+  for (const node of walkElements(doc.documentElement)) {
+    if (node.getAttribute('data-kind') !== 'line') continue;
+    const section = node.getAttribute('data-section');
+    const line = node.getAttribute('data-line');
+    const side = node.getAttribute('data-side');
+    if (!section || !line || (side !== 'a' && side !== 'b')) continue;
+    const key = `${section}\u0000${line}`;
+    if (!pairs.has(key)) pairs.set(key, {});
+    pairs.get(key)[side] = node;
+  }
+
+  const migrations = [];
+  for (const [key, pair] of pairs) {
+    if (!pair.a || !pair.b) continue;
+    const [section, line] = key.split('\u0000');
+    const points = mergeSplitPolygon(pair.a, pair.b);
+    if (points.length < 3) continue;
+    const { start, end } = longestEdgePair(points);
+    const counts = [pair.a, pair.b]
+      .map((node) => Number(node.getAttribute('data-grave-count')))
+      .filter((count) => Number.isInteger(count) && count >= 1);
+    const graveCount = counts.length ? Math.max(...counts) : null;
+    const widths =
+      pair.a.getAttribute('data-grave-widths') ??
+      pair.b.getAttribute('data-grave-widths');
+    migrations.push({ pair, section, line, points, start, end, graveCount, widths });
+  }
+
+  return {
+    label: 'Siirrä legacy rivit uuteen muotoon',
+    migratedCount: migrations.length,
+    do(target) {
+      for (const migration of migrations) {
+        const parent = migration.pair.a.parentNode;
+        if (!parent) continue;
+        const next = migration.pair.b.nextSibling;
+        parent.removeChild(migration.pair.a);
+        parent.removeChild(migration.pair.b);
+        const id = uniqueId(target, `l-${migration.section}-${migration.line}-single`);
+        const el = target.createElementNS(SVG_NAMESPACE, 'polygon');
+        el.setAttribute('id', id);
+        el.setAttribute('data-kind', 'line');
+        el.setAttribute('data-section', migration.section);
+        el.setAttribute('data-line', migration.line);
+        el.setAttribute('data-side', 'single');
+        el.setAttribute('data-start', String(migration.start));
+        el.setAttribute('data-end', String(migration.end));
+        el.setAttribute('data-entry-edge', String(migration.start));
+        el.setAttribute('data-headstone-edge', String(migration.end));
+        if (migration.graveCount) {
+          el.setAttribute('data-grave-count', String(migration.graveCount));
+        }
+        if (migration.widths) {
+          el.setAttribute('data-grave-widths', migration.widths);
+        }
+        el.setAttribute('points', formatPoints(migration.points));
+        migration.parent = parent;
+        migration.next = next;
+        migration.element = el;
+        if (next) parent.insertBefore(el, next);
+        else parent.appendChild(el);
+      }
+    },
+    undo(_target) {
+      for (const migration of [...migrations].reverse()) {
+        if (!migration.parent) continue;
+        if (migration.element?.parentNode) migration.parent.removeChild(migration.element);
+        if (migration.pair.a.parentNode !== migration.parent) {
+          migration.parent.insertBefore(migration.pair.a, migration.next);
+        }
+        if (migration.pair.b.parentNode !== migration.parent) {
+          migration.parent.insertBefore(migration.pair.b, migration.next);
+        }
+      }
+    },
+  };
+}
+
 /**
  * Swaps the start and end edges of a row (the arrow reverses).
  * @param {any} doc

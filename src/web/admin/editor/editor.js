@@ -34,6 +34,7 @@ import {
 import {
   assignSectionContentsCommand,
   longestEdgePair,
+  migrateLegacySplitRowsCommand,
   setEntryEdgeCommand,
   setHeadstoneEdgeCommand,
   setGraveStartEdgeCommand,
@@ -2974,6 +2975,23 @@ export function mountEditor(container, ctx) {
           text: t('snapRows'),
           disabled: canWrite ? undefined : '',
           onclick: () => runSnap('line'),
+        }),
+        el('button', {
+          type: 'button',
+          text: 'Migrate all',
+          disabled: canWrite ? undefined : '',
+          onclick: () => {
+            const migration = migrateLegacySplitRowsCommand(doc);
+            if (migration.migratedCount === 0) {
+              showBanner('No legacy split rows found');
+              return;
+            }
+            commit(migration);
+            state.selection = null;
+            state.selectedRow = null;
+            state.graves = [];
+            showBanner(`Migrated ${migration.migratedCount} legacy split row(s)`);
+          },
         }),
       );
     }
