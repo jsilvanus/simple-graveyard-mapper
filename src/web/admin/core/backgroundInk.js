@@ -21,127 +21,126 @@ export function rgbaToGray(rgba, w, h) {
   return gray;
 }
 
-  /**
-   * Trace a road/pathway-like region around a seed click.
-   * The result is an estimated centreline segment and asymmetric width profile.
-   * It is intentionally conservative: values are proposals, never committed
-   * automatically, and low-confidence estimates remain visibly uncertain.
-   */
+/**
+ * Trace a road/pathway-like region around a seed click.
+ * The result is an estimated centreline segment and asymmetric width profile.
+ * It is intentionally conservative: values are proposals, never committed
+ * automatically, and low-confidence estimates remain visibly uncertain.
+ */
 export function detectRoadFromPatch(gray, w, h, seedX, seedY) {
-    const sx = Math.max(1, Math.min(w - 2, Math.round(seedX)));
-    const sy = Math.max(1, Math.min(h - 2, Math.round(seedY)));
-    const seedLum = gray[sy * w + sx];
+  const sx = Math.max(1, Math.min(w - 2, Math.round(seedX)));
+  const sy = Math.max(1, Math.min(h - 2, Math.round(seedY)));
+  const seedLum = gray[sy * w + sx];
 
-    let sum = 0;
-    for (let i = 0; i < gray.length; i++) sum += gray[i];
-    const mean = sum / Math.max(1, gray.length);
-    const tolerance = Math.max(14, Math.min(42, Math.abs(seedLum - mean) * 0.35 + 20));
-    const visited = new Uint8Array(w * h);
-    const queue = [sy * w + sx];
-    const pixels = [];
-    const maxArea = Math.floor(w * h * 0.55);
-    visited[sy * w + sx] = 1;
+  let sum = 0;
+  for (let i = 0; i < gray.length; i++) sum += gray[i];
+  const mean = sum / Math.max(1, gray.length);
+  const tolerance = Math.max(14, Math.min(42, Math.abs(seedLum - mean) * 0.35 + 20));
+  const visited = new Uint8Array(w * h);
+  const queue = [sy * w + sx];
+  const pixels = [];
+  const maxArea = Math.floor(w * h * 0.55);
+  visited[sy * w + sx] = 1;
 
-    for (let head = 0; head < queue.length; head++) {
-      const idx = queue[head];
-      const x = idx % w;
-      const y = (idx - x) / w;
-      pixels.push(idx);
-      if (pixels.length > maxArea) return null;
-      if (x <= 1 || x >= w - 2 || y <= 1 || y >= h - 2) continue;
-      for (const ni of [idx - 1, idx + 1, idx - w, idx + w]) {
-        if (visited[ni]) continue;
-        if (Math.abs(gray[ni] - seedLum) <= tolerance) {
-          visited[ni] = 1;
-          queue.push(ni);
-        }
+  for (let head = 0; head < queue.length; head++) {
+    const idx = queue[head];
+    const x = idx % w;
+    const y = (idx - x) / w;
+    pixels.push(idx);
+    if (pixels.length > maxArea) return null;
+    if (x <= 1 || x >= w - 2 || y <= 1 || y >= h - 2) continue;
+    for (const ni of [idx - 1, idx + 1, idx - w, idx + w]) {
+      if (visited[ni]) continue;
+      if (Math.abs(gray[ni] - seedLum) <= tolerance) {
+        visited[ni] = 1;
+        queue.push(ni);
       }
     }
+  }
 
-    if (pixels.length < 100) return null;
-    if (pixels.some((idx) => {
+  if (pixels.length < 100) return null;
+  if (
+    pixels.some((idx) => {
       const x = idx % w;
       const y = (idx - x) / w;
       return x <= 1 || x >= w - 2 || y <= 1 || y >= h - 2;
-    })) {
-      // A region touching all patch edges is scenery, not a reliable isolated road.
-      return null;
-    }
-
-    let mx = 0;
-    let my = 0;
-    for (const idx of pixels) {
-      mx += idx % w;
-      my += (idx - (idx % w)) / w;
-    }
-    mx /= pixels.length;
-    my /= pixels.length;
-
-    let cxx = 0;
-    let cyy = 0;
-    let cxy = 0;
-    for (const idx of pixels) {
-      const x = idx % w;
-      const y = (idx - x) / w;
-      const dx = x - mx;
-      const dy = y - my;
-      cxx += dx * dx;
-      cyy += dy * dy;
-      cxy += dx * dy;
-    }
-    const angle = 0.5 * Math.atan2(2 * cxy, cxx - cyy);
-    const ux = Math.cos(angle);
-    const uy = Math.sin(angle);
-    const vx = -uy;
-    const vy = ux;
-    let minU = Infinity;
-    let maxU = -Infinity;
-    let minV = Infinity;
-    let maxV = -Infinity;
-    for (const idx of pixels) {
-      const x = idx % w;
-      const y = (idx - x) / w;
-      const dx = x - mx;
-      const dy = y - my;
-      const u = dx * ux + dy * uy;
-      const v = dx * vx + dy * vy;
-      minU = Math.min(minU, u);
-      maxU = Math.max(maxU, u);
-      minV = Math.min(minV, v);
-      maxV = Math.max(maxV, v);
-    }
-
-    const length = maxU - minU;
-    const width = maxV - minV;
-    if (length < 12 || width < 3) return null;
-
-    const start = {
-      x: mx + minU * ux + (minV + maxV) * 0.5 * vx,
-      y: my + minU * uy + (minV + maxV) * 0.5 * vy,
-    };
-    const end = {
-      x: mx + maxU * ux + (minV + maxV) * 0.5 * vx,
-      y: my + maxU * uy + (minV + maxV) * 0.5 * vy,
-    };
-    const left = Math.max(1, width / 2);
-    const right = Math.max(1, width / 2);
-    const areaRatio = pixels.length / (length * width);
-    const confidence = Math.max(
-      0.2,
-      Math.min(0.95, 0.45 + (areaRatio > 0.35 ? 0.35 : areaRatio)),
-    );
-
-    return {
-      points: [start, end],
-      profile: [
-        { x: start.x, y: start.y, left, right, confidence, locked: false },
-        { x: end.x, y: end.y, left, right, confidence, locked: false },
-      ],
-      left,
-      right,
-      confidence,
-    };
+    })
+  ) {
+    // A region touching all patch edges is scenery, not a reliable isolated road.
+    return null;
   }
+
+  let mx = 0;
+  let my = 0;
+  for (const idx of pixels) {
+    mx += idx % w;
+    my += (idx - (idx % w)) / w;
+  }
+  mx /= pixels.length;
+  my /= pixels.length;
+
+  let cxx = 0;
+  let cyy = 0;
+  let cxy = 0;
+  for (const idx of pixels) {
+    const x = idx % w;
+    const y = (idx - x) / w;
+    const dx = x - mx;
+    const dy = y - my;
+    cxx += dx * dx;
+    cyy += dy * dy;
+    cxy += dx * dy;
+  }
+  const angle = 0.5 * Math.atan2(2 * cxy, cxx - cyy);
+  const ux = Math.cos(angle);
+  const uy = Math.sin(angle);
+  const vx = -uy;
+  const vy = ux;
+  let minU = Infinity;
+  let maxU = -Infinity;
+  let minV = Infinity;
+  let maxV = -Infinity;
+  for (const idx of pixels) {
+    const x = idx % w;
+    const y = (idx - x) / w;
+    const dx = x - mx;
+    const dy = y - my;
+    const u = dx * ux + dy * uy;
+    const v = dx * vx + dy * vy;
+    minU = Math.min(minU, u);
+    maxU = Math.max(maxU, u);
+    minV = Math.min(minV, v);
+    maxV = Math.max(maxV, v);
+  }
+
+  const length = maxU - minU;
+  const width = maxV - minV;
+  if (length < 12 || width < 3) return null;
+
+  const start = {
+    x: mx + minU * ux + (minV + maxV) * 0.5 * vx,
+    y: my + minU * uy + (minV + maxV) * 0.5 * vy,
+  };
+  const end = {
+    x: mx + maxU * ux + (minV + maxV) * 0.5 * vx,
+    y: my + maxU * uy + (minV + maxV) * 0.5 * vy,
+  };
+  const left = Math.max(1, width / 2);
+  const right = Math.max(1, width / 2);
+  const areaRatio = pixels.length / (length * width);
+  const confidence = Math.max(0.2, Math.min(0.95, 0.45 + (areaRatio > 0.35 ? 0.35 : areaRatio)));
+
+  return {
+    points: [start, end],
+    profile: [
+      { x: start.x, y: start.y, left, right, confidence, locked: false },
+      { x: end.x, y: end.y, left, right, confidence, locked: false },
+    ],
+    left,
+    right,
+    confidence,
+  };
+}
 
 /**
  * Find the nearest dark ink corner or edge pixel within `maxRadiusPx` of `(cx, cy)`.
