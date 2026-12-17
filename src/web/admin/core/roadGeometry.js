@@ -91,9 +91,7 @@ export function variableWidthPolygon(points, profile, defaultWidth = 4) {
   if (!points || points.length < 2) return [];
   const resolved = points.map((point, index) => {
     const exact = profile?.find(
-      (p) =>
-        Math.abs(p.x - point.x) < 0.01 &&
-        Math.abs(p.y - point.y) < 0.01,
+      (p) => Math.abs(p.x - point.x) < 0.01 && Math.abs(p.y - point.y) < 0.01,
     );
     if (exact) return exact;
     return interpolateRoadProfile(points, profile, index, defaultWidth);
@@ -147,7 +145,10 @@ function interpolateRoadProfile(points, profile, index, defaultWidth) {
   let nearestBefore = profile[0];
   let nearestAfter = profile[profile.length - 1];
   for (const p of profile) {
-    if (Math.hypot(p.x - target.x, p.y - target.y) < Math.hypot(nearestBefore.x - target.x, nearestBefore.y - target.y)) {
+    if (
+      Math.hypot(p.x - target.x, p.y - target.y) <
+      Math.hypot(nearestBefore.x - target.x, nearestBefore.y - target.y)
+    ) {
       nearestBefore = p;
     }
   }
@@ -155,7 +156,10 @@ function interpolateRoadProfile(points, profile, index, defaultWidth) {
   after = profile.length - 1;
   if (profile.length > 1) {
     for (let i = 0; i < profile.length - 1; i++) {
-      if (distanceToSegment(profile[i], profile[i + 1], target) <= distanceToSegment(profile[before], profile[after], target)) {
+      if (
+        distanceToSegment(profile[i], profile[i + 1], target) <=
+        distanceToSegment(profile[before], profile[after], target)
+      ) {
         before = i;
         after = i + 1;
       }
@@ -163,7 +167,10 @@ function interpolateRoadProfile(points, profile, index, defaultWidth) {
   }
   nearestBefore = profile[before];
   nearestAfter = profile[after];
-  const segmentLength = Math.hypot(nearestAfter.x - nearestBefore.x, nearestAfter.y - nearestBefore.y);
+  const segmentLength = Math.hypot(
+    nearestAfter.x - nearestBefore.x,
+    nearestAfter.y - nearestBefore.y,
+  );
   if (!segmentLength) return nearestBefore;
   const a = Math.max(
     0,
@@ -177,14 +184,14 @@ function interpolateRoadProfile(points, profile, index, defaultWidth) {
   return {
     left: nearestBefore.left + (nearestAfter.left - nearestBefore.left) * a,
     right: nearestBefore.right + (nearestAfter.right - nearestBefore.right) * a,
-    confidence:
-      nearestBefore.confidence + (nearestAfter.confidence - nearestBefore.confidence) * a,
+    confidence: nearestBefore.confidence + (nearestAfter.confidence - nearestBefore.confidence) * a,
   };
 }
 
 function distanceAlong(points, index) {
   let d = 0;
-  for (let i = 1; i <= index; i++) d += Math.hypot(points[i].x - points[i - 1].x, points[i].y - points[i - 1].y);
+  for (let i = 1; i <= index; i++)
+    d += Math.hypot(points[i].x - points[i - 1].x, points[i].y - points[i - 1].y);
   return d;
 }
 

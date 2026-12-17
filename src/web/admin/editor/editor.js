@@ -164,7 +164,10 @@ export function mountEditor(container, ctx) {
     curveHandles: /** @type {{ x: number, y: number }[]} */ ([]),
     pendingPoint: /** @type {{ x: number, y: number } | null} */ (null),
     pendingGrave: /** @type {{ x: number, y: number } | null} */ (null),
-    wandProposal: /** @type {{ isPair: boolean, graveCount: number, road?: boolean, left?: number, right?: number, confidence?: number, profile?: any[] } | null} */ (null),
+    wandProposal:
+      /** @type {{ isPair: boolean, graveCount: number, road?: boolean, left?: number, right?: number, confidence?: number, profile?: any[] } | null} */ (
+        null
+      ),
     groupMoveSections: false,
     features: /** @type {any[]} */ ([]),
     focusedSection: /** @type {string | null} */ (null),
@@ -631,14 +634,8 @@ export function mountEditor(container, ctx) {
               const nx = -dy / length;
               const ny = dx / length;
               const handle = document.createElementNS(NS, 'circle');
-              handle.setAttribute(
-                'cx',
-                String(p.x + nx * p[side.key] * side.sign),
-              );
-              handle.setAttribute(
-                'cy',
-                String(p.y + ny * p[side.key] * side.sign),
-              );
+              handle.setAttribute('cx', String(p.x + nx * p[side.key] * side.sign));
+              handle.setAttribute('cy', String(p.y + ny * p[side.key] * side.sign));
               handle.setAttribute('r', String(4 / z));
               handle.setAttribute('class', 'handle road-width-handle');
               handle.setAttribute('data-road-width-side', side.key);
