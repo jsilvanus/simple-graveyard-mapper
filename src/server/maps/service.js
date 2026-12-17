@@ -357,6 +357,12 @@ export async function saveDraft(client, { tenantId, graveyardId, userSub, svgTex
     validation = v;
   }
 
+  // Serialize draft numbering per graveyard. MAX(draft_no) + 1 is not safe
+  // when concurrent tabs/users save at the same time.
+  await client.query(
+    `SELECT id FROM graveyards WHERE id = $1 FOR UPDATE`,
+    [graveyardId],
+  );
   const { rows: next } = await client.query(
     `SELECT COALESCE(MAX(draft_no), 0) + 1 AS draft_no FROM map_drafts WHERE graveyard_id = $1`,
     [graveyardId],
@@ -364,13 +370,21 @@ export async function saveDraft(client, { tenantId, graveyardId, userSub, svgTex
   const draftNo = next[0].draft_no;
   const sha = sha256Hex(svg);
 
-  const { rows: inserted } = await client.query(
-    `INSERT INTO map_drafts
-       (tenant_id, graveyard_id, draft_no, svg, sha256, note, created_by)
-     VALUES ($1, $2, $3, $4, $5, $6, $7)
-     RETURNING id, draft_no, created_by, created_at`,
-    [tenantId, graveyardId, draftNo, svg, sha, note, userSub],
-  );
+  let inserted;
+  try {
+    ({ rows: inserted } = await client.query(
+      `INSERT INTO map_drafts
+         (tenant_id, graveyard_id, draft_no, svg, sha256, note, created_by)
+       VALUES ($1, $2, $3, $4, $5, $6, $7)
+       RETURNING id, draft_no, created_by, created_at`,
+      [tenantId, graveyardId, draftNo, svg, sha, note, userSub],
+    ));
+  } catch (err) {
+    if (err?.code === '23505') {
+      throw new HttpError(409, 'Draft save conflicted. Please try again.', { cause: err });
+    }
+    throw new HttpError(503, 'Could not save the draft right now', { cause: err });
+  }
 
   return { ...inserted[0], sha256: sha, validation };
 }

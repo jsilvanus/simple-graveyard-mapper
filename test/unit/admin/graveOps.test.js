@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import {
+  formatPlace,
   generateGravesForRow,
   getGraveLayout,
   loadGraveWidthsFromRow,
@@ -40,4 +41,11 @@ test('grave polygons divide the row along its long axis and honor widths', () =>
 
 test('stored grave widths are padded for newly added graves', () => {
   assert.deepEqual(loadGraveWidthsFromRow(row('0,0 1,0 1,1 0,1', '3'), 2), [3, 2.1]);
+});
+
+test('grave labels use sequential place numbers', () => {
+  assert.deepEqual(
+    [0, 1, 2, 3, 4].map(formatPlace),
+    ['1', '2', '3', '4', '5'],
+  );
 });

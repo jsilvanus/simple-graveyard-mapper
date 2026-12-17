@@ -1562,8 +1562,21 @@ input[type='color']:disabled {
 
 .right-panel-tabs {
   display: flex;
+  align-self: flex-start;
+  width: 100%;
+  flex: none;
   gap: 0.3em;
-  flex: 1;
+  padding-bottom: 0.25em;
+  border-bottom: 1px solid var(--line);
+}
+
+.active-user-avatar {
+  animation: active-user-pulse 2s infinite;
+}
+
+@keyframes active-user-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.5; }
 }
 
 .left-panel-tabs {

@@ -834,7 +834,8 @@ export function createRowFeaturePanels(deps) {
   }
 
   /** Whether a node is a line row, for the right panel. */
-  const isRow = (node) => node.getAttribute('data-kind') === 'line';
+  const isRow = (node) =>
+    ['line', 'row'].includes(node.getAttribute('data-kind'));
   const isFeature = (node) => node.getAttribute('data-feature') !== null;
 
   /**

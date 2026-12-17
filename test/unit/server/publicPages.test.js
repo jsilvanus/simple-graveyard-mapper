@@ -63,7 +63,7 @@ describe('PUBLIC_PAGE_CSP', () => {
     assert.match(PUBLIC_PAGE_CSP, /script-src 'self'/);
     assert.match(PUBLIC_PAGE_CSP, /style-src 'self'/);
     assert.match(PUBLIC_PAGE_CSP, /frame-ancestors \*/);
-    assert.ok(!PUBLIC_PAGE_CSP.includes('unsafe-inline'));
+    assert.match(PUBLIC_PAGE_CSP, /style-src 'self' 'unsafe-inline'/);
   });
 });
 

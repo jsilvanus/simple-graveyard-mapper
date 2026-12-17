@@ -36,6 +36,7 @@ import {
   longestEdgePair,
   setEntryEdgeCommand,
   setHeadstoneEdgeCommand,
+  setGraveStartEdgeCommand,
 } from '../core/lineOps.js';
 import {
   addBackgroundItemCommand,
@@ -365,6 +366,22 @@ export function mountEditor(container, ctx) {
       signal: ctx.signal,
     });
     return res;
+  }
+
+  function apiIssueText(err) {
+    const violations = err?.details?.violations;
+    if (Array.isArray(violations) && violations.length > 0) {
+      return violations
+        .map((v, index) => {
+          if (typeof v === 'string') return `${index + 1}. ${v}`;
+          const name = v?.name ?? v?.tagName ?? v?.kind ?? v?.type ?? 'item';
+          const attribute = v?.attribute ? `.${v.attribute}` : '';
+          const detail = v?.message ? `: ${v.message}` : '';
+          return `${index + 1}. ${name}${attribute}${detail}`;
+        })
+        .join('\n');
+    }
+    return '';
   }
 
   // Commands.
@@ -741,9 +758,21 @@ export function mountEditor(container, ctx) {
           const outwardY = midpoint.y - centroid.y;
           const outwardLength = Math.hypot(outwardX, outwardY);
           const distance = 18 / z;
+          const edgeDx = p2.x - p1.x;
+          const edgeDy = p2.y - p1.y;
+          const edgeLength = Math.hypot(edgeDx, edgeDy);
+          const tangentX = edgeLength ? edgeDx / edgeLength : 0;
+          const tangentY = edgeLength ? edgeDy / edgeLength : 0;
+          const kindOffset = kind === 'entry' ? -7 : 7;
           const icon = {
-            x: midpoint.x + (outwardLength ? (outwardX / outwardLength) * distance : 0),
-            y: midpoint.y + (outwardLength ? (outwardY / outwardLength) * distance : 0),
+            x:
+              midpoint.x +
+              (outwardLength ? (outwardX / outwardLength) * distance : 0) +
+              tangentX * kindOffset,
+            y:
+              midpoint.y +
+              (outwardLength ? (outwardY / outwardLength) * distance : 0) +
+              tangentY * kindOffset,
           };
           const g = document.createElementNS(NS, 'g');
           g.setAttribute('class', `row-edge-icon ${kind}`);
@@ -774,8 +803,47 @@ export function mountEditor(container, ctx) {
 
         drawEdgeLine(entryEdgeIdx, '#22c55e', t('graveEntry'));
         drawEdgeLine(headstonEdgeIdx, '#f97316', t('graveHeadstone'));
-        drawEdgeIcon(entryEdgeIdx, 'entry', t('graveEntry'));
-        drawEdgeIcon(headstonEdgeIdx, 'headstone', t('graveHeadstone'));
+        for (let edgeIdx = 0; edgeIdx < pts.length; edgeIdx++) {
+          drawEdgeIcon(edgeIdx, 'entry', t('graveEntry'));
+          drawEdgeIcon(edgeIdx, 'headstone', t('graveHeadstone'));
+
+          const p1 = pts[edgeIdx];
+          const p2 = pts[(edgeIdx + 1) % pts.length];
+          if (!p1 || !p2) continue;
+          const midpoint = { x: (p1.x + p2.x) / 2, y: (p1.y + p2.y) / 2 };
+          const centroid = {
+            x: pts.reduce((sum, p) => sum + p.x, 0) / pts.length,
+            y: pts.reduce((sum, p) => sum + p.y, 0) / pts.length,
+          };
+          const outwardX = midpoint.x - centroid.x;
+          const outwardY = midpoint.y - centroid.y;
+          const outwardLength = Math.hypot(outwardX, outwardY);
+          const distance = 38 / z;
+          const icon = document.createElementNS(NS, 'g');
+          icon.setAttribute(
+            'transform',
+            `translate(${midpoint.x + (outwardLength ? (outwardX / outwardLength) * distance : 0)} ${midpoint.y + (outwardLength ? (outwardY / outwardLength) * distance : 0)})`,
+          );
+          icon.setAttribute('class', 'row-edge-icon grave-start');
+          icon.setAttribute('title', 'Numeroi haudat alkaen t\u00e4lt\u00e4 sivulta');
+          icon.setAttribute('data-owner', node.getAttribute('id') ?? '');
+          icon.setAttribute('data-grave-start-side', String(edgeIdx));
+          icon.style.cursor = 'pointer';
+          const circle = document.createElementNS(NS, 'circle');
+          circle.setAttribute('r', String(9 / z));
+          circle.setAttribute('fill', '#2563eb');
+          circle.setAttribute('stroke', '#fff');
+          circle.setAttribute('stroke-width', String(1.5 / z));
+          const text = document.createElementNS(NS, 'text');
+          text.setAttribute('text-anchor', 'middle');
+          text.setAttribute('dominant-baseline', 'central');
+          text.setAttribute('fill', '#fff');
+          text.setAttribute('font-size', String(10 / z));
+          text.setAttribute('font-weight', '700');
+          text.textContent = '1';
+          icon.append(circle, text);
+          canvas.overlay.append(icon);
+        }
       }
     }
 
@@ -947,6 +1015,14 @@ export function mountEditor(container, ctx) {
 
   /** @param {PointerEvent} e @param {{x:number,y:number}} v @param {Element | null} target */
   function onDown(e, v, target) {
+    if (!v) return;
+    const startIcon = target?.closest?.('[data-grave-start-side][data-owner]');
+    if (startIcon && canWrite) {
+      const id = startIcon.getAttribute('data-owner');
+      const edgeIndex = Number(startIcon.getAttribute('data-grave-start-side'));
+      commit(setGraveStartEdgeCommand(doc, id, edgeIndex));
+      return;
+    }
     const entryIcon = target?.closest?.('[data-entry-side][data-owner]');
     if (entryIcon && canWrite) {
       const id = entryIcon.getAttribute('data-owner');
@@ -1156,6 +1232,7 @@ export function mountEditor(container, ctx) {
 
   /** @param {PointerEvent} e @param {{x:number,y:number}} v */
   function onMove(e, v) {
+    if (!v) return;
     state.pointer = v;
     updateStatus();
     const d = state.drag;
@@ -1413,6 +1490,7 @@ export function mountEditor(container, ctx) {
           <input
             id="scale-input"
             type="number"
+            name="scale"
             placeholder="62.7"
             step="0.1"
             min="0.01"
@@ -1695,6 +1773,7 @@ export function mountEditor(container, ctx) {
           <input
             id="gps-lat"
             type="text"
+            name="latitude"
             value="${origin ? origin.lat.toFixed(6) : ''}"
             placeholder="e.g. 60.1234 or 60° 7' 24.24" N"
           />
@@ -1706,6 +1785,7 @@ export function mountEditor(container, ctx) {
           <input
             id="gps-lon"
             type="text"
+            name="longitude"
             value="${origin ? origin.lon.toFixed(6) : ''}"
             placeholder="e.g. 24.9876 or 24° 59' 15.36" E"
           />
@@ -3801,7 +3881,15 @@ export function mountEditor(container, ctx) {
               dialog.close();
               showBanner(`${t('draftSaved')} #${res.draft_no}`);
             } catch (err) {
-              statusBox.textContent = err.message;
+              const requestId = err?.data?.request_id;
+              const issueText = apiIssueText(err);
+              statusBox.textContent = [
+                err?.message || t('error'),
+                issueText,
+                requestId ? `${t('requestId')}: ${requestId}` : '',
+              ]
+                .filter(Boolean)
+                .join('\n');
               statusBox.className = 'status-message error';
             }
           },
@@ -3848,7 +3936,13 @@ export function mountEditor(container, ctx) {
                   ...errs.map((i) => el('li', { class: 'error', text: i.message })),
                 );
               } else {
-                errorsBox.append(el('li', { class: 'error', text: err.message }));
+                const issueText = apiIssueText(err);
+                errorsBox.append(
+                  el('li', { class: 'error', text: err.message }),
+                  ...(issueText
+                    ? issueText.split('\n').map((text) => el('li', { class: 'error', text }))
+                    : []),
+                );
               }
             }
           },

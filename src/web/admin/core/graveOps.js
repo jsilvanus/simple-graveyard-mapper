@@ -146,11 +146,9 @@ export function calculateGravePolygon(row, placeIndex, graveWidth) {
   return getGraveLayout(row, count, widths).graves[placeIndex]?.points ?? null;
 }
 
-/**
- * Format place number from 0-based index (0 -> "1a", 1 -> "1b", ...).
- */
+/** Format a sequential place number (1, 2, 3, ...) from a 0-based index. */
 export function formatPlace(index) {
-  return `${Math.floor(index / 2) + 1}${index % 2 === 0 ? 'a' : 'b'}`;
+  return String(index + 1);
 }
 
 export function updateGraveWidth(grave, newWidth, row) {

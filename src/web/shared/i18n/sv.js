@@ -428,6 +428,7 @@ export const strings = {
   draftTitle: 'Spara en utkastögonblicksbild',
   draftNote: 'Anteckning',
   draftSaved: 'Utkastet sparades.',
+  requestId: 'Begärans-ID',
   publish: 'Publicera',
   publishTitle: 'Publicera en version',
   publishNote: 'Anteckning',

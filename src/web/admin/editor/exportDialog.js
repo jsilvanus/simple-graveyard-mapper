@@ -123,6 +123,7 @@ export function createExportDialog(_graveyardId, _graveyardName) {
   const bgLabel = document.createElement('label');
   const bgCheckbox = document.createElement('input');
   bgCheckbox.type = 'checkbox';
+  bgCheckbox.id = 'include-backgrounds';
   bgCheckbox.name = 'include_backgrounds';
   bgCheckbox.checked = true;
   const bgSpan = document.createElement('span');
@@ -133,6 +134,7 @@ export function createExportDialog(_graveyardId, _graveyardName) {
   const logLabel = document.createElement('label');
   const logCheckbox = document.createElement('input');
   logCheckbox.type = 'checkbox';
+  logCheckbox.id = 'include-edit-log';
   logCheckbox.name = 'include_edit_log';
   logCheckbox.checked = true;
   const logSpan = document.createElement('span');

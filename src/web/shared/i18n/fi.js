@@ -429,6 +429,7 @@ export const strings = {
   draftTitle: 'Tallenna luonnoksen tilannekuva',
   draftNote: 'Muistiinpano',
   draftSaved: 'Luonnos tallennettu.',
+  requestId: 'Pyynnön tunniste',
   publish: 'Julkaise',
   publishTitle: 'Julkaise versio',
   publishNote: 'Muistiinpano',

@@ -928,11 +928,18 @@ export function createMapRouter({ pool, storage }) {
         const totalCount = countRows[0]?.count ?? 0;
 
         const { rows: edits } = await client.query(
-          `SELECT id, version_number, edit_sequence, operation, element_id, element_type,
-                  user_id, created_at
-           FROM graveyard_edit_log
-           WHERE graveyard_id = $1
-           ORDER BY created_at DESC
+          `SELECT e.id, e.version_number, e.edit_sequence, e.operation, e.element_id,
+                  e.element_type, e.user_id, e.created_at, s.user_name
+           FROM graveyard_edit_log e
+           LEFT JOIN LATERAL (
+             SELECT user_name
+             FROM sessions
+             WHERE user_sub = e.user_id
+             ORDER BY last_seen_at DESC
+             LIMIT 1
+           ) s ON true
+           WHERE e.graveyard_id = $1
+           ORDER BY e.created_at DESC
            LIMIT $2 OFFSET $3`,
           [req.graveyard.id, pageSize, page * pageSize],
         );
@@ -947,6 +954,7 @@ export function createMapRouter({ pool, storage }) {
           element_id: e.element_id,
           element_type: e.element_type,
           user_id: e.user_id,
+          user_name: e.user_name || null,
           created_at: e.created_at,
         })),
         page: page + 1,

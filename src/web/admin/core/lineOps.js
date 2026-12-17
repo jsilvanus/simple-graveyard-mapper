@@ -330,6 +330,44 @@ export function setHeadstoneEdgeCommand(doc, id, edgeIndex) {
 }
 
 /**
+ * Sets the grave-numbering start side. The opposite edge becomes the end side.
+ * @param {any} doc
+ * @param {string} id
+ * @param {number} edgeIndex
+ */
+export function setGraveStartEdgeCommand(doc, id, edgeIndex) {
+  const node = resolve(doc, id);
+  if (!node) throw new Error('row not found');
+  const pts = getPoints(node);
+  if (!Number.isInteger(edgeIndex) || edgeIndex < 0 || edgeIndex >= pts.length) {
+    throw new Error(`edge index must be 0..${pts.length - 1}`);
+  }
+  const midpoint = (i) => {
+    const a = pts[i];
+    const b = pts[(i + 1) % pts.length];
+    return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+  };
+  const start = midpoint(edgeIndex);
+  let endEdge = (edgeIndex + 1) % pts.length;
+  let farthest = -1;
+  for (let i = 0; i < pts.length; i++) {
+    if (i === edgeIndex) continue;
+    const candidate = midpoint(i);
+    const distance = Math.hypot(candidate.x - start.x, candidate.y - start.y);
+    if (distance > farthest) {
+      farthest = distance;
+      endEdge = i;
+    }
+  }
+  return setAttributesCommand(
+    doc,
+    id,
+    { 'data-start': String(edgeIndex), 'data-end': String(endEdge) },
+    'Aloita hautanumerointi t\u00e4lt\u00e4 sivulta',
+  );
+}
+
+/**
  * Validation: check if entry and headstone edges are different.
  * Returns error message if same, null if valid.
  * @param {any} node
