@@ -52,6 +52,16 @@ export const MAP_VIEW_CSS = `
 }
 .sm-svg [data-kind="section"] { fill: rgba(0, 0, 0, 0.03); stroke: #8a8a84; }
 .sm-svg [data-kind="line"] { fill: rgba(26, 95, 180, 0.05); stroke: #5b7f9e; }
+.sm-svg .sm-row-label {
+  fill: #173f5f;
+  stroke: #ffffff;
+  stroke-width: 0.35px;
+  paint-order: stroke fill;
+  font-weight: 700;
+  text-anchor: middle;
+  dominant-baseline: central;
+  pointer-events: none;
+}
 .sm-svg .sm-hl {
   fill: rgba(192, 57, 43, 0.22) !important;
   stroke: #c0392b !important;

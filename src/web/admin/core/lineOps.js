@@ -102,9 +102,9 @@ function insertCommand(doc, { layer, tag, attrs, label }) {
  * end edges are the two shortest edges.
  *
  * @param {any} doc
- * @param {{ section: string, line: number, points: { x: number, y: number }[] }} row
+ * @param {{ section: string, line: number, lineLabel?: string, points: { x: number, y: number }[] }} row
  */
-export function createRowCommand(doc, { section, line, points }) {
+export function createRowCommand(doc, { section, line, lineLabel = '', points }) {
   if (!section) throw new Error('section is required');
   if (!Number.isInteger(line) || line < 1) throw new Error('line must be a positive whole number');
   if (points.length < 3) throw new Error('a row needs at least 3 points');
@@ -119,6 +119,7 @@ export function createRowCommand(doc, { section, line, points }) {
       'data-kind': 'line',
       'data-section': section,
       'data-line': String(line),
+      ...(lineLabel ? { 'data-line-label': lineLabel } : {}),
       'data-side': 'single',
       'data-start': String(start),
       'data-end': String(end),
@@ -131,6 +132,29 @@ export function createRowCommand(doc, { section, line, points }) {
 }
 
 /**
+ * Allocates a numeric line key while retaining a separately displayed label.
+ * Numeric prefixes are preferred when available; otherwise the next unused key
+ * is selected.
+ *
+ * @param {any} doc
+ * @param {string} section
+ * @param {string} label
+ * @returns {number}
+ */
+export function allocateLineNumber(doc, section, label) {
+  const preferred = /^([1-9]\d*)/.exec(label.trim())?.[1];
+  const used = new Set();
+  for (const node of walkElements(doc.documentElement)) {
+    if (node.getAttribute('data-section') !== section) continue;
+    const value = Number(node.getAttribute('data-line'));
+    if (Number.isInteger(value) && value >= 1) used.add(value);
+  }
+  let number = preferred ? Number(preferred) : 1;
+  while (used.has(number)) number += 1;
+  return number;
+}
+
+/**
  * Mathematically divides a polygon into `rowCount` parallel single-row polygons,
  * numbered `startLine .. startLine + rowCount - 1`.
  *
@@ -139,7 +163,7 @@ export function createRowCommand(doc, { section, line, points }) {
  */
 export function createMultiRowsCommand(
   doc,
-  { section, startLine, rowCount, graveCount = null, points },
+  { section, startLine, rowCount, graveCount = null, points, lineLabels = null },
 ) {
   if (!section) throw new Error('section is required');
   if (!Number.isInteger(startLine) || startLine < 1) {
@@ -167,6 +191,8 @@ export function createMultiRowsCommand(
           el.setAttribute('data-kind', 'line');
           el.setAttribute('data-section', section);
           el.setAttribute('data-line', String(line));
+          const label = lineLabels?.[idx];
+          if (label) el.setAttribute('data-line-label', label);
           el.setAttribute('data-side', 'single');
           el.setAttribute('data-start', String(start));
           el.setAttribute('data-end', String(end));
@@ -211,6 +237,7 @@ export function splitRowIntoRowsCommand(doc, id, rowCount) {
 
   const section = original.getAttribute('data-section');
   const startLine = Number(original.getAttribute('data-line'));
+  const originalLabel = original.getAttribute('data-line-label') ?? String(startLine);
   const graveCount = Number(original.getAttribute('data-grave-count'));
   const create = createMultiRowsCommand(doc, {
     section,
@@ -218,6 +245,9 @@ export function splitRowIntoRowsCommand(doc, id, rowCount) {
     rowCount,
     graveCount: Number.isInteger(graveCount) && graveCount >= 1 ? graveCount : null,
     points: getPoints(original),
+    lineLabels: Array.from({ length: rowCount }, (_, index) =>
+      duplicateLineLabel(originalLabel, index),
+    ),
   });
   let parent = null;
   let nextSibling = null;
@@ -281,6 +311,19 @@ export function splitRowIntoRowsCommand(doc, id, rowCount) {
       if (parent) parent.insertBefore(original, nextSibling);
     },
   };
+}
+
+function duplicateLineLabel(label, index) {
+  if (index === 0) return label;
+  if (index === 1) return `${label}-dupl`;
+  let number = index - 1;
+  let suffix = '';
+  while (number > 0) {
+    number -= 1;
+    suffix = String.fromCharCode(97 + (number % 26)) + suffix;
+    number = Math.floor(number / 26);
+  }
+  return `${label}-dupl-${suffix}`;
 }
 
 /**

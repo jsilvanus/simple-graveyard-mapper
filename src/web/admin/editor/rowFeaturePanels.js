@@ -10,7 +10,6 @@ import { t } from '../../shared/i18n/index.js';
 import { SVG_NAMESPACE } from '../../../shared/svg/schema.js';
 import {
   createFeatureElementCommand,
-  createMultiRowsCommand,
   createRowCommand,
   flipRowCommand,
   rotateRowEdgesCommand,
@@ -20,6 +19,7 @@ import {
   sectionAt,
   setFeatureNameCommand,
   splitRowIntoRowsCommand,
+  allocateLineNumber,
 } from '../core/lineOps.js';
 import {
   removeElementCommand,
@@ -82,10 +82,10 @@ export function createRowFeaturePanels(deps) {
   /** Form shown while a draft is open (after drawing a row, a feature or a grave point). */
   function draftForm() {
     const tool = deps.tool();
-    if (tool === 'line') return rowForm(false);
+    if (tool === 'line') return rowForm();
     if (tool === 'wand') {
       const prop = deps.wandProposal?.();
-      return rowForm(false, prop?.graveCount ?? null);
+      return rowForm(prop?.graveCount ?? null);
     }
     if (tool === 'feature') return featureForm(deps.featureKind(), null);
     if (tool === 'roadwand') return roadForm(false);
@@ -93,7 +93,7 @@ export function createRowFeaturePanels(deps) {
     return null;
   }
 
-  function rowForm(pair, initialGraveCount = null) {
+  function rowForm(initialGraveCount = null) {
     const points = deps.draft();
     const guess = points?.length ? (sectionAt(deps.doc(), points[0]) ?? '') : '';
     const section = el('input', {
@@ -103,19 +103,10 @@ export function createRowFeaturePanels(deps) {
       'aria-label': t('rowSection'),
     });
     const line = el('input', {
-      type: 'number',
-      min: '1',
-      step: '1',
+      type: 'text',
+      maxlength: '40',
       value: '1',
       'aria-label': t('rowLine'),
-    });
-    const rowsCount = el('input', {
-      type: 'number',
-      min: '1',
-      max: '50',
-      step: '1',
-      value: pair ? '2' : '1',
-      'aria-label': t('rowCountSplit'),
     });
     const gravesPerRow = el('input', {
       type: 'number',
@@ -131,42 +122,32 @@ export function createRowFeaturePanels(deps) {
         onsubmit: (e) => {
           e.preventDefault();
           const sec = section.value.trim();
-          const num = Number(line.value);
-          const countVal = Math.floor(Number(rowsCount.value || 1));
+          const lineLabel = line.value.trim();
           const graveVal = gravesPerRow.value.trim()
             ? Math.floor(Number(gravesPerRow.value))
             : null;
           if (!sec) return (msg.textContent = t('rowNeedsSection'));
-          if (!Number.isInteger(num) || num < 1) return (msg.textContent = t('rowNeedsNumber'));
-          if (!Number.isInteger(countVal) || countVal < 1 || countVal > 50) {
-            return (msg.textContent = t('rowNeedsNumber'));
-          }
+          if (!lineLabel) return (msg.textContent = t('rowNeedsNumber'));
           try {
-            if (countVal > 1) {
-              const multi = createMultiRowsCommand(deps.doc(), {
-                section: sec,
-                startLine: num,
-                rowCount: countVal,
-                graveCount: graveVal,
-                points,
-              });
-              deps.commit(multi);
-              deps.afterChange({ selection: multi.firstId, clearDraft: true });
-            } else {
-              const create = createRowCommand(deps.doc(), { section: sec, line: num, points });
-              deps.commit(create);
-              if (Number.isInteger(graveVal) && graveVal >= 1) {
-                deps.commit(
-                  setAttributesCommand(
-                    deps.doc(),
-                    create.id,
-                    { 'data-grave-count': String(graveVal) },
-                    t('rowCount'),
-                  ),
-                );
-              }
-              deps.afterChange({ selection: create.id, clearDraft: true });
+            const num = allocateLineNumber(deps.doc(), sec, lineLabel);
+            const create = createRowCommand(deps.doc(), {
+              section: sec,
+              line: num,
+              lineLabel,
+              points,
+            });
+            deps.commit(create);
+            if (Number.isInteger(graveVal) && graveVal >= 1) {
+              deps.commit(
+                setAttributesCommand(
+                  deps.doc(),
+                  create.id,
+                  { 'data-grave-count': String(graveVal) },
+                  t('rowCount'),
+                ),
+              );
             }
+            deps.afterChange({ selection: create.id, clearDraft: true });
           } catch (err) {
             msg.textContent = err.message;
           }
@@ -175,7 +156,6 @@ export function createRowFeaturePanels(deps) {
       [
         el('label', {}, [t('rowSection'), section]),
         el('label', {}, [t('rowLine'), line]),
-        el('label', {}, [t('rowCountSplit'), rowsCount]),
         el('label', {}, [t('rowGravesPerRow'), gravesPerRow]),
         el('button', {
           type: 'submit',
@@ -555,18 +535,19 @@ export function createRowFeaturePanels(deps) {
       },
     });
     const lineInput = el('input', {
-      type: 'number',
-      min: '1',
-      step: '1',
-      value: node.getAttribute('data-line') ?? '',
+      type: 'text',
+      maxlength: '40',
+      value: node.getAttribute('data-line-label') ?? node.getAttribute('data-line') ?? '',
       disabled: canWrite ? undefined : '',
       'aria-label': t('rowLine'),
       onchange: (e) => {
-        const v = Math.floor(Number(e.target.value));
-        if (Number.isInteger(v) && v >= 1) {
-          deps.commit(
-            setAttributesCommand(deps.doc(), id, { 'data-line': String(v) }, t('rowLine')),
-          );
+        const v = e.target.value.trim();
+        if (v) {
+          const changes =
+            /^[1-9]\d*$/.test(v) && Number(v) !== Number(node.getAttribute('data-line'))
+              ? { 'data-line': v, 'data-line-label': v }
+              : { 'data-line-label': v };
+          deps.commit(setAttributesCommand(deps.doc(), id, changes, t('rowLine')));
         }
       },
     });

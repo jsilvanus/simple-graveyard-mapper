@@ -3,7 +3,9 @@ import assert from 'node:assert/strict';
 import { parse, serialize, estimatePlace, index } from '../../../../src/shared/svg/index.js';
 import { createHistory } from '../../../../src/web/admin/core/commands.js';
 import { getPoints, resolve } from '../../../../src/web/admin/core/editOps.js';
+import { findAdjacentRows } from '../../../../src/web/admin/core/rowCascadeOps.js';
 import {
+  allocateLineNumber,
   assignSectionContentsCommand,
   createFeatureElementCommand,
   createGravePointCommand,
@@ -61,10 +63,22 @@ test('createRowCommand writes a single row with start and end, and undo removes 
   assert.equal(resolve(doc, 'l-II-12-single'), null);
 });
 
+test('allocateLineNumber preserves numeric line space for text labels', () => {
+  const { doc } = docWithRow();
+  assert.equal(allocateLineNumber(doc, 'II', '12a'), 13);
+  assert.equal(allocateLineNumber(doc, 'II', 'A1'), 1);
+  assert.equal(allocateLineNumber(doc, 'III', '2a'), 2);
+});
+
 test('sectionAt finds the section under a point', () => {
   const doc = parse(BASE);
   assert.equal(sectionAt(doc, { x: 100, y: 100 }), 'II');
   assert.equal(sectionAt(doc, { x: 900, y: 900 }), null);
+});
+
+test('row adjacency works with the XML document used by the editor', () => {
+  const { doc } = docWithRow();
+  assert.deepEqual(findAdjacentRows(doc, 'l-II-12-single'), []);
 });
 
 test('splitRowCommand yields a and b with the same midline, and undo restores the original', () => {
@@ -94,6 +108,7 @@ test('splitRowIntoRowsCommand replaces one row with numbered grave lines and sup
   later.setAttribute('points', '10,30 110,30 110,40 10,40');
   original.parentNode.appendChild(later);
   original.setAttribute('data-grave-count', '6');
+  original.setAttribute('data-line-label', '12a');
   original.setAttribute('data-note', 'Keep with first line');
 
   const command = splitRowIntoRowsCommand(doc, 'l-II-12-single', 3);
@@ -106,6 +121,9 @@ test('splitRowIntoRowsCommand replaces one row with numbered grave lines and sup
   for (const line of [12, 13, 14]) {
     assert.equal(resolve(doc, `l-II-${line}-single`).getAttribute('data-grave-count'), '6');
   }
+  assert.equal(resolve(doc, 'l-II-12-single').getAttribute('data-line-label'), '12a');
+  assert.equal(resolve(doc, 'l-II-13-single').getAttribute('data-line-label'), '12a-dupl');
+  assert.equal(resolve(doc, 'l-II-14-single').getAttribute('data-line-label'), '12a-dupl-a');
   assert.equal(later.getAttribute('data-line'), '15');
   assert.equal(later.getAttribute('id'), 'l-II-15-single');
 

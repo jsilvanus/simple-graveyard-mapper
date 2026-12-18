@@ -283,8 +283,16 @@ export function mountEditor(container, ctx) {
     onPointerDown: onDown,
     onPointerMove: onMove,
     onPointerUp: onUp,
-    onViewChange: () => updateStatus(),
+    onViewChange: () => {
+      updateStatus();
+      positionFloatingRowForm();
+    },
   });
+  const floatingRowForm = el('div', {
+    class: 'floating-row-form',
+    hidden: '',
+  });
+  stage.append(floatingRowForm);
 
   // State for area-based export selection and import dialogs
   let currentExportDialog = null;
@@ -661,6 +669,23 @@ export function mountEditor(container, ctx) {
     const z = canvas.viewport.zoom;
     const NS = 'http://www.w3.org/2000/svg';
     if (doc) {
+      for (const node of walkElements(doc.documentElement)) {
+        if (!['line', 'row'].includes(node.getAttribute('data-kind'))) continue;
+        const pts = getPoints(node);
+        if (pts.length < 3) continue;
+        const centroid = {
+          x: pts.reduce((sum, point) => sum + point.x, 0) / pts.length,
+          y: pts.reduce((sum, point) => sum + point.y, 0) / pts.length,
+        };
+        const label = document.createElementNS(NS, 'text');
+        label.setAttribute('x', String(centroid.x));
+        label.setAttribute('y', String(centroid.y));
+        label.setAttribute('class', 'row-number-label');
+        label.setAttribute('font-size', String(11 / z));
+        label.textContent =
+          node.getAttribute('data-line-label') ?? node.getAttribute('data-line') ?? '';
+        canvas.overlay.append(label);
+      }
       for (const node of walkElements(doc.documentElement)) {
         const kind = node.getAttribute('data-kind');
         if (kind !== 'road' && kind !== 'pathway') continue;
@@ -2492,7 +2517,35 @@ export function mountEditor(container, ctx) {
     renderLayers();
     updateLayerVisibility();
     renderRight();
+    renderFloatingRowForm();
     updateStatus();
+  }
+
+  function renderFloatingRowForm() {
+    const isRowDraft =
+      state.draftClosed && Boolean(state.draft) && (state.tool === 'line' || state.tool === 'wand');
+    if (!isRowDraft) {
+      floatingRowForm.hidden = true;
+      floatingRowForm.replaceChildren();
+      return;
+    }
+    floatingRowForm.hidden = false;
+    floatingRowForm.replaceChildren(panels.draftForm());
+    positionFloatingRowForm();
+    floatingRowForm.querySelector('input')?.focus();
+  }
+
+  function positionFloatingRowForm() {
+    if (floatingRowForm.hidden || !state.draft?.length) return;
+    const anchor = state.draft[state.draft.length - 1];
+    const point = toScreen(canvas.viewport, anchor.x, anchor.y);
+    const width = Math.min(240, stage.clientWidth - 16);
+    floatingRowForm.style.width = `${width}px`;
+    floatingRowForm.style.left = `${Math.max(
+      8,
+      Math.min(point.x + 12, stage.clientWidth - width - 8),
+    )}px`;
+    floatingRowForm.style.top = `${Math.max(8, Math.min(point.y + 12, stage.clientHeight - 210))}px`;
   }
 
   function renderToolbar() {
@@ -3155,7 +3208,8 @@ export function mountEditor(container, ctx) {
       children.push(sectionLabelForm());
     } else if (state.draft || state.pendingPoint || state.pendingGrave) {
       const form = panels.draftForm();
-      if (form) children.push(form);
+      const rowDraft = state.draft && (state.tool === 'line' || state.tool === 'wand');
+      if (form && !rowDraft) children.push(form);
     } else if (state.selection && resolve(doc, state.selection)) {
       const node = resolve(doc, state.selection);
       children.push(el('p', { text: `${node.nodeName} #${state.selection}` }));

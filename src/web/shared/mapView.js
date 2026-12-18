@@ -437,11 +437,34 @@ export async function mountMapView(container, options) {
     } else {
       applyView(state.view ?? state.base);
     }
+    drawRowLabels();
     renderBackground();
     refreshSections();
     highlight(state.highlight, { zoom: zoomHighlight });
     drawGrave(state.grave, { zoom: false });
   };
+
+  function drawRowLabels() {
+    const fontSize = Math.max(
+      2,
+      Math.min(16, Math.max(state.base?.w ?? 1000, state.base?.h ?? 1000) / 100),
+    );
+    const labels = doc.createElementNS(SVG_NS, 'g');
+    labels.setAttribute('class', 'sm-row-labels');
+    for (const row of svg.querySelectorAll('[data-kind="line"], [data-kind="row"]')) {
+      const bbox = row.getBBox?.();
+      if (!bbox) continue;
+      const label = doc.createElementNS(SVG_NS, 'text');
+      label.setAttribute('x', String(bbox.x + bbox.width / 2));
+      label.setAttribute('y', String(bbox.y + bbox.height / 2));
+      label.setAttribute('font-size', String(fontSize));
+      label.setAttribute('class', 'sm-row-label');
+      label.textContent =
+        row.getAttribute('data-line-label') ?? row.getAttribute('data-line') ?? '';
+      labels.appendChild(label);
+    }
+    svg.appendChild(labels);
+  }
 
   const buildLayerControls = (meta) => {
     const boxes = [];

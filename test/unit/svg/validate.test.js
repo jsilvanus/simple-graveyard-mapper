@@ -111,6 +111,19 @@ test('rule 4 fails two single rows for the same line', () => {
   assert.ok(errorsFor(validate(doc(twice)), 4) >= 1);
 });
 
+test('rule 4 warns about duplicate display line labels and generated split labels', () => {
+  const duplicates = `<g data-layer="lines">
+    <polygon id="t1" data-kind="line" data-section="A" data-line="1" data-line-label="1a" data-side="single" data-start="0" data-end="2" points="0,0 4,0 4,4"/>
+    <polygon id="t2" data-kind="line" data-section="A" data-line="2" data-line-label="1a" data-side="single" data-start="0" data-end="2" points="0,5 4,5 4,9"/>
+    <polygon id="t3" data-kind="line" data-section="A" data-line="3" data-line-label="1a-dupl" data-side="single" data-start="0" data-end="2" points="0,10 4,10 4,14"/>
+  </g>`;
+  const result = validate(doc(duplicates));
+  assert.equal(
+    result.warnings.filter((warning) => warning.rule === 'duplicate-line-number').length,
+    2,
+  );
+});
+
 test('rule 4 fails a line with a missing or unknown side', () => {
   assert.ok(errorsFor(validate(doc(line('data-section="A" data-start="0" data-end="2"'))), 4) >= 1);
   assert.ok(

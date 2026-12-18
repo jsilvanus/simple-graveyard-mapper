@@ -316,6 +316,52 @@ button.linkish {
   height: 100%;
   cursor: crosshair;
 }
+.floating-row-form {
+  position: absolute;
+  z-index: 30;
+  padding: 0.6em;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--panel);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.22);
+}
+.floating-row-form[hidden] {
+  display: none;
+}
+.floating-row-form form {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.35em 0.5em;
+}
+.floating-row-form label {
+  display: block;
+  min-width: 0;
+  font-size: 0.8em;
+}
+.floating-row-form label:first-child {
+  grid-column: 1 / -1;
+}
+.floating-row-form input {
+  width: 100%;
+  box-sizing: border-box;
+}
+.floating-row-form button {
+  align-self: end;
+}
+.floating-row-form .error {
+  grid-column: 1 / -1;
+  margin: 0;
+}
+.row-number-label {
+  fill: #fff;
+  stroke: #173f5f;
+  stroke-width: 2.5px;
+  paint-order: stroke fill;
+  font-weight: 700;
+  text-anchor: middle;
+  dominant-baseline: central;
+  pointer-events: none;
+}
 .canvas path,
 .canvas polygon,
 .canvas polyline,
