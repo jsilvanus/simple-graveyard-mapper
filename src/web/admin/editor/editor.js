@@ -82,6 +82,12 @@ import { createConflictResolver, showConflictResolver } from './mergeConflictRes
 import { createRowFeaturePanels, FEATURE_TOOL_KINDS } from './rowFeaturePanels.js';
 import { toScreen } from '../core/viewport.js';
 import { initializeDrawers, markPanelsAsDrawers } from './drawer.js';
+import {
+  applyPreviewLineStyles,
+  applyPreviewPresentation,
+  collectPreviewCategories,
+  createPreviewState,
+} from './previewPresentation.js';
 
 const GEOMETRY_TAGS = new Set(['polygon', 'polyline', 'path', 'circle']);
 const LAYER_ORDER = [
@@ -4043,6 +4049,25 @@ export function mountEditor(container, ctx) {
       // show current in-memory preview even if flush fails
     }
     const pubDoc = publicView(doc);
+    const previewGraves = pubDoc.createElementNS('http://www.w3.org/2000/svg', 'g');
+    previewGraves.setAttribute('id', 'preview-graves');
+    previewGraves.setAttribute('data-layer', 'preview-graves');
+    for (const row of walkElements(pubDoc.documentElement)) {
+      if (row.getAttribute('data-kind') !== 'line') continue;
+      const count = Number(row.getAttribute('data-grave-count') || 0);
+      if (count < 1) continue;
+      const graves = generateGravesForRow(row, count, loadGraveWidthsFromRow(row, count));
+      for (const grave of graves) {
+        const polygon = pubDoc.createElementNS('http://www.w3.org/2000/svg', 'polygon');
+        polygon.setAttribute('points', formatPoints(grave.points));
+        polygon.setAttribute('class', 'preview-grave-polygon');
+        polygon.setAttribute('data-preview-category', 'graveLines');
+        previewGraves.appendChild(polygon);
+      }
+    }
+    pubDoc.documentElement.appendChild(previewGraves);
+    const previewCategories = collectPreviewCategories(pubDoc);
+    const previewState = createPreviewState(previewCategories);
     const stageHost = el('div', { class: 'stage', style: 'width:76vw;height:68vh;' });
     const previewCanvas = createCanvas(stageHost);
     const parsed = parseForCanvas(serialize(pubDoc));
@@ -4088,21 +4113,6 @@ export function mountEditor(container, ctx) {
       }
       previewCanvas.layers.append(g);
     }
-    for (const row of walkElements(pubDoc.documentElement)) {
-      if (row.getAttribute('data-kind') !== 'line') continue;
-      const count = Number(row.getAttribute('data-grave-count') || 0);
-      if (count < 1) continue;
-      const graves = generateGravesForRow(row, count, loadGraveWidthsFromRow(row, count));
-      for (const grave of graves) {
-        const polygon = document.createElementNS('http://www.w3.org/2000/svg', 'polygon');
-        polygon.setAttribute('points', formatPoints(grave.points));
-        polygon.setAttribute('class', 'preview-grave-polygon');
-        polygon.setAttribute('fill', 'rgba(43, 93, 138, 0.06)');
-        polygon.setAttribute('stroke', '#3b82f6');
-        polygon.setAttribute('vector-effect', 'non-scaling-stroke');
-        previewCanvas.overlay.append(polygon);
-      }
-    }
     const lineOptions = ['solid', 'dashed', 'dotted'].map((value) =>
       el('option', { value, text: t(`lineStyle.${value}`) }),
     );
@@ -4112,22 +4122,83 @@ export function mountEditor(container, ctx) {
       { 'aria-label': t('previewGraveLines') },
       lineOptions.map((option) => option.cloneNode(true)),
     );
-    const applyLineStyles = () => {
-      const dash = { solid: '', dashed: '8 5', dotted: '2 4' };
-      for (const element of previewCanvas.layers.querySelectorAll('[data-kind="section"]')) {
-        element.style.strokeDasharray = dash[sectionStyle.value];
-      }
-      for (const element of previewCanvas.layers.querySelectorAll(
-        '[data-kind="line"], [data-kind="row"]',
-      )) {
-        element.style.strokeDasharray = dash[graveStyle.value];
-      }
-      for (const element of previewCanvas.overlay.querySelectorAll('.preview-grave-polygon')) {
-        element.style.strokeDasharray = dash[graveStyle.value];
-      }
+    const applyPresentation = () => {
+      applyPreviewPresentation(previewCanvas.world, previewState);
+      applyPreviewLineStyles(previewCanvas.world, sectionStyle.value, graveStyle.value);
     };
-    sectionStyle.addEventListener('change', applyLineStyles);
-    graveStyle.addEventListener('change', applyLineStyles);
+    sectionStyle.addEventListener('change', applyPresentation);
+    graveStyle.addEventListener('change', applyPresentation);
+
+    const categoryLabels = {
+      sections: t('previewSections'),
+      buildings: t('kindBuilding'),
+      roads: t('previewRoads'),
+      graveLines: t('previewGraves'),
+      'feature:area': t('kindArea'),
+      'feature:note': t('kindNote'),
+      'feature:tree': t('kindTree'),
+      'feature:statue': t('kindStatue'),
+      'feature:waterSource': t('kindWaterSource'),
+      'feature:trashCan': t('kindTrashCan'),
+      'feature:infoScreen': t('kindInfoScreen'),
+      'feature:path': t('kindArea'),
+    };
+    const colorControls = previewCategories.map((category) => {
+      const state = previewState[category];
+      const label = categoryLabels[category] ?? category.slice(8);
+      const color = el('input', {
+        type: 'color',
+        value: state.color,
+        'aria-label': `${label}: ${t('previewColor')}`,
+        oninput: () => {
+          state.color = color.value;
+          applyPresentation();
+        },
+      });
+      const opacityValue = el('output', { text: `${Math.round(state.opacity * 100)}%` });
+      const opacity = el('input', {
+        type: 'range',
+        min: '0',
+        max: '1',
+        step: '0.05',
+        value: String(state.opacity),
+        'aria-label': `${label}: ${t('previewOpacity')}`,
+        oninput: () => {
+          state.opacity = Number(opacity.value);
+          opacityValue.textContent = `${Math.round(state.opacity * 100)}%`;
+          applyPresentation();
+        },
+      });
+      return el('label', { class: 'preview-color-control' }, [label, color, opacity, opacityValue]);
+    });
+    const visibility = previewCategories.map((category) => {
+      const checkbox = el('input', {
+        type: 'checkbox',
+        checked: '',
+        onchange: () => {
+          previewState[category].visible = checkbox.checked;
+          applyPresentation();
+        },
+      });
+      return el('label', {}, [checkbox, categoryLabels[category] ?? category.slice(8)]);
+    });
+    const visibilityBox = el('details', { class: 'preview-visibility-box' }, [
+      el('summary', { text: t('previewVisibility') }),
+      ...visibility,
+    ]);
+
+    const savePreviewSvg = () => {
+      const output = parse(serialize(pubDoc));
+      applyPreviewPresentation(output.documentElement, previewState);
+      applyPreviewLineStyles(output.documentElement, sectionStyle.value, graveStyle.value);
+      const blob = new Blob([serialize(output)], { type: 'image/svg+xml' });
+      const link = document.createElement('a');
+      link.href = URL.createObjectURL(blob);
+      link.download = 'graveyard-map-preview.svg';
+      link.click();
+      URL.revokeObjectURL(link.href);
+    };
+
     const vb = (doc.documentElement.getAttribute('viewBox') ?? '0 0 1000 1000')
       .split(/\s+/)
       .map(Number);
@@ -4137,8 +4208,11 @@ export function mountEditor(container, ctx) {
         el('label', {}, [t('previewSectionLines'), sectionStyle]),
         el('label', {}, [t('previewGraveLines'), graveStyle]),
       ]),
+      el('div', { class: 'preview-color-controls' }, colorControls),
+      visibilityBox,
       stageHost,
       el('menu', { class: 'dialog-actions' }, [
+        el('button', { type: 'button', text: t('previewSaveSvg'), onclick: savePreviewSvg }),
         el('button', { type: 'button', text: t('back'), onclick: () => dialog.close() }),
       ]),
     ]);
@@ -4148,7 +4222,7 @@ export function mountEditor(container, ctx) {
       dialog.remove();
     });
     dialog.showModal();
-    applyLineStyles();
+    applyPresentation();
     previewCanvas.fit({ minX: vb[0], minY: vb[1], maxX: vb[0] + vb[2], maxY: vb[1] + vb[3] });
   }
 

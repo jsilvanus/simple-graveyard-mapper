@@ -5,4 +5,4 @@
  * - MINOR: new features
  * - MAJOR: breaking changes
  */
-export const APP_VERSION = '0.8.0';
+export const APP_VERSION = '0.9.0';

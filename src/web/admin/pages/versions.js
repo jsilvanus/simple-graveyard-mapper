@@ -98,6 +98,7 @@ export const versionsPage = {
             if (canWrite) {
               row.append(button(t('publishDraft'), () => publishDraft(d.draft_no)));
             }
+            row.append(summary(d.summary));
             list.append(row);
           }
         }
@@ -133,6 +134,7 @@ export const versionsPage = {
             });
             row.append(label, open, cmp, exp);
             if (canWrite) row.append(button(t('rollback'), () => rollback(v.version_no)));
+            row.append(summary(v.summary));
             list.append(row);
           }
         }
@@ -176,8 +178,10 @@ export const versionsPage = {
       try {
         const data = await api(`${base}map/diff?from=${no}&to=working`, { signal: ctx.signal });
         const d = data.diff;
+        drawDoc(data.diff_svg);
         diffBox.replaceChildren(
           heading(`${t('versionDiff')}: ${t('versionNo')} ${no} → ${t('compareWorking')}`),
+          legend(),
           diffList(t('diffAdded'), d.added),
           diffList(t('diffRemoved'), d.removed),
           diffList(t('diffChanged'), d.changed),
@@ -291,4 +295,36 @@ function diffList(title, items) {
   }
   wrap.append(ul);
   return wrap;
+}
+
+function summary(value) {
+  const box = document.createElement('small');
+  box.className = 'version-summary';
+  const addedOrChanged = [...(value?.added ?? []), ...(value?.changed ?? [])];
+  const parts = [];
+  if (addedOrChanged.length > 0) {
+    parts.push(`${t('versionAddedOrChanged')}: ${addedOrChanged.join('; ')}`);
+  }
+  if (value?.removed?.length > 0) {
+    parts.push(`${t('diffRemoved')}: ${value.removed.join('; ')}`);
+  }
+  box.textContent = parts.join(' · ') || t('versionMetadataOnly');
+  return box;
+}
+
+function legend() {
+  const box = document.createElement('p');
+  box.className = 'diff-map-legend';
+  box.append(
+    Object.assign(document.createElement('span'), {
+      className: 'diff-map-added',
+      textContent: t('diffAdded'),
+    }),
+    ' · ',
+    Object.assign(document.createElement('span'), {
+      className: 'diff-map-removed',
+      textContent: t('diffRemoved'),
+    }),
+  );
+  return box;
 }

@@ -86,6 +86,88 @@ function numberingAxis(row, points, axis) {
     : axis;
 }
 
+function configuredOppositeEdges(row, points) {
+  if (points.length !== 4) return null;
+  const start = Number(row?.getAttribute?.('data-start') ?? row?.['data-start']);
+  const end = Number(row?.getAttribute?.('data-end') ?? row?.['data-end']);
+  if (
+    !Number.isInteger(start) ||
+    !Number.isInteger(end) ||
+    start < 0 ||
+    end < 0 ||
+    start >= points.length ||
+    end >= points.length ||
+    Math.abs(start - end) !== 2
+  ) {
+    return null;
+  }
+
+  const scale = Math.max(
+    1,
+    ...points.map((point) => Math.hypot(point.x, point.y)),
+    Math.hypot(points[0].x - points[2].x, points[0].y - points[2].y),
+    Math.hypot(points[1].x - points[3].x, points[1].y - points[3].y),
+  );
+  const tolerance = scale * 1e-8;
+  const opposite = (first, second) =>
+    Math.hypot(
+      points[(first + 1) % points.length].x -
+        points[first].x +
+        (points[(second + 1) % points.length].x - points[second].x),
+      points[(first + 1) % points.length].y -
+        points[first].y +
+        (points[(second + 1) % points.length].y - points[second].y),
+    ) <= tolerance;
+  return opposite(start, end) ? { start, end } : null;
+}
+
+function interpolate(from, to, amount) {
+  return {
+    x: from.x + (to.x - from.x) * amount,
+    y: from.y + (to.y - from.y) * amount,
+  };
+}
+
+function parallelStripLayout(row, points, widths) {
+  const edges = configuredOppositeEdges(row, points);
+  if (!edges) return null;
+
+  const startA = points[edges.start];
+  const startB = points[(edges.start + 1) % points.length];
+  const endA = points[edges.end];
+  const endB = points[(edges.end + 1) % points.length];
+  const normalPairError =
+    Math.hypot(endA.x - startA.x, endA.y - startA.y) +
+    Math.hypot(endB.x - startB.x, endB.y - startB.y);
+  const reversedPairError =
+    Math.hypot(endB.x - startA.x, endB.y - startA.y) +
+    Math.hypot(endA.x - startB.x, endA.y - startB.y);
+  const endForStartA = normalPairError <= reversedPairError ? endA : endB;
+  const endForStartB = normalPairError <= reversedPairError ? endB : endA;
+  const total = widths.reduce((sum, width) => sum + width, 0);
+  let cumulative = 0;
+
+  return widths.map((width, index) => {
+    const lo = cumulative / total;
+    cumulative += width;
+    const hi = cumulative / total;
+    return {
+      place: formatPlace(index),
+      placeIndex: index,
+      width,
+      points: [
+        interpolate(startA, endForStartA, lo),
+        interpolate(startB, endForStartB, lo),
+        interpolate(startB, endForStartB, hi),
+        interpolate(startA, endForStartA, hi),
+      ],
+      rowId: row?.getAttribute?.('id') ?? row?.['data-id'] ?? null,
+      rowSection: row?.getAttribute?.('data-section') ?? row?.['data-section'] ?? null,
+      rowLine: row?.getAttribute?.('data-line') ?? row?.['data-line'] ?? null,
+    };
+  });
+}
+
 function clipHalfPlane(points, keep) {
   const result = [];
   for (let i = 0; i < points.length; i++) {
@@ -153,6 +235,11 @@ export function getGraveLayout(row, graveCount, widths = []) {
   const min = Math.min(...projections);
   const max = Math.max(...projections);
   const resolvedWidths = normaliseWidths(widths, count);
+  const parallelGraves = parallelStripLayout(row, points, resolvedWidths);
+  if (parallelGraves) {
+    return { graves: parallelGraves, axis, min, max, widths: resolvedWidths };
+  }
+
   const totalWidth = resolvedWidths.reduce((sum, width) => sum + width, 0);
   let cumulative = 0;
   const graves = [];
