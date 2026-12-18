@@ -159,6 +159,25 @@ export async function destroySession(pool, id) {
 }
 
 /**
+ * Deletes session rows whose absolute timeout expired or which have exceeded
+ * the idle timeout. The edit log and archive keep only the stable user_sub
+ * pseudonym; display name and profile data are removed with the session.
+ * @param {import('pg').Pool} pool
+ * @param {{ now?: Date }} [options]
+ * @returns {Promise<number>}
+ */
+export async function deleteExpiredSessions(pool, { now = new Date() } = {}) {
+  const idleCutoff = new Date(now.getTime() - IDLE_TIMEOUT_MS);
+  const { rowCount } = await pool.query(
+    `DELETE FROM sessions
+      WHERE expires_at <= $1
+         OR last_seen_at <= $2`,
+    [now, idleCutoff],
+  );
+  return rowCount ?? 0;
+}
+
+/**
  * Loads the signed-in user for a request. Expired (absolute or idle) sessions
  * are not returned. The session is touched at most every five minutes.
  *
@@ -171,6 +190,7 @@ export async function loadSession(pool, secret, cookieHeader) {
   const raw = parseCookies(cookieHeader)[SESSION_COOKIE];
   const id = openValue(secret, 'session', raw ?? '');
   if (!id) return null;
+  const idHash = hashSessionId(id);
   const { rows } = await pool.query(
     `SELECT user_sub, user_name, auth_method, platform_admin, group_rights,
             graveyard_group_rights, id_token, user_picture_url, last_seen_at
@@ -178,10 +198,13 @@ export async function loadSession(pool, secret, cookieHeader) {
       WHERE id_hash = $1
         AND expires_at > now()
         AND last_seen_at > now() - make_interval(secs => $2)`,
-    [hashSessionId(id), IDLE_TIMEOUT_MS / 1000],
+    [idHash, IDLE_TIMEOUT_MS / 1000],
   );
   const row = rows[0];
-  if (!row) return null;
+  if (!row) {
+    await pool.query('DELETE FROM sessions WHERE id_hash = $1', [idHash]);
+    return null;
+  }
   if (Date.now() - new Date(row.last_seen_at).getTime() > TOUCH_INTERVAL_MS) {
     await pool.query('UPDATE sessions SET last_seen_at = now() WHERE id_hash = $1', [
       hashSessionId(id),
