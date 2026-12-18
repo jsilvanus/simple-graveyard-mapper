@@ -3,6 +3,7 @@ import { HttpError } from '../middleware/errors.js';
 import { emptyMapSvg, inspectStored, prepareSvg, sha256Hex } from './documents.js';
 import { computeDiff } from './svgDiff.js';
 import { replayEdits } from './svgReplay.js';
+import { createVersionDiffSvg, summarizeVersionDiff } from './versionDiff.js';
 
 /**
  * Map storage: working copies, published versions, rollback and the index.
@@ -161,7 +162,7 @@ export async function publishWorking(client, { tenantId, graveyardId, userSub, n
     graveyardId,
     versionNo,
   ]);
-  return { version: inserted[0], sha256, warnings: validation.warnings };
+  return { version: inserted[0], svg: text, sha256, warnings: validation.warnings };
 }
 
 /**
@@ -247,11 +248,17 @@ function json(value) {
  */
 export async function listVersions(client, graveyardId) {
   const { rows } = await client.query(
-    `SELECT version_no, sha256, note, created_by, created_at
+    `SELECT version_no, svg, sha256, note, created_by, created_at
        FROM map_versions WHERE graveyard_id = $1 ORDER BY version_no DESC`,
     [graveyardId],
   );
-  return rows;
+  return rows.map((row, index) => {
+    const { svg, ...version } = row;
+    return {
+      ...version,
+      summary: summarizeVersionDiff(rows[index + 1]?.svg ?? emptyMapSvg(), svg),
+    };
+  });
 }
 
 /**
@@ -286,6 +293,16 @@ export async function loadDocument(client, graveyardId, ref) {
   return inspectStored(version.svg).doc;
 }
 
+async function loadSvg(client, graveyardId, ref) {
+  if (ref === 'working') {
+    const working = await findWorking(client, graveyardId);
+    return working ? working.svg : emptyMapSvg();
+  }
+  const version = await findVersion(client, graveyardId, ref);
+  if (!version) throw new HttpError(404, `Version ${ref} not found`);
+  return version.svg;
+}
+
 /**
  * @param {import('pg').PoolClient} client
  * @param {string} graveyardId
@@ -296,6 +313,15 @@ export async function diffRefs(client, graveyardId, from, to) {
   const a = await loadDocument(client, graveyardId, from);
   const b = await loadDocument(client, graveyardId, to);
   return diffDocuments(a, b);
+}
+
+export async function diffRefsWithMap(client, graveyardId, from, to) {
+  const oldSvg = await loadSvg(client, graveyardId, from);
+  const newSvg = await loadSvg(client, graveyardId, to);
+  return {
+    diff: diffDocuments(inspectStored(oldSvg).doc, inspectStored(newSvg).doc),
+    diff_svg: createVersionDiffSvg(oldSvg, newSvg),
+  };
 }
 
 /**
@@ -394,11 +420,29 @@ export async function saveDraft(client, { tenantId, graveyardId, userSub, svgTex
  */
 export async function listDrafts(client, graveyardId) {
   const { rows } = await client.query(
-    `SELECT id, draft_no, sha256, note, created_by, created_at
+    `SELECT id, draft_no, svg, sha256, note, created_by, created_at
        FROM map_drafts WHERE graveyard_id = $1 ORDER BY draft_no DESC`,
     [graveyardId],
   );
-  return rows;
+  const { rows: published } = await client.query(
+    `SELECT version_no, svg, created_at
+       FROM map_versions WHERE graveyard_id = $1 ORDER BY created_at DESC`,
+    [graveyardId],
+  );
+  return rows.map((row, index) => {
+    const { svg, ...draft } = row;
+    const previousDraft = rows[index + 1];
+    const publishedBaseline = published.find(
+      (version) => new Date(version.created_at) <= new Date(row.created_at),
+    );
+    return {
+      ...draft,
+      summary: summarizeVersionDiff(
+        previousDraft?.svg ?? publishedBaseline?.svg ?? emptyMapSvg(),
+        svg,
+      ),
+    };
+  });
 }
 
 /**
@@ -455,7 +499,7 @@ export async function publishDraft(client, { tenantId, graveyardId, userSub, dra
     versionNo,
   ]);
 
-  return { version: inserted[0], sha256, warnings: validation.warnings };
+  return { version: inserted[0], svg: text, sha256, warnings: validation.warnings };
 }
 
 /**

@@ -12,7 +12,7 @@ import { HttpError } from '../middleware/errors.js';
 import { emptyMapSvg, inspectStored, rethrowSvgError } from '../maps/documents.js';
 import { MAX_ASSET_BYTES, MAX_SIGMA_BYTES, storeAsset, storeTileset } from '../maps/assets.js';
 import {
-  diffRefs,
+  diffRefsWithMap,
   findVersion,
   findWorking,
   listVersions,
@@ -477,9 +477,9 @@ export function createMapRouter({ pool, storage }) {
       const from = diffRef(req.query.from);
       const to = diffRef(req.query.to);
       const result = await withTenant(pool, req.tenant.id, (client) =>
-        diffRefs(client, req.graveyard.id, from, to),
+        diffRefsWithMap(client, req.graveyard.id, from, to),
       );
-      res.json({ from, to, diff: result });
+      res.json({ from, to, ...result });
     }),
   );
 

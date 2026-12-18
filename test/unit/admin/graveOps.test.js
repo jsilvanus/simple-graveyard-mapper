@@ -40,6 +40,34 @@ test('grave polygons divide the row along its long axis and honor widths', () =>
   assert.equal(Math.min(...layout.graves[1].points.map((point) => point.x)), 2.5);
 });
 
+test('grave boundaries follow the slanted edges of a parallelogram row', () => {
+  const attrs = {
+    points: '0,0 10,0 13,2 3,2',
+    'data-start': '3',
+    'data-end': '1',
+  };
+  const layout = getGraveLayout({ getAttribute: (name) => attrs[name] ?? null }, 2);
+
+  assert.deepEqual(
+    layout.graves[0].points.map(({ x, y }) => [x, y]),
+    [
+      [3, 2],
+      [0, 0],
+      [5, 0],
+      [8, 2],
+    ],
+  );
+  assert.deepEqual(
+    layout.graves[1].points.map(({ x, y }) => [x, y]),
+    [
+      [8, 2],
+      [5, 0],
+      [10, 0],
+      [13, 2],
+    ],
+  );
+});
+
 test('stored grave widths are padded for newly added graves', () => {
   assert.deepEqual(loadGraveWidthsFromRow(row('0,0 1,0 1,1 0,1', '3'), 2), [3, 2.1]);
 });
