@@ -63,6 +63,51 @@ test('createRowCommand writes a single row with start and end, and undo removes 
   assert.equal(resolve(doc, 'l-II-12-single'), null);
 });
 
+test('createRowCommand identifies parallel transverse ends instead of trusting shortest edges', () => {
+  const doc = parse(BASE);
+  const trapezoid = [
+    { x: 0, y: 0 },
+    { x: 0, y: 10 },
+    { x: 6, y: 9 },
+    { x: 6, y: 0 },
+  ];
+  const shortest = shortestEdgePair(trapezoid);
+  assert.deepEqual([shortest.start, shortest.end].sort(), [1, 3]);
+  const command = createRowCommand(doc, {
+    section: 'II',
+    line: 13,
+    points: trapezoid,
+  });
+  createHistory().execute(command, doc);
+  const row = resolve(doc, 'l-II-13-single');
+  assert.equal(row.getAttribute('data-start'), '0');
+  assert.equal(row.getAttribute('data-end'), '2');
+  assert.equal(row.getAttribute('data-entry-edge'), '0');
+  assert.equal(row.getAttribute('data-headstone-edge'), '2');
+});
+
+test('createRowCommand keeps ambiguous square end metadata on opposite edges', () => {
+  const doc = parse(BASE);
+  createHistory().execute(
+    createRowCommand(doc, {
+      section: 'II',
+      line: 14,
+      points: [
+        { x: 0, y: 0 },
+        { x: 4, y: 0 },
+        { x: 4, y: 4 },
+        { x: 0, y: 4 },
+      ],
+    }),
+    doc,
+  );
+  const row = resolve(doc, 'l-II-14-single');
+  assert.equal(
+    Math.abs(Number(row.getAttribute('data-start')) - Number(row.getAttribute('data-end'))),
+    2,
+  );
+});
+
 test('allocateLineNumber preserves numeric line space for text labels', () => {
   const { doc } = docWithRow();
   assert.equal(allocateLineNumber(doc, 'II', '12a'), 13);
