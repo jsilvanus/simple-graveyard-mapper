@@ -189,6 +189,101 @@ export function createMultiRowsCommand(
 }
 
 /**
+ * Replaces an existing row polygon with multiple parallel grave-line polygons.
+ * The original grave count is copied to every new row.
+ *
+ * @param {any} doc
+ * @param {string} id
+ * @param {number} rowCount
+ */
+export function splitRowIntoRowsCommand(doc, id, rowCount) {
+  const original = resolve(doc, id);
+  if (!original || !['line', 'row'].includes(original.getAttribute('data-kind'))) {
+    throw new Error('select a line row to split');
+  }
+  if (original.nodeName !== 'polygon') throw new Error('the row must be a polygon');
+  if (!Number.isInteger(rowCount) || rowCount < 2 || rowCount > 50) {
+    throw new Error('row count must be 2..50');
+  }
+  if (original.getAttribute('data-side') !== 'single') {
+    throw new Error('only a single row can be split');
+  }
+
+  const section = original.getAttribute('data-section');
+  const startLine = Number(original.getAttribute('data-line'));
+  const graveCount = Number(original.getAttribute('data-grave-count'));
+  const create = createMultiRowsCommand(doc, {
+    section,
+    startLine,
+    rowCount,
+    graveCount: Number.isInteger(graveCount) && graveCount >= 1 ? graveCount : null,
+    points: getPoints(original),
+  });
+  let parent = null;
+  let nextSibling = null;
+  /** @type {Array<{ node: any, line: string, id: string | null }>} */
+  let shifted = [];
+
+  return {
+    firstId: create.firstId,
+    label: `Jaa riviksi ${rowCount}`,
+    do(target) {
+      const current = resolve(target, id);
+      if (!current) throw new Error('row no longer exists');
+      shifted = [];
+      for (const node of walkElements(target.documentElement)) {
+        if (node.getAttribute('data-section') !== section) continue;
+        const line = Number(node.getAttribute('data-line'));
+        if (!Number.isInteger(line) || line <= startLine) continue;
+        const kind = node.getAttribute('data-kind');
+        if (kind !== 'line' && kind !== 'row' && kind !== 'grave') continue;
+        shifted.push({
+          node,
+          line: node.getAttribute('data-line'),
+          id: node.hasAttribute('id') ? node.getAttribute('id') : null,
+        });
+      }
+      shifted.sort(
+        (a, b) =>
+          Number(b.node.getAttribute('data-line')) - Number(a.node.getAttribute('data-line')),
+      );
+      for (const item of shifted) {
+        const node = item.node;
+        const nextLine = Number(node.getAttribute('data-line')) + rowCount - 1;
+        const kind = node.getAttribute('data-kind');
+        let id = null;
+        if (kind === 'grave') {
+          const grave = node.getAttribute('data-grave');
+          const slot = node.getAttribute('data-slot');
+          id = `g-${section}-${nextLine}-${grave}${slot ? `-${slot}` : ''}`;
+        } else {
+          const side = node.getAttribute('data-side') ?? 'single';
+          id = `l-${section}-${nextLine}-${side}`;
+        }
+        node.setAttribute('data-line', String(nextLine));
+        node.setAttribute('id', uniqueId(target, id));
+      }
+      parent = current.parentNode;
+      nextSibling = current.nextSibling;
+      parent.removeChild(current);
+      create.do(target);
+      const first = resolve(target, create.firstId);
+      const note = current.getAttribute('data-note');
+      if (first && note !== null) first.setAttribute('data-note', note);
+    },
+    undo(target) {
+      create.undo(target);
+      for (const { node, line, id } of shifted) {
+        node.setAttribute('data-line', line);
+        if (id === null) node.removeAttribute('id');
+        else node.setAttribute('id', id);
+      }
+      if (parent) parent.insertBefore(original, nextSibling);
+    },
+  };
+}
+
+/**
  * @deprecated Rivipari (pair) functionality is deprecated.
  * Side a/b split rows are no longer created through the UI.
  * This code is preserved for backward compatibility with existing maps
@@ -343,8 +438,7 @@ export function migrateLegacySplitRowsCommand(doc) {
       .filter((count) => Number.isInteger(count) && count >= 1);
     const graveCount = counts.length ? Math.max(...counts) : null;
     const widths =
-      pair.a.getAttribute('data-grave-widths') ??
-      pair.b.getAttribute('data-grave-widths');
+      pair.a.getAttribute('data-grave-widths') ?? pair.b.getAttribute('data-grave-widths');
     migrations.push({ pair, section, line, points, start, end, graveCount, widths });
   }
 

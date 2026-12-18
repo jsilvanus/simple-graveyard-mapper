@@ -19,6 +19,7 @@ import {
   validateEdgeSelection,
   sectionAt,
   setFeatureNameCommand,
+  splitRowIntoRowsCommand,
 } from '../core/lineOps.js';
 import {
   removeElementCommand,
@@ -670,6 +671,39 @@ export function createRowFeaturePanels(deps) {
       }),
     ];
 
+    const splitCount = el('input', {
+      type: 'number',
+      min: '2',
+      max: '50',
+      step: '1',
+      value: '2',
+      disabled: canWrite ? undefined : '',
+      'aria-label': t('rowCountSplit'),
+    });
+    const splitMessage = el('p', { class: 'error', role: 'alert' });
+    children.push(
+      el('fieldset', { class: 'row-split-controls' }, [
+        el('legend', { text: t('rowSplitTitle') }),
+        el('label', {}, [t('rowCountSplit'), splitCount]),
+        el('button', {
+          type: 'button',
+          text: t('rowSplitAction'),
+          disabled: canWrite ? undefined : '',
+          onclick: () => {
+            try {
+              const rowCount = Math.floor(Number(splitCount.value));
+              const command = splitRowIntoRowsCommand(deps.doc(), id, rowCount);
+              deps.commit(command);
+              deps.afterChange({ selection: command.firstId });
+            } catch (err) {
+              splitMessage.textContent = err.message;
+            }
+          },
+        }),
+        splitMessage,
+      ]),
+    );
+
     const typeMenu = typeConversionMenu(node);
     if (typeMenu) children.push(typeMenu);
     return children;
@@ -816,8 +850,7 @@ export function createRowFeaturePanels(deps) {
   }
 
   /** Whether a node is a line row, for the right panel. */
-  const isRow = (node) =>
-    ['line', 'row'].includes(node.getAttribute('data-kind'));
+  const isRow = (node) => ['line', 'row'].includes(node.getAttribute('data-kind'));
   const isFeature = (node) => node.getAttribute('data-feature') !== null;
 
   /**

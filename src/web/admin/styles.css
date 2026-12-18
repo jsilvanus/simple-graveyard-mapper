@@ -1363,6 +1363,13 @@ input[type='color']:disabled {
 }
 
 /* Grave polygon editing */
+.dragged-row-preview {
+  fill: rgba(59, 130, 246, 0.12);
+  stroke: #2563eb;
+  stroke-width: 2px;
+  vector-effect: non-scaling-stroke;
+}
+
 .grave-polygon {
   fill-opacity: 0.08;
   stroke-opacity: 0.7;
@@ -1386,6 +1393,29 @@ input[type='color']:disabled {
 .grave-width-handle:hover {
   opacity: 1;
   r: 1.2em;
+}
+
+.map-note-editor textarea {
+  width: 100%;
+  box-sizing: border-box;
+  resize: vertical;
+}
+
+.notes-list ul {
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+
+.notes-list li + li {
+  margin-top: 0.5rem;
+}
+
+.note-focus-button {
+  width: 100%;
+  text-align: left;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 .row-edge-line {
@@ -1575,8 +1605,13 @@ input[type='color']:disabled {
 }
 
 @keyframes active-user-pulse {
-  0%, 100% { opacity: 1; }
-  50% { opacity: 0.5; }
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.5;
+  }
 }
 
 .left-panel-tabs {

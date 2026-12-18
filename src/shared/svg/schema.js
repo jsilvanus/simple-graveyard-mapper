@@ -134,6 +134,7 @@ export const DATA_ATTRIBUTES = [
   'data-feature',
   'data-id',
   'data-color',
+  'data-note',
   'data-meters-per-unit',
   'data-north-bearing',
   'data-gps-origin-x',

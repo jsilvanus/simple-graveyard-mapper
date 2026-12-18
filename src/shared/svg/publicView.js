@@ -39,6 +39,7 @@ export function publicView(doc, { layers, includeBackground = false } = {}) {
   for (const el of all) {
     el.removeAttribute('data-grave');
     el.removeAttribute('data-slot');
+    el.removeAttribute('data-note');
   }
   return copy;
 }

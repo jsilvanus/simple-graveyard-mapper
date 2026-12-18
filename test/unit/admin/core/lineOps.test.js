@@ -15,6 +15,7 @@ import {
   sectionAt,
   setGraveStartEdgeCommand,
   shortestEdgePair,
+  splitRowIntoRowsCommand,
   splitRowCommand,
 } from '../../../../src/web/admin/core/lineOps.js';
 
@@ -79,6 +80,40 @@ test('splitRowCommand yields a and b with the same midline, and undo restores th
   history.undo(doc);
   assert.ok(resolve(doc, 'l-II-12-single'));
   assert.equal(resolve(doc, 'l-II-12-a'), null);
+});
+
+test('splitRowIntoRowsCommand replaces one row with numbered grave lines and supports undo', () => {
+  const { doc, history } = docWithRow();
+  const original = resolve(doc, 'l-II-12-single');
+  const later = doc.createElementNS('http://www.w3.org/2000/svg', 'polygon');
+  later.setAttribute('id', 'l-II-13-single');
+  later.setAttribute('data-kind', 'line');
+  later.setAttribute('data-section', 'II');
+  later.setAttribute('data-line', '13');
+  later.setAttribute('data-side', 'single');
+  later.setAttribute('points', '10,30 110,30 110,40 10,40');
+  original.parentNode.appendChild(later);
+  original.setAttribute('data-grave-count', '6');
+  original.setAttribute('data-note', 'Keep with first line');
+
+  const command = splitRowIntoRowsCommand(doc, 'l-II-12-single', 3);
+  history.execute(command, doc);
+
+  assert.equal(resolve(doc, 'l-II-12-single').getAttribute('data-line'), '12');
+  assert.equal(resolve(doc, 'l-II-12-single').getAttribute('data-note'), 'Keep with first line');
+  assert.equal(resolve(doc, 'l-II-13-single').getAttribute('data-line'), '13');
+  assert.equal(resolve(doc, 'l-II-14-single').getAttribute('data-line'), '14');
+  for (const line of [12, 13, 14]) {
+    assert.equal(resolve(doc, `l-II-${line}-single`).getAttribute('data-grave-count'), '6');
+  }
+  assert.equal(later.getAttribute('data-line'), '15');
+  assert.equal(later.getAttribute('id'), 'l-II-15-single');
+
+  history.undo(doc);
+  assert.equal(resolve(doc, 'l-II-12-single'), original);
+  assert.equal(resolve(doc, 'l-II-13-single'), later);
+  assert.equal(later.getAttribute('data-line'), '13');
+  assert.equal(later.getAttribute('id'), 'l-II-13-single');
 });
 
 test('migrateLegacySplitRowsCommand merges a/b pairs into single rows and supports undo', () => {

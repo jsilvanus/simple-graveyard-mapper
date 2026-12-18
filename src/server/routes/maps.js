@@ -350,7 +350,7 @@ export function createMapRouter({ pool, storage }) {
           tenantId: req.tenant.id,
           graveyardId: req.graveyard.id,
           actorSub: req.user.sub,
-          action: 'map.draft-save',
+          action: 'map.draft_save',
           target: req.params.graveyard,
           after: {
             draft_no: result.draft_no,

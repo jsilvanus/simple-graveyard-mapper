@@ -43,12 +43,15 @@ test('diff reports attribute removal as a change to null', () => {
 });
 
 test('publicView never contains data-grave, and drops the graves layer', () => {
-  const pub = serialize(publicView(base(), { includeBackground: true }));
+  const input = base();
+  input.getElementById('s-A').setAttribute('data-note', 'Internal mapping note');
+  const pub = serialize(publicView(input, { includeBackground: true }));
   // data-grave-count stays public (it only says how many graves a line has); data-grave= and data-slot= do not.
   assert.doesNotMatch(pub, / data-grave="/);
   assert.doesNotMatch(pub, /data-slot/);
   assert.doesNotMatch(pub, /data-layer="graves"/);
   assert.doesNotMatch(pub, /data-kind="grave"/);
+  assert.doesNotMatch(pub, /data-note/);
 });
 
 test('publicView keeps only the requested layers', () => {
