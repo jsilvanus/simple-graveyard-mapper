@@ -670,24 +670,6 @@ export function createRowFeaturePanels(deps) {
       }),
     ];
 
-    // Legacy: Show split button only if data-side is not 'single' (backward compat)
-    if (node.getAttribute('data-side') !== 'single') {
-      children.push(
-        el('hr'),
-        el('p', {
-          class: 'hint',
-          text: '⚠️ This row uses legacy split format (a/b sides). Consider converting to single-side with entry/headstone toggle.',
-        }),
-        el('button', {
-          type: 'button',
-          text: 'Convert from Split (Legacy)',
-          disabled: canWrite ? undefined : '',
-          onclick: () => {
-            showBanner('Migration tool coming soon');
-          },
-        }),
-      );
-    }
     const typeMenu = typeConversionMenu(node);
     if (typeMenu) children.push(typeMenu);
     return children;

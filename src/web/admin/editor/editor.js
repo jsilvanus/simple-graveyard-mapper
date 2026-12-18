@@ -34,6 +34,7 @@ import {
 import {
   assignSectionContentsCommand,
   longestEdgePair,
+  migrateLegacySplitRowsCommand,
   setEntryEdgeCommand,
   setHeadstoneEdgeCommand,
   setGraveStartEdgeCommand,
@@ -912,15 +913,15 @@ export function mountEditor(container, ctx) {
         const cl = centreLine(pts, startIdx, endIdx);
         if (cl) {
           const dirLine = document.createElementNS(NS, 'line');
-          dirLine.setAttribute('x1', String(cl.start.x));
-          dirLine.setAttribute('y1', String(cl.start.y));
-          dirLine.setAttribute('x2', String(cl.end.x));
-          dirLine.setAttribute('y2', String(cl.end.y));
+          dirLine.setAttribute('x1', String(cl.a.x));
+          dirLine.setAttribute('y1', String(cl.a.y));
+          dirLine.setAttribute('x2', String(cl.b.x));
+          dirLine.setAttribute('y2', String(cl.b.y));
           dirLine.setAttribute('class', 'draft');
           canvas.overlay.append(dirLine);
           const oneMark = document.createElementNS(NS, 'circle');
-          oneMark.setAttribute('cx', String(cl.start.x));
-          oneMark.setAttribute('cy', String(cl.start.y));
+          oneMark.setAttribute('cx', String(cl.a.x));
+          oneMark.setAttribute('cy', String(cl.a.y));
           oneMark.setAttribute('r', String(6 / z));
           oneMark.setAttribute('class', 'handle first');
           canvas.overlay.append(oneMark);
@@ -2974,6 +2975,23 @@ export function mountEditor(container, ctx) {
           text: t('snapRows'),
           disabled: canWrite ? undefined : '',
           onclick: () => runSnap('line'),
+        }),
+        el('button', {
+          type: 'button',
+          text: 'Migrate all',
+          disabled: canWrite ? undefined : '',
+          onclick: () => {
+            const migration = migrateLegacySplitRowsCommand(doc);
+            if (migration.migratedCount === 0) {
+              showBanner('No legacy split rows found');
+              return;
+            }
+            commit(migration);
+            state.selection = null;
+            state.selectedRow = null;
+            state.graves = [];
+            showBanner(`Migrated ${migration.migratedCount} legacy split row(s)`);
+          },
         }),
       );
     }

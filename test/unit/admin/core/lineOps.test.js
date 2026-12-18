@@ -9,6 +9,7 @@ import {
   createGravePointCommand,
   createRowCommand,
   flipRowCommand,
+  migrateLegacySplitRowsCommand,
   moveGravePointCommand,
   rowTicks,
   sectionAt,
@@ -77,6 +78,32 @@ test('splitRowCommand yields a and b with the same midline, and undo restores th
   history.undo(doc);
   assert.ok(resolve(doc, 'l-II-12-single'));
   assert.equal(resolve(doc, 'l-II-12-a'), null);
+});
+
+test('migrateLegacySplitRowsCommand merges a/b pairs into single rows and supports undo', () => {
+  const doc = parse(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 1000" data-sigma-schema="1">
+    <g data-layer="lines" data-visible-default="true" data-sort="1">
+      <polygon id="l-II-12-a" data-kind="line" data-section="II" data-line="12" data-side="a" data-start="0" data-end="2" data-grave-count="5" data-midline="60,10 60,20" points="10,10 60,10 60,20 10,20"/>
+      <polygon id="l-II-12-b" data-kind="line" data-section="II" data-line="12" data-side="b" data-start="0" data-end="2" data-grave-count="5" data-midline="60,10 60,20" points="60,10 110,10 110,20 60,20"/>
+    </g>
+  </svg>`);
+  const history = createHistory();
+  const migration = migrateLegacySplitRowsCommand(doc);
+  assert.equal(migration.migratedCount, 1);
+  history.execute(migration, doc);
+
+  const single = resolve(doc, 'l-II-12-single');
+  assert.ok(single);
+  assert.equal(single.getAttribute('data-side'), 'single');
+  assert.equal(single.getAttribute('data-grave-count'), '5');
+  assert.equal(single.hasAttribute('data-midline'), false);
+  assert.equal(resolve(doc, 'l-II-12-a'), null);
+  assert.equal(resolve(doc, 'l-II-12-b'), null);
+
+  history.undo(doc);
+  assert.ok(resolve(doc, 'l-II-12-a'));
+  assert.ok(resolve(doc, 'l-II-12-b'));
+  assert.equal(resolve(doc, 'l-II-12-single'), null);
 });
 
 test('flipRowCommand swaps start and end and undo restores them', () => {
