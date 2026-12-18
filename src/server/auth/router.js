@@ -132,6 +132,7 @@ export function createAuthRouter({
           groupRights: parseGroupRights(result.groups, groupPrefix),
           graveyardGroupRights: parseGraveyardGroupRights(result.groups, groupPrefix),
           idToken: result.idToken,
+          pictureUrl: result.pictureUrl,
         });
         startSession(res, session.id);
         res.redirect(302, adminHome);

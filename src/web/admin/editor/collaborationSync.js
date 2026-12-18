@@ -1,0 +1,223 @@
+import { diff, parse, serialize } from '../../../shared/svg/index.js';
+import { walkElements } from '../../../shared/svg/xml.js';
+
+function findById(doc, id) {
+  for (const element of [doc.documentElement, ...walkElements(doc.documentElement)]) {
+    if (element.getAttribute?.('id') === id) return element;
+  }
+  return null;
+}
+
+function elementId(element) {
+  return element?.getAttribute?.('id') ?? null;
+}
+
+function parentKey(element) {
+  const parent = element?.parentNode;
+  if (!parent) return null;
+  return (
+    elementId(parent) ??
+    parent.getAttribute?.('data-layer') ??
+    parent.tagName ??
+    parent.nodeName ??
+    null
+  );
+}
+
+function descendantIds(doc, parentId) {
+  const parent = findById(doc, parentId);
+  if (!parent) return new Set();
+  const ids = new Set([parentId]);
+  for (const descendant of walkElements(parent)) {
+    const id = elementId(descendant);
+    if (id) ids.add(id);
+  }
+  return ids;
+}
+
+/**
+ * @param {Document} acknowledged
+ * @param {Document} remote
+ * @returns {Set<string>}
+ */
+export function remoteChangeIds(acknowledged, remote) {
+  const changes = diff(acknowledged, remote);
+  return new Set([
+    ...changes.added.map((change) => change.id),
+    ...changes.removed.map((change) => change.id),
+    ...changes.changed.map((change) => change.id),
+  ]);
+}
+
+/**
+ * @param {Document} acknowledged
+ * @param {Document} local
+ * @param {Document} remote
+ * @returns {{ conflicts: Set<string>, remoteIds: Set<string> }}
+ */
+export function findSyncConflicts(acknowledged, local, remote) {
+  const localChanges = diff(acknowledged, local);
+  const remoteChanges = diff(acknowledged, remote);
+  const localIds = new Set([
+    ...localChanges.added.map((change) => change.id),
+    ...localChanges.removed.map((change) => change.id),
+    ...localChanges.changed.map((change) => change.id),
+  ]);
+  const remoteIds = remoteChangeIds(acknowledged, remote);
+  const acknowledgedElements = [...walkElements(acknowledged.documentElement)];
+  const localElements = [...walkElements(local.documentElement)];
+  const remoteElements = [...walkElements(remote.documentElement)];
+  const localById = new Map(localElements.map((element) => [elementId(element), element]));
+  const remoteById = new Map(remoteElements.map((element) => [elementId(element), element]));
+  const acknowledgedById = new Map(
+    acknowledgedElements.map((element) => [elementId(element), element]),
+  );
+
+  const structuralLocalIds = new Set();
+  const structuralRemoteIds = new Set();
+  for (const [id, acknowledgedElement] of acknowledgedById) {
+    const localElement = localById.get(id);
+    const remoteElement = remoteById.get(id);
+    if (localElement && remoteElement) {
+      if (
+        parentKey(localElement) !== parentKey(acknowledgedElement) ||
+        parentKey(remoteElement) !== parentKey(acknowledgedElement)
+      ) {
+        if (parentKey(localElement) !== parentKey(acknowledgedElement)) {
+          structuralLocalIds.add(id);
+        }
+        if (parentKey(remoteElement) !== parentKey(acknowledgedElement)) {
+          structuralRemoteIds.add(id);
+        }
+      }
+      if (localElement.textContent !== acknowledgedElement.textContent) {
+        structuralLocalIds.add(id);
+      }
+      if (remoteElement.textContent !== acknowledgedElement.textContent) {
+        structuralRemoteIds.add(id);
+      }
+      if (
+        localElement.tagName !== acknowledgedElement.tagName ||
+        remoteElement.tagName !== acknowledgedElement.tagName
+      ) {
+        if (localElement.tagName !== acknowledgedElement.tagName) structuralLocalIds.add(id);
+        if (remoteElement.tagName !== acknowledgedElement.tagName) structuralRemoteIds.add(id);
+      }
+    }
+  }
+
+  const conflicts = new Set([
+    ...[...remoteIds].filter((id) => localIds.has(id)),
+    ...[...structuralRemoteIds].filter((id) => structuralLocalIds.has(id)),
+  ]);
+  for (const change of remoteChanges.removed) {
+    const remoteRemovedSubtree = descendantIds(acknowledged, change.id);
+    if ([...remoteRemovedSubtree].some((id) => localIds.has(id))) {
+      conflicts.add(change.id);
+    }
+  }
+  for (const change of localChanges.removed) {
+    const localRemovedSubtree = descendantIds(acknowledged, change.id);
+    if ([...localRemovedSubtree].some((id) => remoteIds.has(id))) {
+      conflicts.add(change.id);
+    }
+  }
+  for (const id of structuralRemoteIds) {
+    const remoteElement = remoteById.get(id);
+    const acknowledgedElement = acknowledgedById.get(id);
+    if (
+      remoteElement &&
+      acknowledgedElement &&
+      remoteElement.tagName !== acknowledgedElement.tagName
+    ) {
+      conflicts.add(id);
+    }
+  }
+  return { conflicts, remoteIds };
+}
+
+function localParentForRemoteParent(local, remoteParent) {
+  if (!remoteParent) return local.documentElement;
+  const id = remoteParent.getAttribute?.('id');
+  if (id) return findById(local, id) ?? local.documentElement;
+  const dataLayer = remoteParent.getAttribute?.('data-layer');
+  if (dataLayer) {
+    for (const element of [local.documentElement, ...walkElements(local.documentElement)]) {
+      if (element.getAttribute?.('data-layer') === dataLayer) return element;
+    }
+  }
+  return (
+    local.querySelector(remoteParent.tagName) ??
+    local.querySelector(remoteParent.nodeName) ??
+    local.documentElement
+  );
+}
+
+/**
+ * Applies remote changes to a local document while preserving non-conflicting
+ * local changes.
+ * @param {{ acknowledgedSvg: string, localSvg: string, remoteSvg: string }} input
+ * @returns {{ svg: string, conflicts: string[], remoteIds: string[] }}
+ */
+export function mergeRemoteMap(input) {
+  const acknowledged = parse(input.acknowledgedSvg);
+  const local = parse(input.localSvg);
+  const remote = parse(input.remoteSvg);
+  const acknowledgedChanges = diff(acknowledged, remote);
+  const { conflicts, remoteIds } = findSyncConflicts(acknowledged, local, remote);
+  if (conflicts.size > 0) {
+    return { svg: input.localSvg, conflicts: [...conflicts].sort(), remoteIds: [] };
+  }
+
+  for (const change of acknowledgedChanges.removed) {
+    const element = findById(local, change.id);
+    element?.remove();
+  }
+
+  for (const change of acknowledgedChanges.changed) {
+    const element = findById(local, change.id);
+    if (!element) continue;
+    if (change.attrs.tag) continue;
+    for (const [name, value] of Object.entries(change.attrs)) {
+      if (name === 'tag') continue;
+      if (value.to === null) element.removeAttribute(name);
+      else element.setAttribute(name, value.to);
+    }
+  }
+
+  for (const acknowledgedElement of walkElements(acknowledged.documentElement)) {
+    const id = elementId(acknowledgedElement);
+    if (!id) continue;
+    const localElement = findById(local, id);
+    const remoteElement = findById(remote, id);
+    if (!localElement || !remoteElement) continue;
+
+    if (remoteElement.textContent !== acknowledgedElement.textContent) {
+      localElement.textContent = remoteElement.textContent;
+    }
+
+    if (parentKey(remoteElement) !== parentKey(acknowledgedElement)) {
+      const remoteParent = remoteElement.parentNode;
+      if (remoteParent) {
+        const parent = localParentForRemoteParent(local, remoteParent);
+        if (parent && localElement.parentNode !== parent) {
+          parent.append(localElement);
+        }
+      }
+    }
+  }
+
+  for (const change of acknowledgedChanges.added) {
+    if (findById(local, change.id)) continue;
+    const remoteElement = findById(remote, change.id);
+    if (!remoteElement) continue;
+    const parent = localParentForRemoteParent(local, remoteElement.parentElement);
+    parent.append(local.importNode(remoteElement, true));
+  }
+
+  return {
+    svg: serialize(local),
+    conflicts: [],
+    remoteIds: [...remoteIds].sort(),
+  };
+}

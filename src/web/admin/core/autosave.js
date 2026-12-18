@@ -123,11 +123,17 @@ export function createAutosave({
      * Resolves a conflict by taking the server's version. Used after a reload.
      * @param {number} newLockVersion
      */
-    acceptServerVersion(newLockVersion) {
+    acceptServerVersion(newLockVersion, preserveDirty = false) {
       version = newLockVersion;
-      savedGeneration = generation;
       cancelTimer();
-      set('clean');
+      if (preserveDirty) {
+        generation += 1;
+        set('dirty');
+        schedule();
+      } else {
+        savedGeneration = generation;
+        set('clean');
+      }
     },
 
     /**

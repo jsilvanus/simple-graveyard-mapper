@@ -74,7 +74,9 @@ import {
 import { getGraveLayout, generateGravesForRow, loadGraveWidthsFromRow } from '../core/graveOps.js';
 import { calculateCascadingUpdates } from '../core/rowCascadeOps.js';
 import { createCanvas, parseForCanvas } from './canvas.js';
-import { createCollaborativeIndicator } from './collaborativeIndicators.js';
+import { createCollaborativeIndicator, highlightUserElement } from './collaborativeIndicators.js';
+import { mergeRemoteMap } from './collaborationSync.js';
+import { createUserProfile } from '../userProfile.js';
 import { createSpatialSelection } from './spatialSelection.js';
 import { createExportDialog } from './exportDialog.js';
 import { createImportDialog, showImportDialog } from './importDialog.js';
@@ -201,6 +203,8 @@ export function mountEditor(container, ctx) {
     graves: /** @type {any[]} */ ([]),
     // Multi-user editing: track who last edited the working copy
     lastEditedBy: /** @type {string | null} */ (null),
+    lastEditedName: /** @type {string | null} */ (null),
+    lastEditedPictureUrl: /** @type {string | null} */ (null),
     lastEditedAt: /** @type {Date | null} */ (null),
     workingBaseSvg: /** @type {string | null} */ (null),
   };
@@ -334,7 +338,9 @@ export function mountEditor(container, ctx) {
     createSpatialSelection(svg, {
       exportDialog: currentExportDialog,
       onSelectionChange: (_selection) => {
-        // Can add additional handlers here if needed
+        collaborativeIndicator.setAction(
+          _selection ? `Editing ${_selection}` : `Tool: ${state.tool}`,
+        );
       },
     });
   }
@@ -366,6 +372,9 @@ export function mountEditor(container, ctx) {
     history.clear();
     state.validation = data.validation ?? { errors: [], warnings: [] };
     state.lastEditedBy = data.updated_by ?? null;
+    state.lastEditedName = data.updated_by_name ?? null;
+    state.lastEditedPictureUrl = data.updated_by_picture_url ?? null;
+    state.lastEditedPictureUrl = data.updated_by_picture_url ?? null;
     state.lastEditedAt = data.updated_at ? new Date(data.updated_at) : null;
     for (const layer of LAYER_ORDER) state.visible[layer] = true;
     for (const layer of doc.documentElement.childNodes) {
@@ -378,7 +387,18 @@ export function mountEditor(container, ctx) {
     autosave = createAutosave({
       lockVersion: data.lock_version,
       save: saveWorking,
-      onChange: () => updateStatus(),
+      onChange: () => {
+        updateStatus();
+        collaborativeIndicator.setSyncStatus(
+          {
+            clean: 'Synchronized',
+            dirty: 'Local changes',
+            saving: 'Saving',
+            conflict: 'Conflict',
+            error: 'Offline / save error',
+          }[autosave.status] ?? 'Synchronizing',
+        );
+      },
     });
     state.bgAssets.clear();
     state.bgTilesets.clear();
@@ -2446,6 +2466,7 @@ export function mountEditor(container, ctx) {
     state.draft = null;
     state.pendingPoint = null;
     state.pendingGrave = null;
+    collaborativeIndicator.setAction(`Tool: ${tool}`);
     renderPanels();
     renderOverlay();
     toolbar
@@ -3739,10 +3760,16 @@ export function mountEditor(container, ctx) {
     // Only show warning if another user (not the current user) made the last edit
     if (state.lastEditedBy !== ctx.user.sub) {
       const timeAgo = formatTimeAgo(state.lastEditedAt);
+      const displayName = state.lastEditedName || 'Another user';
       multiUserWarning.hidden = false;
       multiUserWarning.replaceChildren(
+        createUserProfile({
+          name: displayName,
+          pictureUrl: state.lastEditedPictureUrl,
+          size: 22,
+        }),
         el('span', {
-          text: `⚠️ ${state.lastEditedBy} edited this map ${timeAgo}. Changes may conflict.`,
+          text: `⚠️ ${displayName} edited this map ${timeAgo}. Changes may conflict.`,
         }),
         el('button', {
           type: 'button',
@@ -3767,9 +3794,89 @@ export function mountEditor(container, ctx) {
     return `${days}d ago`;
   }
 
+  let syncInProgress = false;
+  let syncPending = false;
+
+  async function syncFromServer(expectedLock = null) {
+    if (syncInProgress) {
+      syncPending = true;
+      return;
+    }
+    syncInProgress = true;
+    try {
+      const data = await api(`${base}map/working`, { signal: ctx.signal });
+      if (expectedLock !== null && data.lock_version < expectedLock) return;
+      if (data.lock_version === autosave?.lockVersion) return;
+
+      const acknowledgedSvg = state.workingBaseSvg ?? serialize(doc);
+      const localSvg = serialize(doc);
+
+      if (!autosave?.hasUnsaved) {
+        doc = parse(data.svg);
+        ensureRoadLayer();
+        state.workingBaseSvg = data.svg;
+        state.validation = data.validation ?? { errors: [], warnings: [] };
+        autosave.acceptServerVersion(data.lock_version);
+        render();
+        renderPanels();
+      } else {
+        const result = mergeRemoteMap({
+          acknowledgedSvg,
+          localSvg,
+          remoteSvg: data.svg,
+        });
+        if (result.conflicts.length > 0) {
+          showConflict();
+          collaborativeIndicator.setSyncStatus('Conflict');
+          return;
+        }
+        doc = parse(result.svg);
+        ensureRoadLayer();
+        state.workingBaseSvg = data.svg;
+        state.validation = data.validation ?? { errors: [], warnings: [] };
+        autosave.acceptServerVersion(data.lock_version, true);
+        render();
+        renderPanels();
+        for (const id of result.remoteIds) {
+          const element = [...walkElements(doc.documentElement)].find(
+            (candidate) => candidate.getAttribute('id') === id,
+          );
+          highlightUserElement(element, data.updated_by);
+        }
+      }
+    } catch (err) {
+      if (!(err instanceof ApiError)) console.error('Live map sync failed:', err);
+      collaborativeIndicator.setSyncStatus('Offline');
+    } finally {
+      syncInProgress = false;
+      if (syncPending) {
+        syncPending = false;
+        void syncFromServer();
+      }
+    }
+  }
+
   // Multi-user editing check: periodically poll for newer edits by other users
   let multiUserCheckInterval = null;
+  const onMapChanged = (event) => {
+    const detail = event.detail;
+    if (!detail) return;
+    const newTime = detail.updated_at ? new Date(detail.updated_at) : null;
+    if (!newTime) return;
+    if (!state.lastEditedAt || newTime > state.lastEditedAt) {
+      state.lastEditedBy = detail.updated_by ?? null;
+      state.lastEditedName = detail.updated_by_name ?? null;
+      state.lastEditedPictureUrl = detail.updated_by_picture_url ?? null;
+      state.lastEditedAt = newTime;
+      updateMultiUserWarning();
+    }
+    if (detail.updated_by !== ctx.user?.sub) {
+      void syncFromServer(detail.lock_version);
+    }
+  };
+
   function startMultiUserCheck() {
+    window.addEventListener('sigma:map-changed', onMapChanged);
     multiUserCheckInterval = setInterval(async () => {
       try {
         const data = await api(`${base}map/working`, { signal: ctx.signal });
@@ -3777,9 +3884,11 @@ export function mountEditor(container, ctx) {
           const newTime = new Date(data.updated_at);
           if (!state.lastEditedAt || newTime > state.lastEditedAt) {
             state.lastEditedBy = data.updated_by ?? null;
+            state.lastEditedName = data.updated_by_name ?? null;
             state.lastEditedAt = newTime;
             updateMultiUserWarning();
           }
+          void syncFromServer(data.lock_version);
         }
       } catch {
         // silent fail on polling error; will retry on next interval
@@ -3788,6 +3897,7 @@ export function mountEditor(container, ctx) {
   }
 
   function stopMultiUserCheck() {
+    window.removeEventListener('sigma:map-changed', onMapChanged);
     if (multiUserCheckInterval) {
       clearInterval(multiUserCheckInterval);
       multiUserCheckInterval = null;

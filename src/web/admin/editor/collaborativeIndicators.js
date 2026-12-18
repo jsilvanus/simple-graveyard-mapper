@@ -4,6 +4,7 @@
  */
 
 import { api, mapPath } from '../api.js';
+import { createUserProfile } from '../userProfile.js';
 
 /**
  * Create collaborative indicator panel.
@@ -49,6 +50,15 @@ export function createCollaborativeIndicator(tenant, graveyardId) {
   `;
 
   panel.append(title, usersList);
+  const connectionStatus = document.createElement('div');
+  connectionStatus.className = 'collaborative-sync-status';
+  connectionStatus.style.cssText = `
+    color: var(--mute);
+    font-size: 0.68em;
+    margin-top: 0.25em;
+  `;
+  connectionStatus.textContent = 'Synchronizing';
+  panel.append(connectionStatus);
 
   let drag = null;
   const onPointerMove = (event) => {
@@ -75,27 +85,73 @@ export function createCollaborativeIndicator(tenant, graveyardId) {
   panel._graveyardId = graveyardId;
   panel._usersList = usersList;
 
-  let activityLoading = false;
-  // Load initial activity
-  activityLoading = true;
-  loadUserActivity(tenant, graveyardId, usersList).finally(() => {
-    activityLoading = false;
-  });
+  const base = mapPath(tenant, graveyardId);
+  const sessionId =
+    typeof crypto?.randomUUID === 'function'
+      ? crypto.randomUUID()
+      : '00000000-0000-4000-8000-000000000000';
+  let presenceLoading = false;
 
-  // Auto-refresh every 3 seconds
-  const refreshInterval = setInterval(() => {
-    if (!activityLoading) {
-      activityLoading = true;
-      loadUserActivity(tenant, graveyardId, usersList).finally(() => {
-        activityLoading = false;
-      });
+  const heartbeat = (action = '') => {
+    api(`${base}map/presence/heartbeat`, {
+      method: 'POST',
+      body: { session_id: sessionId, action },
+    }).catch(() => {});
+  };
+
+  panel.setAction = (action) => {
+    heartbeat(action);
+  };
+
+  panel.setSyncStatus = (status) => {
+    connectionStatus.textContent = status;
+  };
+
+  const refreshPresence = () => {
+    if (presenceLoading) return;
+    presenceLoading = true;
+    loadUserActivity(tenant, graveyardId, usersList).finally(() => {
+      presenceLoading = false;
+    });
+  };
+
+  heartbeat();
+  refreshPresence();
+  const heartbeatInterval = setInterval(() => heartbeat(), 10000);
+  const refreshInterval = setInterval(refreshPresence, 5000);
+
+  const eventsUrl = new URL(
+    `${base}map/events`,
+    new URL('../api/admin/', location.href),
+  ).toString();
+  const eventSource = new EventSource(eventsUrl);
+  eventSource.onopen = () => panel.setSyncStatus('Live');
+  eventSource.onerror = () => panel.setSyncStatus('Reconnecting');
+  eventSource.addEventListener('presence', refreshPresence);
+  eventSource.addEventListener('map-changed', (event) => {
+    refreshPresence();
+    try {
+      window.dispatchEvent(
+        new CustomEvent('sigma:map-changed', {
+          detail: JSON.parse(event.data),
+        }),
+      );
+    } catch {
+      // Ignore malformed live events; polling remains the fallback.
     }
-  }, 3000);
+  });
 
   // Cleanup function
   panel.dispose = () => {
+    clearInterval(heartbeatInterval);
     clearInterval(refreshInterval);
+    eventSource.close();
     title.removeEventListener('pointermove', onPointerMove);
+    api(`${base}map/presence`, {
+      method: 'DELETE',
+      body: { session_id: sessionId },
+    }).catch(() => {});
+    panel.remove();
   };
 
   return panel;
@@ -110,52 +166,27 @@ export function createCollaborativeIndicator(tenant, graveyardId) {
 async function loadUserActivity(tenant, graveyardId, container) {
   try {
     const base = mapPath(tenant, graveyardId);
-    const response = await api(`${base}map/history?limit=10&page=0`);
+    const response = await api(`${base}map/presence`);
 
-    if (!response.edits || response.edits.length === 0) {
+    if (!response.users || response.users.length === 0) {
       showNoActivity(container);
       return;
     }
 
-    const userMap = new Map();
-
-    for (const edit of response.edits) {
-      if (!edit.user_id) continue;
-      if (!userMap.has(edit.user_id)) {
-        userMap.set(edit.user_id, {
-          userId: edit.user_id,
-          userName: edit.user_name ?? null,
-          lastEdit: edit.created_at,
-          recentElements: [],
-          editCount: 0,
-        });
-      }
-
-      const user = userMap.get(edit.user_id);
-      user.editCount++;
-      if (user.recentElements.length < 2) {
-        user.recentElements.push({
-          elementId: edit.element_id,
-          operation: edit.operation,
-        });
-      }
-    }
-
-    if (userMap.size === 0) {
-      showNoActivity(container);
-      return;
-    }
-
-    const sortedUsers = Array.from(userMap.values()).sort(
-      (a, b) => new Date(b.lastEdit) - new Date(a.lastEdit),
-    );
-    const signature = JSON.stringify(sortedUsers);
+    const users = response.users.map((row) => ({
+      userId: row.user_sub,
+      userName: row.user_name,
+      userPictureUrl: row.user_picture_url,
+      action: row.action,
+      lastEdit: row.last_seen_at,
+    }));
+    const signature = JSON.stringify(users);
     if (container.dataset.signature === signature) return;
 
-    const users = document.createDocumentFragment();
-    for (const user of sortedUsers) users.append(createUserIndicator(user));
+    const fragment = document.createDocumentFragment();
+    for (const user of users) fragment.append(createUserIndicator(user));
     container.dataset.signature = signature;
-    container.replaceChildren(users);
+    container.replaceChildren(fragment);
   } catch (err) {
     console.error('Failed to load user activity:', err);
     if (container.childElementCount === 0) showNoActivity(container);
@@ -180,15 +211,11 @@ function createUserIndicator(user) {
     gap: 0.3em;
   `;
 
-  // User avatar (colored dot)
-  const avatar = document.createElement('div');
-  avatar.style.cssText = `
-    width: 8px;
-    height: 8px;
-    border-radius: 50%;
-    background: ${getColorForUser(user.userId)};
-    flex-shrink: 0;
-  `;
+  const avatar = createUserProfile({
+    name: user.userName,
+    pictureUrl: user.userPictureUrl,
+    size: 24,
+  });
 
   // User info
   const info = document.createElement('div');
@@ -213,12 +240,7 @@ function createUserIndicator(user) {
     font-size: 0.7em;
   `;
 
-  if (user.recentElements.length > 0) {
-    const elements = user.recentElements.map((e) => `${e.operation} ${e.elementId}`).join(', ');
-    activity.textContent = elements;
-  } else {
-    activity.textContent = `${user.editCount} edits`;
-  }
+  activity.textContent = user.action ? `Working: ${user.action}` : 'Editing map';
 
   info.append(userId, activity);
   el.append(avatar, info);
@@ -296,19 +318,36 @@ export function highlightUserElement(svgElement, userId) {
   if (!svgElement) return;
 
   const color = getColorForUser(userId);
+  if (!Object.hasOwn(svgElement.dataset, 'originalStrokeWidth')) {
+    svgElement.dataset.originalStrokeWidth =
+      svgElement.getAttribute('stroke-width') ?? svgElement.style.strokeWidth ?? '1';
+  }
+  if (!Object.hasOwn(svgElement.dataset, 'originalStroke')) {
+    svgElement.dataset.originalStroke =
+      svgElement.getAttribute('stroke') ?? svgElement.style.stroke ?? '';
+  }
+  if (!Object.hasOwn(svgElement.dataset, 'originalOpacity')) {
+    svgElement.dataset.originalOpacity =
+      svgElement.getAttribute('opacity') ?? svgElement.style.opacity ?? '';
+  }
+  if (svgElement._highlightTimer) clearTimeout(svgElement._highlightTimer);
 
   // Add glow effect
   svgElement.style.filter = `drop-shadow(0 0 3px ${color})`;
-  svgElement.style.strokeWidth = (Number(svgElement.getAttribute('stroke-width')) || 1) + 1;
+  svgElement.style.strokeWidth = (Number(svgElement.dataset.originalStrokeWidth) || 1) + 1;
   svgElement.style.stroke = color;
   svgElement.style.opacity = '0.8';
 
   // Auto-remove after 2 seconds of inactivity
-  setTimeout(() => {
+  svgElement._highlightTimer = setTimeout(() => {
     svgElement.style.filter = '';
-    svgElement.style.strokeWidth = '';
-    svgElement.style.stroke = '';
-    svgElement.style.opacity = '';
+    svgElement.style.strokeWidth = svgElement.dataset.originalStrokeWidth;
+    svgElement.style.stroke = svgElement.dataset.originalStroke;
+    svgElement.style.opacity = svgElement.dataset.originalOpacity;
+    delete svgElement.dataset.originalStrokeWidth;
+    delete svgElement.dataset.originalStroke;
+    delete svgElement.dataset.originalOpacity;
+    svgElement._highlightTimer = null;
   }, 2000);
 }
 
@@ -317,7 +356,7 @@ export function highlightUserElement(svgElement, userId) {
  * @param {Object} edit - Edit data
  * @param {string} userId - User who made edit
  */
-export function showEditNotification(edit, userId) {
+export function showEditNotification(edit, userId, userName = null) {
   const notification = document.createElement('div');
   notification.style.cssText = `
     position: fixed;
@@ -334,7 +373,7 @@ export function showEditNotification(edit, userId) {
   `;
 
   const color = getColorForUser(userId);
-  const userDisplay = formatUserId(userId);
+  const userDisplay = userName ? formatUserName(userName) : formatUserId(userId);
 
   notification.innerHTML = `
     <div style="display: flex; gap: 0.3em; align-items: center;">

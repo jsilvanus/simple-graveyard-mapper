@@ -4,6 +4,7 @@
  */
 
 import { api, mapPath } from '../api.js';
+import { createUserProfile } from '../userProfile.js';
 
 const OPERATION_ICONS = {
   create: '➕',
@@ -403,6 +404,12 @@ function createEditElement(edit, isArchived = false, tenant, graveyardId) {
   icon.textContent = OPERATION_ICONS[normalizedOperation] || '•';
   icon.style.fontSize = '0.9em';
 
+  const profile = createUserProfile({
+    name: edit.user_name,
+    pictureUrl: edit.user_picture_url,
+    size: 24,
+  });
+
   const operationLabel = document.createElement('strong');
   operationLabel.textContent = OPERATION_LABELS[normalizedOperation] || edit.operation;
   operationLabel.style.cssText = `
@@ -417,7 +424,7 @@ function createEditElement(edit, isArchived = false, tenant, graveyardId) {
     font-size: 0.75em;
   `;
 
-  header.append(icon, operationLabel, timestamp);
+  header.append(profile, icon, operationLabel, timestamp);
 
   const element = document.createElement('div');
   element.style.cssText = `

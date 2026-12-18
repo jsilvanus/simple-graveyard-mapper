@@ -35,6 +35,7 @@ describe('OIDC sign-in against a stub issuer', () => {
       clientSecret,
       sub: `stub-${s}`,
       name: 'Stub Person',
+      picture: 'https://accounts.example/avatar/stub-person.jpg',
       groups: [`parish/${slug}/sigma-map`],
     });
     app = await startApp({
@@ -98,6 +99,7 @@ describe('OIDC sign-in against a stub issuer', () => {
     assert.equal(me.status, 200);
     const body = await me.json();
     assert.equal(body.user.name, 'Stub Person');
+    assert.equal(body.user.pictureUrl, 'https://accounts.example/avatar/stub-person.jpg');
     assert.equal(body.platformAdmin, false);
     const tenant = body.tenants.find((t) => t.slug === slug);
     assert.ok(tenant, 'the group tenant is listed');

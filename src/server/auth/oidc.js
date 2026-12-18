@@ -82,16 +82,24 @@ export function createOidcClient({ config }) {
       const claims = tokens.claims();
       let groups = claims[groupsClaim];
       let name = claims.name ?? claims.preferred_username;
-      if (groups === undefined && tokens.access_token) {
+      let picture = claims.picture;
+      if (
+        (groups === undefined || name === undefined || picture === undefined) &&
+        tokens.access_token
+      ) {
         const info = await oidc.fetchUserInfo(cfg, tokens.access_token, claims.sub);
-        groups = info[groupsClaim];
+        if (groups === undefined) groups = info[groupsClaim];
         name ??= info.name ?? info.preferred_username;
+        picture ??= info.picture;
       }
+      const pictureUrl =
+        typeof picture === 'string' && /^https?:\/\//i.test(picture) ? picture : null;
       return {
         sub: String(claims.sub),
         name: typeof name === 'string' && name.length > 0 ? name : String(claims.sub),
         groups,
         idToken: tokens.id_token ?? null,
+        pictureUrl,
       };
     },
 
