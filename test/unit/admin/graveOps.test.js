@@ -6,6 +6,7 @@ import {
   generateGravesForRow,
   getGraveLayout,
   loadGraveWidthsFromRow,
+  normalisePolygonPoints,
 } from '../../../src/web/admin/core/graveOps.js';
 
 function row(points = '0,0 10,0 10,2 0,2', widths = '') {
@@ -44,8 +45,67 @@ test('stored grave widths are padded for newly added graves', () => {
 });
 
 test('grave labels use sequential place numbers', () => {
+  assert.deepEqual([0, 1, 2, 3, 4].map(formatPlace), ['1', '2', '3', '4', '5']);
+});
+
+test('invalid and repeated row points are removed before layout', () => {
   assert.deepEqual(
-    [0, 1, 2, 3, 4].map(formatPlace),
-    ['1', '2', '3', '4', '5'],
+    normalisePolygonPoints([
+      { x: 0, y: 0 },
+      { x: Number.NaN, y: 2 },
+      { x: 10, y: 0 },
+      { x: 10, y: 0 },
+      { x: 10, y: 2 },
+      { x: 0, y: 2 },
+      { x: 0, y: 0 },
+    ]),
+    [
+      { x: 0, y: 0 },
+      { x: 10, y: 0 },
+      { x: 10, y: 2 },
+      { x: 0, y: 2 },
+    ],
   );
+});
+
+test('grave numbering follows the configured start and end sides', () => {
+  const attrs = {
+    points: '0,0 10,0 10,2 0,2',
+    'data-start': '1',
+    'data-end': '3',
+  };
+  const reversedRow = { getAttribute: (name) => attrs[name] ?? null };
+  const layout = getGraveLayout(reversedRow, 2);
+
+  assert.equal(Math.min(...layout.graves[0].points.map((point) => point.x)), 5);
+  assert.equal(Math.max(...layout.graves[0].points.map((point) => point.x)), 10);
+  assert.equal(Math.min(...layout.graves[1].points.map((point) => point.x)), 0);
+  assert.equal(Math.max(...layout.graves[1].points.map((point) => point.x)), 5);
+});
+
+test('grave polygons follow a start side perpendicular to the principal axis', () => {
+  const attrs = {
+    points: '0,0 10,0 10,2 0,2',
+    'data-start': '0',
+    'data-end': '2',
+  };
+  const layout = getGraveLayout({ getAttribute: (name) => attrs[name] ?? null }, 2);
+
+  assert.deepEqual(layout.axis, { x: 0, y: 1 });
+  assert.equal(Math.min(...layout.graves[0].points.map((point) => point.y)), 0);
+  assert.equal(Math.max(...layout.graves[0].points.map((point) => point.y)), 1);
+  assert.equal(Math.min(...layout.graves[1].points.map((point) => point.y)), 1);
+  assert.equal(Math.max(...layout.graves[1].points.map((point) => point.y)), 2);
+});
+
+test('invalid coordinates cannot desynchronize grave direction edge indices', () => {
+  const attrs = {
+    points: '0,0 1e999,0 10,0 10,2 0,2',
+    'data-start': '0',
+    'data-end': '2',
+  };
+  const layout = getGraveLayout({ getAttribute: (name) => attrs[name] ?? null }, 2);
+
+  assert.deepEqual(layout.axis, { x: 0, y: 1 });
+  assert.equal(layout.graves.length, 2);
 });
