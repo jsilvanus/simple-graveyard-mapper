@@ -6,7 +6,7 @@ import { createServer } from 'node:http';
  * (redirects straight back with a code), token (checks client secret and PKCE)
  * and userinfo. ID tokens are signed with a throwaway RSA key.
  *
- * @param {{ clientId: string, clientSecret: string, sub?: string, name?: string, picture?: string, groups?: string[], groupsInUserinfo?: boolean }} options
+ * @param {{ clientId: string, clientSecret: string, sub?: string, name?: string, picture?: string, groups?: string[], groupsInUserinfo?: boolean, userinfoFails?: boolean }} options
  */
 export async function startStubIssuer(options) {
   const { publicKey, privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
@@ -18,6 +18,7 @@ export async function startStubIssuer(options) {
     picture: options.picture,
     groups: options.groups ?? [],
     groupsInUserinfo: options.groupsInUserinfo ?? false,
+    userinfoFails: options.userinfoFails ?? false,
     /** @type {Map<string, { nonce: string, challenge: string, redirectUri: string, sub: string }>} */
     codes: new Map(),
     /** @type {{ path: string, method: string, body?: string }[]} */
@@ -126,6 +127,7 @@ export async function startStubIssuer(options) {
       }
 
       if (url.pathname === '/userinfo') {
+        if (state.userinfoFails) return json(res, 401, { error: 'invalid_token' });
         const token = (req.headers.authorization ?? '').replace(/^Bearer /, '');
         const sub = accessTokens.get(token);
         if (!sub) return json(res, 401, { error: 'invalid_token' });
@@ -157,6 +159,14 @@ export async function startStubIssuer(options) {
     /** @param {string} sub */
     setSub(sub) {
       state.sub = sub;
+    },
+    /** @param {string | undefined} picture */
+    setPicture(picture) {
+      state.picture = picture;
+    },
+    /** @param {boolean} fails */
+    setUserinfoFailure(fails) {
+      state.userinfoFails = fails;
     },
     requests: state.requests,
     async close() {
