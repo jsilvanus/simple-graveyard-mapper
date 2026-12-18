@@ -3,19 +3,36 @@
  * elements: changing the row changes all of its graves.
  */
 
+import { parsePoints } from '../../../shared/svg/geometry.js';
+
 const DEFAULT_GRAVE_WIDTH = 2.1;
 
+export function normalisePolygonPoints(points) {
+  const result = [];
+  for (const point of points ?? []) {
+    const x = Number(point?.x);
+    const y = Number(point?.y);
+    if (!Number.isFinite(x) || !Number.isFinite(y)) continue;
+    const previous = result[result.length - 1];
+    if (previous && Math.hypot(x - previous.x, y - previous.y) <= Number.EPSILON * 100) continue;
+    result.push({ x, y });
+  }
+  if (
+    result.length > 1 &&
+    Math.hypot(result[0].x - result.at(-1).x, result[0].y - result.at(-1).y) <= Number.EPSILON * 100
+  ) {
+    result.pop();
+  }
+  return result;
+}
+
 function rowPoints(row) {
-  if (Array.isArray(row?.points)) return row.points.map((p) => ({ x: Number(p.x), y: Number(p.y) }));
-  if (!row?.getAttribute) return [];
-  return String(row.getAttribute('points') ?? '')
-    .trim()
-    .split(/\s+/)
-    .filter(Boolean)
-    .map((pair) => {
-      const [x, y] = pair.split(',').map(Number);
-      return { x, y };
-    });
+  const points = Array.isArray(row?.points)
+    ? row.points
+    : parsePoints(row?.getAttribute?.('points'));
+  return points
+    .map((point) => ({ x: Number(point?.x), y: Number(point?.y) }))
+    .filter((point) => Number.isFinite(point.x) && Number.isFinite(point.y));
 }
 
 function principalAxis(points) {
@@ -35,6 +52,38 @@ function principalAxis(points) {
   }
   const angle = 0.5 * Math.atan2(2 * sxy, sxx - syy);
   return { x: Math.cos(angle), y: Math.sin(angle) };
+}
+
+function numberingAxis(row, points, axis) {
+  const startValue = row?.getAttribute?.('data-start') ?? row?.['data-start'];
+  const endValue = row?.getAttribute?.('data-end') ?? row?.['data-end'];
+  const start = startValue === null || startValue === '' ? -1 : Number(startValue);
+  const end = endValue === null || endValue === '' ? -1 : Number(endValue);
+  if (
+    !Number.isInteger(start) ||
+    !Number.isInteger(end) ||
+    start < 0 ||
+    end < 0 ||
+    start >= points.length ||
+    end >= points.length ||
+    start === end
+  ) {
+    return axis;
+  }
+  const startMid = {
+    x: (points[start].x + points[(start + 1) % points.length].x) / 2,
+    y: (points[start].y + points[(start + 1) % points.length].y) / 2,
+  };
+  const endMid = {
+    x: (points[end].x + points[(end + 1) % points.length].x) / 2,
+    y: (points[end].y + points[(end + 1) % points.length].y) / 2,
+  };
+  const dx = endMid.x - startMid.x;
+  const dy = endMid.y - startMid.y;
+  const length = Math.hypot(dx, dy);
+  return Number.isFinite(length) && length > Number.EPSILON * 100
+    ? { x: dx / length, y: dy / length }
+    : axis;
 }
 
 function clipHalfPlane(points, keep) {
@@ -71,8 +120,7 @@ function dedupe(points) {
   }
   if (
     result.length > 1 &&
-    Math.hypot(result[0].x - result.at(-1).x, result[0].y - result.at(-1).y) <=
-      Number.EPSILON * 100
+    Math.hypot(result[0].x - result.at(-1).x, result[0].y - result.at(-1).y) <= Number.EPSILON * 100
   ) {
     result.pop();
   }
@@ -94,11 +142,12 @@ function normaliseWidths(widths, count) {
  * @param {number[]} [widths]
  */
 export function getGraveLayout(row, graveCount, widths = []) {
-  const points = rowPoints(row);
+  const sourcePoints = rowPoints(row);
+  const points = normalisePolygonPoints(sourcePoints);
   const count = Math.max(1, Math.floor(Number(graveCount) || 1));
   if (points.length < 3) return { graves: [], axis: { x: 1, y: 0 }, min: 0, max: 0 };
 
-  const axis = principalAxis(points);
+  const axis = numberingAxis(row, sourcePoints, principalAxis(points));
   const project = (point) => point.x * axis.x + point.y * axis.y;
   const projections = points.map(project);
   const min = Math.min(...projections);
@@ -162,12 +211,18 @@ export function updateGraveWidth(grave, newWidth, row) {
 }
 
 export function updateGraveWidths(row, widths) {
-  const count = Math.max(1, Math.floor(Number(row?.graveCount ?? row?.['data-grave-count']) || widths.length));
+  const count = Math.max(
+    1,
+    Math.floor(Number(row?.graveCount ?? row?.['data-grave-count']) || widths.length),
+  );
   return getGraveLayout(row, count, widths).graves;
 }
 
 export function saveGraveWidthsToRow(rowElement, graves) {
-  rowElement.setAttribute('data-grave-widths', graves.map((grave) => grave.width.toFixed(2)).join(','));
+  rowElement.setAttribute(
+    'data-grave-widths',
+    graves.map((grave) => grave.width.toFixed(2)).join(','),
+  );
 }
 
 export function loadGraveWidthsFromRow(rowElement, expectedCount = 0) {

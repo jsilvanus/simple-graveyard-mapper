@@ -13,6 +13,7 @@ import {
   moveGravePointCommand,
   rowTicks,
   sectionAt,
+  setGraveStartEdgeCommand,
   shortestEdgePair,
   splitRowCommand,
 } from '../../../../src/web/admin/core/lineOps.js';
@@ -81,7 +82,8 @@ test('splitRowCommand yields a and b with the same midline, and undo restores th
 });
 
 test('migrateLegacySplitRowsCommand merges a/b pairs into single rows and supports undo', () => {
-  const doc = parse(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 1000" data-sigma-schema="1">
+  const doc =
+    parse(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 1000" data-sigma-schema="1">
     <g data-layer="lines" data-visible-default="true" data-sort="1">
       <polygon id="l-II-12-a" data-kind="line" data-section="II" data-line="12" data-side="a" data-start="0" data-end="2" data-grave-count="5" data-midline="60,10 60,20" points="10,10 60,10 60,20 10,20"/>
       <polygon id="l-II-12-b" data-kind="line" data-section="II" data-line="12" data-side="b" data-start="0" data-end="2" data-grave-count="5" data-midline="60,10 60,20" points="60,10 110,10 110,20 60,20"/>
@@ -117,6 +119,17 @@ test('flipRowCommand swaps start and end and undo restores them', () => {
   );
   history.undo(doc);
   assert.deepEqual([row.getAttribute('data-start'), row.getAttribute('data-end')], before);
+});
+
+test('setGraveStartEdgeCommand makes the chosen side the grave numbering start', () => {
+  const { doc, history } = docWithRow();
+  const row = resolve(doc, 'l-II-12-single');
+  row.setAttribute('data-grave-count', '2');
+  history.execute(setGraveStartEdgeCommand(doc, row.getAttribute('id'), 3), doc);
+
+  assert.equal(row.getAttribute('data-start'), '3');
+  assert.equal(row.getAttribute('data-end'), '1');
+  assert.equal(estimatePlace(index(doc).lines[0], 1).point.x, 10);
 });
 
 test('ticks match estimatePlace for the same row', () => {

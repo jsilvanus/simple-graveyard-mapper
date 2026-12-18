@@ -38,6 +38,7 @@ import {
   setEntryEdgeCommand,
   setHeadstoneEdgeCommand,
   setGraveStartEdgeCommand,
+  shortestEdgePair,
 } from '../core/lineOps.js';
 import {
   addBackgroundItemCommand,
@@ -908,8 +909,17 @@ export function mountEditor(container, ctx) {
     if (selectedShape) {
       const pts = getPoints(selectedShape);
       if (selectedShape.getAttribute('data-kind') === 'line') {
-        const startIdx = Number(selectedShape.getAttribute('data-start') ?? 0);
-        const endIdx = Number(selectedShape.getAttribute('data-end') ?? 0);
+        const defaults = pts.length >= 3 ? shortestEdgePair(pts) : { start: 0, end: 1 };
+        const startIdx = validEdgeIndex(
+          selectedShape.getAttribute('data-start'),
+          pts.length,
+          defaults.start,
+        );
+        const endIdx = validEdgeIndex(
+          selectedShape.getAttribute('data-end'),
+          pts.length,
+          defaults.end === defaults.start ? (defaults.start + 1) % pts.length : defaults.end,
+        );
         const cl = centreLine(pts, startIdx, endIdx);
         if (cl) {
           const dirLine = document.createElementNS(NS, 'line');
@@ -1267,9 +1277,7 @@ export function mountEditor(container, ctx) {
       if (!row || d.max <= d.min) return;
       const projection = v.x * d.axis.x + v.y * d.axis.y;
       const total = d.widths.reduce((sum, width) => sum + width, 0);
-      const before = d.widths
-        .slice(0, d.graveIndex)
-        .reduce((sum, width) => sum + width, 0);
+      const before = d.widths.slice(0, d.graveIndex).reduce((sum, width) => sum + width, 0);
       const pair = d.widths[d.graveIndex] + d.widths[d.graveIndex + 1];
       const cumulative = Math.max(
         before + 0.15,
@@ -2562,11 +2570,15 @@ export function mountEditor(container, ctx) {
         }),
       ]),
       el('span', { class: 'spacer' }),
-      toolbarDropdown(t('calibration'), [
-        ['scale', 'toolScale'],
-        ['north', 'toolNorth'],
-        ['gps', 'toolGPS'],
-      ], 'calibration-dropdown'),
+      toolbarDropdown(
+        t('calibration'),
+        [
+          ['scale', 'toolScale'],
+          ['north', 'toolNorth'],
+          ['gps', 'toolGPS'],
+        ],
+        'calibration-dropdown',
+      ),
       el('button', {
         type: 'button',
         text: '⬇️ Export',
@@ -2649,19 +2661,23 @@ export function mountEditor(container, ctx) {
   function toolbarDropdown(label, tools, className = '') {
     return el('details', { class: `toolbar-dropdown ${className}`.trim() }, [
       el('summary', { text: label }),
-      el('div', { class: 'toolbar-dropdown-menu' }, tools.map(([tool, labelKey]) =>
-        el('button', {
-          type: 'button',
-          'data-tool': tool,
-          'aria-pressed': String(state.tool === tool),
-          text: t(labelKey),
-          disabled: canWrite ? undefined : '',
-          onclick: (event) => {
-            event.currentTarget.closest('details')?.removeAttribute('open');
-            setTool(tool);
-          },
-        }),
-      )),
+      el(
+        'div',
+        { class: 'toolbar-dropdown-menu' },
+        tools.map(([tool, labelKey]) =>
+          el('button', {
+            type: 'button',
+            'data-tool': tool,
+            'aria-pressed': String(state.tool === tool),
+            text: t(labelKey),
+            disabled: canWrite ? undefined : '',
+            onclick: (event) => {
+              event.currentTarget.closest('details')?.removeAttribute('open');
+              setTool(tool);
+            },
+          }),
+        ),
+      ),
     ]);
   }
 
@@ -2999,21 +3015,13 @@ export function mountEditor(container, ctx) {
     const existing = [...left.children];
     const overlapIndex = existing.findIndex((child) => child.nodeName === 'H3');
     const splitIndex = overlapIndex >= 0 ? overlapIndex : existing.length;
-    const layersPanel = el(
-      'div',
-      { class: 'left-layers-panel' },
-      existing.slice(0, 2),
-    );
+    const layersPanel = el('div', { class: 'left-layers-panel' }, existing.slice(0, 2));
     const backgroundPanel = el(
       'div',
       { class: 'left-background-panel' },
       existing.slice(2, splitIndex),
     );
-    const commandsPanel = el(
-      'div',
-      { class: 'left-commands-panel' },
-      existing.slice(splitIndex),
-    );
+    const commandsPanel = el('div', { class: 'left-commands-panel' }, existing.slice(splitIndex));
     left.replaceChildren(layersPanel, backgroundPanel, commandsPanel);
     drawers.decorateLeftPanel();
   }
@@ -3125,48 +3133,53 @@ export function mountEditor(container, ctx) {
       }
       if (node.nodeName === 'polygon' && state.vertex !== null) {
         const p = getPoints(node)[state.vertex];
-        children.push(
-          el('div', { class: 'precision' }, [
-            el('label', {}, [
-              t('vertexX'),
-              el('input', {
-                type: 'number',
-                step: '0.01',
-                value: String(p.x),
-                disabled: canWrite ? undefined : '',
-                onchange: (e) =>
-                  commit(
-                    moveVertexCommand(doc, state.selection, state.vertex, {
-                      x: Number(e.target.value),
-                      y: p.y,
-                    }),
-                  ),
+        if (!p) {
+          state.vertex = null;
+          children.push(el('p', { text: t('error'), class: 'error' }));
+        } else {
+          children.push(
+            el('div', { class: 'precision' }, [
+              el('label', {}, [
+                t('vertexX'),
+                el('input', {
+                  type: 'number',
+                  step: '0.01',
+                  value: String(p.x),
+                  disabled: canWrite ? undefined : '',
+                  onchange: (e) =>
+                    commit(
+                      moveVertexCommand(doc, state.selection, state.vertex, {
+                        x: Number(e.target.value),
+                        y: p.y,
+                      }),
+                    ),
+                }),
+              ]),
+              el('label', {}, [
+                t('vertexY'),
+                el('input', {
+                  type: 'number',
+                  step: '0.01',
+                  value: String(p.y),
+                  disabled: canWrite ? undefined : '',
+                  onchange: (e) =>
+                    commit(
+                      moveVertexCommand(doc, state.selection, state.vertex, {
+                        x: p.x,
+                        y: Number(e.target.value),
+                      }),
+                    ),
+                }),
+              ]),
+              el('button', {
+                type: 'button',
+                text: t('deleteSelected') + ' (kärki)',
+                disabled: canWrite && getPoints(node).length > 3 ? undefined : '',
+                onclick: () => deleteSelection(),
               }),
             ]),
-            el('label', {}, [
-              t('vertexY'),
-              el('input', {
-                type: 'number',
-                step: '0.01',
-                value: String(p.y),
-                disabled: canWrite ? undefined : '',
-                onchange: (e) =>
-                  commit(
-                    moveVertexCommand(doc, state.selection, state.vertex, {
-                      x: p.x,
-                      y: Number(e.target.value),
-                    }),
-                  ),
-              }),
-            ]),
-            el('button', {
-              type: 'button',
-              text: t('deleteSelected') + ' (kärki)',
-              disabled: canWrite && getPoints(node).length > 3 ? undefined : '',
-              onclick: () => deleteSelection(),
-            }),
-          ]),
-        );
+          );
+        }
       }
       children.push(
         el('button', {
@@ -3180,11 +3193,10 @@ export function mountEditor(container, ctx) {
       children.push(el('p', { text: t('selectSomething') }));
     }
     const propertiesPanel = el('div', { class: 'right-properties-panel' }, children);
-    const validationPanel = el(
-      'div',
-      { class: 'validation-panel' },
-      [el('h2', { text: t('validation') }), validationBox()],
-    );
+    const validationPanel = el('div', { class: 'validation-panel' }, [
+      el('h2', { text: t('validation') }),
+      validationBox(),
+    ]);
     right.replaceChildren(propertiesPanel, validationPanel);
     drawers.decorateRightPanel();
   }
@@ -3811,11 +3823,7 @@ export function mountEditor(container, ctx) {
       if (row.getAttribute('data-kind') !== 'line') continue;
       const count = Number(row.getAttribute('data-grave-count') || 0);
       if (count < 1) continue;
-      const graves = generateGravesForRow(
-        row,
-        count,
-        loadGraveWidthsFromRow(row, count),
-      );
+      const graves = generateGravesForRow(row, count, loadGraveWidthsFromRow(row, count));
       for (const grave of graves) {
         const polygon = document.createElementNS('http://www.w3.org/2000/svg', 'polygon');
         polygon.setAttribute('points', formatPoints(grave.points));
@@ -3997,6 +4005,12 @@ export function mountEditor(container, ctx) {
     const graves = generateGravesForRow(rowEl, graveCount, widths);
     state.graves = graves || [];
     scheduleOverlayRender();
+  }
+
+  function validEdgeIndex(value, pointCount, fallback) {
+    if (value === null || String(value).trim() === '') return fallback;
+    const index = Number(value);
+    return Number.isInteger(index) && index >= 0 && index < pointCount ? index : fallback;
   }
 
   // Wire up.

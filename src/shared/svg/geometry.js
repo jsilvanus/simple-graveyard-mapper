@@ -19,7 +19,9 @@ export function parsePoints(text) {
   const nums = numberTokens(text).map(Number);
   const points = [];
   for (let i = 0; i + 1 < nums.length; i += 2) {
-    points.push({ x: nums[i], y: nums[i + 1] });
+    if (Number.isFinite(nums[i]) && Number.isFinite(nums[i + 1])) {
+      points.push({ x: nums[i], y: nums[i + 1] });
+    }
   }
   return points;
 }
