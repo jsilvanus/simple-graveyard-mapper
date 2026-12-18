@@ -87,10 +87,14 @@ export function createOidcClient({ config }) {
         (groups === undefined || name === undefined || picture === undefined) &&
         tokens.access_token
       ) {
-        const info = await oidc.fetchUserInfo(cfg, tokens.access_token, claims.sub);
-        if (groups === undefined) groups = info[groupsClaim];
-        name ??= info.name ?? info.preferred_username;
-        picture ??= info.picture;
+        try {
+          const info = await oidc.fetchUserInfo(cfg, tokens.access_token, claims.sub);
+          if (groups === undefined) groups = info[groupsClaim];
+          name ??= info.name ?? info.preferred_username;
+          picture ??= info.picture;
+        } catch {
+          // UserInfo is optional; verified ID-token claims are sufficient.
+        }
       }
       const pictureUrl =
         typeof picture === 'string' && /^https?:\/\//i.test(picture) ? picture : null;

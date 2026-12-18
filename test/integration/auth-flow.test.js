@@ -79,7 +79,21 @@ describe('OIDC sign-in against a stub issuer', () => {
     assert.ok(target.searchParams.get('code_challenge'));
     assert.ok(target.searchParams.get('state'));
     assert.ok(target.searchParams.get('nonce'));
+    assert.equal(target.searchParams.get('scope'), 'openid profile email');
     assert.equal(target.searchParams.get('redirect_uri'), `${app.base}/auth/callback`);
+  });
+
+  it('completes sign-in when the UserInfo endpoint rejects the access token', async () => {
+    issuer.setPicture(undefined);
+    issuer.setUserinfoFailure(true);
+    try {
+      const { callback } = await signIn();
+      assert.equal(callback.status, 302);
+      assert.equal(callback.headers.get('location'), `${app.base}/admin/`);
+    } finally {
+      issuer.setPicture('https://accounts.example/avatar/stub-person.jpg');
+      issuer.setUserinfoFailure(false);
+    }
   });
 
   it('completes the callback, creates a session and redirects to admin', async () => {
