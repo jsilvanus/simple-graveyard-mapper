@@ -359,10 +359,7 @@ export async function saveDraft(client, { tenantId, graveyardId, userSub, svgTex
 
   // Serialize draft numbering per graveyard. MAX(draft_no) + 1 is not safe
   // when concurrent tabs/users save at the same time.
-  await client.query(
-    `SELECT id FROM graveyards WHERE id = $1 FOR UPDATE`,
-    [graveyardId],
-  );
+  await client.query(`SELECT id FROM graveyards WHERE id = $1 FOR UPDATE`, [graveyardId]);
   const { rows: next } = await client.query(
     `SELECT COALESCE(MAX(draft_no), 0) + 1 AS draft_no FROM map_drafts WHERE graveyard_id = $1`,
     [graveyardId],

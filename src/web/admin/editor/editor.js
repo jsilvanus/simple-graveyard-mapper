@@ -292,7 +292,30 @@ export function mountEditor(container, ctx) {
     class: 'floating-row-form',
     hidden: '',
   });
-  stage.append(floatingRowForm);
+  const mapZoomControls = el('div', { class: 'map-zoom-controls' }, [
+    el('button', {
+      type: 'button',
+      text: '−',
+      'aria-label': t('zoomOut'),
+      title: t('zoomOut'),
+      onclick: () => canvas.setZoom(canvas.viewport.zoom / 1.25),
+    }),
+    el('button', {
+      type: 'button',
+      text: '+',
+      'aria-label': t('zoomIn'),
+      title: t('zoomIn'),
+      onclick: () => canvas.setZoom(canvas.viewport.zoom * 1.25),
+    }),
+    el('button', {
+      type: 'button',
+      text: '⛶',
+      'aria-label': t('zoomFit'),
+      title: t('zoomFit'),
+      onclick: () => fitAll(),
+    }),
+  ]);
+  stage.append(floatingRowForm, mapZoomControls);
 
   // State for area-based export selection and import dialogs
   let currentExportDialog = null;
@@ -332,6 +355,7 @@ export function mountEditor(container, ctx) {
     setStatus(t('loading'));
     const data = await api(`${base}map/working`, { signal: ctx.signal });
     doc = parse(data.svg);
+    ensureRoadLayer();
     state.workingBaseSvg = data.svg;
     history.clear();
     state.validation = data.validation ?? { errors: [], warnings: [] };
@@ -1112,19 +1136,14 @@ export function mountEditor(container, ctx) {
     // Double-click to close any closed polygon/polyline drawing.
     if (
       e.detail === 2 &&
-      (
-        state.tool === 'road' ||
+      (state.tool === 'road' ||
         state.tool === 'pathway' ||
         state.tool === 'section' ||
         state.tool === 'line' ||
         state.tool === 'pair' ||
-        (state.tool === 'feature' && !isPointKind(state.featureKind))
-      )
+        (state.tool === 'feature' && !isPointKind(state.featureKind)))
     ) {
-      if (
-        state.draft &&
-        state.draft.length >= minDraftPoints()
-      ) {
+      if (state.draft && state.draft.length >= minDraftPoints()) {
         closeDraft();
         return;
       }
@@ -2340,6 +2359,18 @@ export function mountEditor(container, ctx) {
       setTool('section');
       return;
     }
+    if (!mod && (key === 'g' || key === 'G')) {
+      setTool('line');
+      return;
+    }
+    if (!mod && (key === 'r' || key === 'R')) {
+      setTool('road');
+      return;
+    }
+    if (!mod && (key === 'f' || key === 'F')) {
+      setTool('feature');
+      return;
+    }
     if (key.startsWith('Arrow') && state.selection) {
       e.preventDefault();
       const step = e.shiftKey ? 10 : e.altKey ? 0.1 : 1;
@@ -2418,11 +2449,16 @@ export function mountEditor(container, ctx) {
 
   /** Section list and "zoom to section": fits the view to one section so its lines can be traced. */
   function sectionZoomControl() {
+    const collator = new Intl.Collator('fi', { numeric: true, sensitivity: 'base' });
     const labels = doc
-      ? Array.from(doc.getElementsByTagName('*'))
-          .filter((n) => n.getAttribute('data-kind') === 'section')
-          .map((n) => n.getAttribute('data-section') ?? '')
-          .filter(Boolean)
+      ? [
+          ...new Set(
+            Array.from(doc.getElementsByTagName('*'))
+              .filter((n) => n.getAttribute('data-kind') === 'section')
+              .map((n) => n.getAttribute('data-section')?.trim() ?? '')
+              .filter(Boolean),
+          ),
+        ].sort(collator.compare)
       : [];
     const select = el(
       'select',
@@ -2436,22 +2472,24 @@ export function mountEditor(container, ctx) {
       ),
     );
     return el('span', { class: 'section-zoom' }, [
+      el('div', { class: 'toolbar-tool-group' }, [
+        el('button', {
+          type: 'button',
+          'data-zoom-section': '',
+          text: t('zoomToSection'),
+          disabled: labels.length ? undefined : '',
+          onclick: () => zoomToSection(select.value, false),
+        }),
+        el('button', {
+          type: 'button',
+          'data-focus-section': '',
+          text: state.focusedSection ? t('unfocusSection') : t('focusSection'),
+          disabled: labels.length ? undefined : '',
+          'aria-pressed': String(!!state.focusedSection),
+          onclick: () => toggleSectionFocus(select.value),
+        }),
+      ]),
       select,
-      el('button', {
-        type: 'button',
-        'data-zoom-section': '',
-        text: t('zoomToSection'),
-        disabled: labels.length ? undefined : '',
-        onclick: () => zoomToSection(select.value, false),
-      }),
-      el('button', {
-        type: 'button',
-        'data-focus-section': '',
-        text: state.focusedSection ? t('unfocusSection') : t('focusSection'),
-        disabled: labels.length ? undefined : '',
-        'aria-pressed': String(!!state.focusedSection),
-        onclick: () => toggleSectionFocus(select.value),
-      }),
     ]);
   }
 
@@ -2584,6 +2622,7 @@ export function mountEditor(container, ctx) {
           'data-tool': 'line',
           'aria-pressed': String(state.tool === 'line'),
           text: t('toolLine'),
+          title: `${t('toolLine')} (G)`,
           disabled: canWrite ? undefined : '',
           onclick: () => setTool('line'),
         }),
@@ -2607,6 +2646,7 @@ export function mountEditor(container, ctx) {
           'data-tool': 'feature',
           'aria-pressed': String(state.tool === 'feature'),
           text: t('toolFeature'),
+          title: `${t('toolFeature')} (F)`,
           disabled: canWrite ? undefined : '',
           onclick: () => setTool('feature'),
         }),
@@ -2632,19 +2672,6 @@ export function mountEditor(container, ctx) {
       sectionZoomControl(),
       el('button', {
         type: 'button',
-        text: '−',
-        'aria-label': t('zoomOut'),
-        onclick: () => canvas.setZoom(canvas.viewport.zoom / 1.25),
-      }),
-      el('button', {
-        type: 'button',
-        text: '+',
-        'aria-label': t('zoomIn'),
-        onclick: () => canvas.setZoom(canvas.viewport.zoom * 1.25),
-      }),
-      el('button', { type: 'button', text: t('zoomFit'), onclick: () => fitAll() }),
-      el('button', {
-        type: 'button',
         text: t('undo'),
         disabled: history.canUndo() ? undefined : '',
         onclick: undo,
@@ -2655,22 +2682,6 @@ export function mountEditor(container, ctx) {
         disabled: history.canRedo() ? undefined : '',
         onclick: redo,
       }),
-      snapToggle('vertices', t('snapVertex')),
-      snapToggle('edges', t('snapEdge')),
-      snapToggle('grid', t('snapGrid')),
-      snapToggle('ink', t('snapInk')),
-      el('label', {}, [
-        t('gridSize') + ' ',
-        el('input', {
-          type: 'number',
-          min: '0.1',
-          step: '0.1',
-          value: String(state.snap.gridSize),
-          onchange: (e) => {
-            state.snap.gridSize = Number(e.target.value) || 1;
-          },
-        }),
-      ]),
       el('span', { class: 'spacer' }),
       toolbarDropdown(
         t('calibration'),
@@ -2767,7 +2778,10 @@ export function mountEditor(container, ctx) {
 
   function toolbarDropdown(label, tools, className = '') {
     return el('details', { class: `toolbar-dropdown ${className}`.trim() }, [
-      el('summary', { text: label }),
+      el('summary', {
+        text: label,
+        title: tools.some(([tool]) => tool === 'road') ? `${label} (R)` : undefined,
+      }),
       el(
         'div',
         { class: 'toolbar-dropdown-menu' },
@@ -2788,17 +2802,27 @@ export function mountEditor(container, ctx) {
     ]);
   }
 
-  function snapToggle(key, label) {
-    return el('label', { class: 'toggle' }, [
-      el('input', {
-        type: 'checkbox',
-        checked: state.snap[key] ? '' : undefined,
-        onchange: (e) => {
-          state.snap[key] = e.target.checked;
-        },
-      }),
-      ' ' + label,
-    ]);
+  function ensureRoadLayer() {
+    if (
+      Array.from(doc.documentElement.childNodes).some(
+        (node) => node.nodeType === 1 && node.getAttribute('data-layer') === 'roads',
+      )
+    ) {
+      return;
+    }
+
+    const layer = doc.createElementNS('http://www.w3.org/2000/svg', 'g');
+    layer.setAttribute('data-layer', 'roads');
+    layer.setAttribute('data-name', 'roads');
+    layer.setAttribute('data-visible-default', 'true');
+    layer.setAttribute('data-sort', '2');
+    const firstLaterLayer = Array.from(doc.documentElement.childNodes).find(
+      (node) =>
+        node.nodeType === 1 &&
+        node.getAttribute('data-layer') &&
+        LAYER_ORDER.indexOf(node.getAttribute('data-layer')) > LAYER_ORDER.indexOf('roads'),
+    );
+    doc.documentElement.insertBefore(layer, firstLaterLayer ?? null);
   }
 
   function fitAll() {
@@ -2809,7 +2833,12 @@ export function mountEditor(container, ctx) {
   }
 
   function renderLayers() {
-    const items = [];
+    const items = [
+      el('li', { class: 'layer-header', 'aria-hidden': 'true' }, [
+        el('span', { class: 'layer-header-controls', text: '👁' }),
+        el('span', { class: 'layer-header-controls', text: '🔒' }),
+      ]),
+    ];
     for (const layer of doc.documentElement.childNodes) {
       if (layer.nodeType !== 1 || !layer.getAttribute('data-layer')) continue;
       const kind = layer.getAttribute('data-layer');
@@ -3579,13 +3608,36 @@ export function mountEditor(container, ctx) {
   function selectById(id) {
     const node = id ? resolve(doc, id) : null;
     if (!node) return;
+    const layer = nearestLayer(node);
+    if (layer) state.visible[layer] = true;
+    state.focusedSection = null;
     state.selection = id;
     state.vertex = null;
     state.selectedRow = ['line', 'row'].includes(node.getAttribute('data-kind')) ? id : null;
     if (state.selectedRow) renderGraves();
     else state.graves = [];
+    focusPolygon(node);
     render();
     renderPanels();
+  }
+
+  function focusPolygon(node) {
+    if (node?.nodeName !== 'polygon') return;
+    const points = getPoints(node);
+    if (!points.length) return;
+    const xs = points.map((point) => point.x);
+    const ys = points.map((point) => point.y);
+    const minX = Math.min(...xs);
+    const maxX = Math.max(...xs);
+    const minY = Math.min(...ys);
+    const maxY = Math.max(...ys);
+    const pad = Math.max(maxX - minX, maxY - minY, 10) * 0.2;
+    canvas.fit({
+      minX: minX - pad,
+      minY: minY - pad,
+      maxX: maxX + pad,
+      maxY: maxY + pad,
+    });
   }
 
   function renderValidation() {
@@ -3654,6 +3706,7 @@ export function mountEditor(container, ctx) {
   async function reloadFromServer() {
     const data = await api(`${base}map/working`, { signal: ctx.signal });
     doc = parse(data.svg);
+    ensureRoadLayer();
     state.workingBaseSvg = data.svg;
     history.clear();
     autosave.acceptServerVersion(data.lock_version);

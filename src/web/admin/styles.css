@@ -162,6 +162,35 @@ button.linkish {
   margin-left: -0.25em;
   border-radius: 0 var(--radius) var(--radius) 0;
 }
+.toolbar select {
+  background: #eceff1;
+}
+.section-zoom {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35em;
+}
+.map-zoom-controls {
+  position: absolute;
+  right: 12px;
+  bottom: 12px;
+  z-index: 25;
+  display: inline-flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 4px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: color-mix(in srgb, var(--panel) 92%, transparent);
+  box-shadow: var(--shadow);
+}
+.map-zoom-controls button {
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  font-size: 1.1em;
+  line-height: 1;
+}
 .toolbar-dropdown {
   position: relative;
 }
@@ -169,7 +198,7 @@ button.linkish {
   padding: 0.35em 0.7em;
   border: 1px solid var(--line);
   border-radius: var(--radius);
-  background: var(--panel);
+  background: #eceff1;
   cursor: pointer;
   list-style-position: inside;
   white-space: nowrap;
@@ -506,6 +535,17 @@ ul.layers {
 }
 .layer-row:hover {
   background: rgba(0, 0, 0, 0.05);
+}
+.layer-header {
+  display: grid;
+  grid-template-columns: 18px 18px 1fr;
+  align-items: center;
+  padding: 0 0.3em 0.15em;
+  color: var(--muted);
+  font-size: 0.75em;
+}
+.layer-header-controls {
+  text-align: center;
 }
 .layer-controls {
   display: flex;
@@ -1644,20 +1684,8 @@ input[type='color']:disabled {
   gap: 0.3em;
   padding-bottom: 0.25em;
   border-bottom: 1px solid var(--line);
-}
-
-.active-user-avatar {
-  animation: active-user-pulse 2s infinite;
-}
-
-@keyframes active-user-pulse {
-  0%,
-  100% {
-    opacity: 1;
-  }
-  50% {
-    opacity: 0.5;
-  }
+  overflow-x: auto;
+  scrollbar-width: thin;
 }
 
 .left-panel-tabs {
@@ -1667,6 +1695,7 @@ input[type='color']:disabled {
   border-bottom: 1px solid var(--line);
   background: var(--panel);
   overflow-x: auto;
+  flex: none;
 }
 
 .panel-tab {
@@ -1678,6 +1707,8 @@ input[type='color']:disabled {
   font-size: 0.8em;
   color: var(--muted);
   transition: all 150ms ease;
+  flex: none;
+  white-space: nowrap;
 }
 
 .panel-tab:hover {
