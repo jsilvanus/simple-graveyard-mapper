@@ -110,46 +110,37 @@ export function createCollaborativeIndicator(tenant, graveyardId) {
 async function loadUserActivity(tenant, graveyardId, container) {
   try {
     const base = mapPath(tenant, graveyardId);
-    // Fetch current user activity from recent edits
-    const response = await api(`${base}map/history?limit=1&page=0`);
+    const response = await api(`${base}map/history?limit=10&page=0`);
 
     if (!response.edits || response.edits.length === 0) {
       showNoActivity(container);
       return;
     }
 
-    container.innerHTML = '';
-
-    // Group by user (from most recent edits)
     const userMap = new Map();
 
-    // Get last 10 edits to show active users
-    const historyResponse = await api(`${base}map/history?limit=10&page=0`);
+    for (const edit of response.edits) {
+      if (!edit.user_id) continue;
+      if (!userMap.has(edit.user_id)) {
+        userMap.set(edit.user_id, {
+          userId: edit.user_id,
+          userName: edit.user_name ?? null,
+          lastEdit: edit.created_at,
+          recentElements: [],
+          editCount: 0,
+        });
+      }
 
-    if (historyResponse.edits) {
-      for (const edit of historyResponse.edits) {
-        if (!userMap.has(edit.user_id)) {
-          userMap.set(edit.user_id, {
-            userId: edit.user_id,
-            userName: edit.user_name ?? null,
-            lastEdit: edit.created_at,
-            recentElements: [],
-            editCount: 0,
-          });
-        }
-
-        const user = userMap.get(edit.user_id);
-        user.editCount++;
-        if (user.recentElements.length < 2) {
-          user.recentElements.push({
-            elementId: edit.element_id,
-            operation: edit.operation,
-          });
-        }
+      const user = userMap.get(edit.user_id);
+      user.editCount++;
+      if (user.recentElements.length < 2) {
+        user.recentElements.push({
+          elementId: edit.element_id,
+          operation: edit.operation,
+        });
       }
     }
 
-    // Display active users
     if (userMap.size === 0) {
       showNoActivity(container);
       return;
@@ -158,14 +149,16 @@ async function loadUserActivity(tenant, graveyardId, container) {
     const sortedUsers = Array.from(userMap.values()).sort(
       (a, b) => new Date(b.lastEdit) - new Date(a.lastEdit),
     );
+    const signature = JSON.stringify(sortedUsers);
+    if (container.dataset.signature === signature) return;
 
-    for (const user of sortedUsers) {
-      const userEl = createUserIndicator(user);
-      container.append(userEl);
-    }
+    const users = document.createDocumentFragment();
+    for (const user of sortedUsers) users.append(createUserIndicator(user));
+    container.dataset.signature = signature;
+    container.replaceChildren(users);
   } catch (err) {
     console.error('Failed to load user activity:', err);
-    showNoActivity(container);
+    if (container.childElementCount === 0) showNoActivity(container);
   }
 }
 
@@ -195,9 +188,7 @@ function createUserIndicator(user) {
     border-radius: 50%;
     background: ${getColorForUser(user.userId)};
     flex-shrink: 0;
-    animation: pulse 2s infinite;
   `;
-  avatar.classList.add('active-user-avatar');
 
   // User info
   const info = document.createElement('div');
@@ -282,7 +273,8 @@ function getColorForUser(userId) {
  * @param {HTMLElement} container
  */
 function showNoActivity(container) {
-  container.innerHTML = '';
+  if (container.dataset.signature === 'empty') return;
+  container.dataset.signature = 'empty';
 
   const empty = document.createElement('div');
   empty.style.cssText = `
@@ -292,7 +284,7 @@ function showNoActivity(container) {
   `;
   empty.textContent = 'No active users';
 
-  container.append(empty);
+  container.replaceChildren(empty);
 }
 
 /**

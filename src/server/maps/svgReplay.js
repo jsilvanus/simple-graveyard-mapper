@@ -121,7 +121,11 @@ function findElementById(node, elementId) {
 function resolveSvgTagName(elementType, geometry, existingElement = null) {
   if (existingElement?.nodeName) return existingElement.nodeName;
   const normalized = String(elementType || '').toLowerCase();
-  if (['circle', 'rect', 'ellipse', 'line', 'polygon', 'polyline', 'path', 'text', 'g'].includes(normalized)) {
+  if (
+    ['circle', 'rect', 'ellipse', 'line', 'polygon', 'polyline', 'path', 'text', 'g'].includes(
+      normalized,
+    )
+  ) {
     return normalized;
   }
   if (Array.isArray(geometry?.points)) return 'polygon';

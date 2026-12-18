@@ -98,8 +98,14 @@ test('rule 4 passes multiple single rows', () => {
 });
 
 test('rule 4 passes legacy a/b rows for migration compatibility', () => {
-  assert.equal(errorsFor(validate(doc(line('data-section="A" data-side="a" data-start="0" data-end="2"'))), 4), 0);
-  assert.equal(errorsFor(validate(doc(line('data-section="A" data-side="b" data-start="0" data-end="2"'))), 4), 0);
+  assert.equal(
+    errorsFor(validate(doc(line('data-section="A" data-side="a" data-start="0" data-end="2"'))), 4),
+    0,
+  );
+  assert.equal(
+    errorsFor(validate(doc(line('data-section="A" data-side="b" data-start="0" data-end="2"'))), 4),
+    0,
+  );
 });
 
 test('rule 4 warns about duplicate display line labels and generated split labels', () => {

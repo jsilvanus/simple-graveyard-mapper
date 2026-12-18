@@ -73,9 +73,7 @@ export function buildApp({
   app.use(tdmHeaders({ pool, baseUrl: config.baseUrl }));
   app.use(metrics.middleware);
   const jsonBody = express.json({ limit: '100kb' });
-  app.use((req, res, next) =>
-    isLargeMapSaveRequest(req) ? next() : jsonBody(req, res, next),
-  );
+  app.use((req, res, next) => (isLargeMapSaveRequest(req) ? next() : jsonBody(req, res, next)));
 
   app.use(createHealthRouter({ pool }));
   app.use(createMetricsRouter({ config, metrics }));
