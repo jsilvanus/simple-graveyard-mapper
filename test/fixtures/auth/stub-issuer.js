@@ -6,7 +6,7 @@ import { createServer } from 'node:http';
  * (redirects straight back with a code), token (checks client secret and PKCE)
  * and userinfo. ID tokens are signed with a throwaway RSA key.
  *
- * @param {{ clientId: string, clientSecret: string, sub?: string, name?: string, groups?: string[], groupsInUserinfo?: boolean }} options
+ * @param {{ clientId: string, clientSecret: string, sub?: string, name?: string, picture?: string, groups?: string[], groupsInUserinfo?: boolean }} options
  */
 export async function startStubIssuer(options) {
   const { publicKey, privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
@@ -15,6 +15,7 @@ export async function startStubIssuer(options) {
   const state = {
     sub: options.sub ?? 'stub-user-1',
     name: options.name ?? 'Stub User',
+    picture: options.picture,
     groups: options.groups ?? [],
     groupsInUserinfo: options.groupsInUserinfo ?? false,
     /** @type {Map<string, { nonce: string, challenge: string, redirectUri: string, sub: string }>} */
@@ -111,6 +112,7 @@ export async function startStubIssuer(options) {
           exp: now + 300,
           nonce: record.nonce,
           name: state.name,
+          picture: state.picture,
         };
         if (!state.groupsInUserinfo) claims.groups = state.groups;
         const accessToken = randomBytes(16).toString('base64url');
@@ -128,6 +130,7 @@ export async function startStubIssuer(options) {
         const sub = accessTokens.get(token);
         if (!sub) return json(res, 401, { error: 'invalid_token' });
         const body = { sub, name: state.name };
+        if (state.picture) body.picture = state.picture;
         if (state.groupsInUserinfo) body.groups = state.groups;
         return json(res, 200, body);
       }

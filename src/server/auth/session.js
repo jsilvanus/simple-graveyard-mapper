@@ -117,6 +117,7 @@ export function cookieOptions(config) {
  *   groupRights: Record<string, string[]>,
  *   graveyardGroupRights?: Record<string, Record<string, string[]>>,
  *   idToken?: string | null,
+ *   pictureUrl?: string | null,
  *   now?: Date,
  * }} input
  * @returns {Promise<{ id: string, expiresAt: Date }>}
@@ -128,8 +129,8 @@ export async function createSession(pool, input) {
   await pool.query(
     `INSERT INTO sessions
        (id_hash, user_sub, user_name, auth_method, platform_admin, group_rights,
-        graveyard_group_rights, id_token, created_at, last_seen_at, expires_at)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $9, $10)`,
+        graveyard_group_rights, id_token, user_picture_url, created_at, last_seen_at, expires_at)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $10, $11)`,
     [
       hashSessionId(id),
       input.userSub,
@@ -139,6 +140,7 @@ export async function createSession(pool, input) {
       JSON.stringify(input.groupRights),
       JSON.stringify(input.graveyardGroupRights ?? {}),
       input.idToken ?? null,
+      input.pictureUrl ?? null,
       now,
       expiresAt,
     ],
@@ -157,6 +159,25 @@ export async function destroySession(pool, id) {
 }
 
 /**
+ * Deletes session rows whose absolute timeout expired or which have exceeded
+ * the idle timeout. The edit log and archive keep only the stable user_sub
+ * pseudonym; display name and profile data are removed with the session.
+ * @param {import('pg').Pool} pool
+ * @param {{ now?: Date }} [options]
+ * @returns {Promise<number>}
+ */
+export async function deleteExpiredSessions(pool, { now = new Date() } = {}) {
+  const idleCutoff = new Date(now.getTime() - IDLE_TIMEOUT_MS);
+  const { rowCount } = await pool.query(
+    `DELETE FROM sessions
+      WHERE expires_at <= $1
+         OR last_seen_at <= $2`,
+    [now, idleCutoff],
+  );
+  return rowCount ?? 0;
+}
+
+/**
  * Loads the signed-in user for a request. Expired (absolute or idle) sessions
  * are not returned. The session is touched at most every five minutes.
  *
@@ -169,17 +190,21 @@ export async function loadSession(pool, secret, cookieHeader) {
   const raw = parseCookies(cookieHeader)[SESSION_COOKIE];
   const id = openValue(secret, 'session', raw ?? '');
   if (!id) return null;
+  const idHash = hashSessionId(id);
   const { rows } = await pool.query(
     `SELECT user_sub, user_name, auth_method, platform_admin, group_rights,
-            graveyard_group_rights, id_token, last_seen_at
+            graveyard_group_rights, id_token, user_picture_url, last_seen_at
        FROM sessions
       WHERE id_hash = $1
         AND expires_at > now()
         AND last_seen_at > now() - make_interval(secs => $2)`,
-    [hashSessionId(id), IDLE_TIMEOUT_MS / 1000],
+    [idHash, IDLE_TIMEOUT_MS / 1000],
   );
   const row = rows[0];
-  if (!row) return null;
+  if (!row) {
+    await pool.query('DELETE FROM sessions WHERE id_hash = $1', [idHash]);
+    return null;
+  }
   if (Date.now() - new Date(row.last_seen_at).getTime() > TOUCH_INTERVAL_MS) {
     await pool.query('UPDATE sessions SET last_seen_at = now() WHERE id_hash = $1', [
       hashSessionId(id),
@@ -195,6 +220,7 @@ export async function loadSession(pool, secret, cookieHeader) {
       groupRights: row.group_rights ?? {},
       graveyardGroupRights: row.graveyard_group_rights ?? {},
       idToken: row.id_token ?? null,
+      pictureUrl: row.user_picture_url ?? null,
     },
   };
 }
@@ -208,6 +234,7 @@ export async function loadSession(pool, secret, cookieHeader) {
  *   groupRights: Record<string, string[]>,
  *   graveyardGroupRights: Record<string, Record<string, string[]>>,
  *   idToken: string | null,
+ *   pictureUrl: string | null,
  * }} SessionUser
  */
 

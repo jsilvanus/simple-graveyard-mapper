@@ -1,5 +1,16 @@
 # Sigma (Simple Graveyard Mapper) - Development Instructions for Agents
 
+## CI Formatting (Required)
+
+Before committing or handing off any change, run the formatter and apply it:
+
+```bash
+npm run format:write
+npm run format
+```
+
+CI runs `npm run format` and will fail if changed files are not Prettier-formatted.
+
 ## Version Management (Semver)
 
 **Location**: `src/web/admin/version.js`

@@ -225,7 +225,12 @@ export function createAdminRouter({ config, pool, storage = createStorage(config
     try {
       const tenants = await loadVisibleTenants(pool, req.user);
       res.json({
-        user: { sub: req.user.sub, name: req.user.name, authMethod: req.user.authMethod },
+        user: {
+          sub: req.user.sub,
+          name: req.user.name,
+          pictureUrl: req.user.pictureUrl,
+          authMethod: req.user.authMethod,
+        },
         platformAdmin: req.user.platformAdmin,
         oidcPrefix: config.auth.oidc.groupPrefix,
         tenants,

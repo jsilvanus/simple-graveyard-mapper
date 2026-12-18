@@ -29,6 +29,7 @@ import {
 import { exportSigma, estimateExportSize, formatFileSize } from '../maps/sigmaExporter.js';
 import { importSigma } from '../maps/sigmaImporter.js';
 import { computeDiff } from '../maps/svgDiff.js';
+import { publishMapEvent, subscribeToMap } from '../maps/collaboration.js';
 
 /** Largest SVG body the save route accepts (the SVG core refuses anything above 5 MB). */
 const SAVE_BODY_LIMIT = '6mb';
@@ -62,6 +63,17 @@ const publishDraftSchema = z.object({
 });
 const rollbackSchema = z.object({
   version_no: z.number().int().min(1),
+});
+const presenceHeartbeatSchema = z.object({
+  session_id: z
+    .string()
+    .regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i),
+  action: z.string().trim().max(100).optional().default(''),
+});
+const presenceLeaveSchema = z.object({
+  session_id: z
+    .string()
+    .regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i),
 });
 
 /**
@@ -233,10 +245,134 @@ export function createMapRouter({ pool, storage }) {
           // Multi-user editing: provide metadata about last save
           // so editor can warn if another user has edited recently
           updated_by: working ? working.updated_by : null,
+          updated_by_name: working ? working.updated_by_name : null,
+          updated_by_picture_url: working ? working.updated_by_picture_url : null,
           updated_at: working ? working.updated_at : null,
         };
       });
       res.json(body);
+    }),
+  );
+
+  router.post(
+    `${base}/map/presence/heartbeat`,
+    view,
+    express.json(),
+    handle(async (req, res) => {
+      const body = parseBody(presenceHeartbeatSchema, req.body);
+      await withTenant(pool, req.tenant.id, async (client) => {
+        await client.query(
+          `INSERT INTO graveyard_presence
+             (tenant_id, graveyard_id, session_id, user_sub, user_name, user_picture_url, action, last_seen_at, expires_at)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, now(), now() + interval '30 seconds')
+           ON CONFLICT (graveyard_id, session_id)
+           DO UPDATE SET
+             tenant_id = EXCLUDED.tenant_id,
+             user_sub = EXCLUDED.user_sub,
+             user_name = EXCLUDED.user_name,
+             user_picture_url = EXCLUDED.user_picture_url,
+             action = EXCLUDED.action,
+             last_seen_at = now(),
+             expires_at = now() + interval '30 seconds'`,
+          [
+            req.tenant.id,
+            req.graveyard.id,
+            body.session_id,
+            req.user.sub,
+            req.user.name,
+            req.user.pictureUrl ?? null,
+            body.action,
+          ],
+        );
+      });
+      publishMapEvent(req.tenant.id, req.graveyard.id, {
+        type: 'presence',
+        action: body.action,
+        user_sub: req.user.sub,
+        user_name: req.user.name,
+        user_picture_url: req.user.pictureUrl ?? null,
+      });
+      res.status(204).end();
+    }),
+  );
+
+  router.delete(
+    `${base}/map/presence`,
+    view,
+    express.json(),
+    handle(async (req, res) => {
+      const body = parseBody(presenceLeaveSchema, req.body);
+      await withTenant(pool, req.tenant.id, async (client) => {
+        await client.query(
+          `DELETE FROM graveyard_presence
+           WHERE tenant_id = $1 AND graveyard_id = $2 AND session_id = $3`,
+          [req.tenant.id, req.graveyard.id, body.session_id],
+        );
+      });
+      publishMapEvent(req.tenant.id, req.graveyard.id, {
+        type: 'presence',
+        action: 'leave',
+        user_sub: req.user.sub,
+        user_name: req.user.name,
+        user_picture_url: req.user.pictureUrl ?? null,
+      });
+      res.status(204).end();
+    }),
+  );
+
+  router.get(
+    `${base}/map/presence`,
+    view,
+    handle(async (req, res) => {
+      const users = await withTenant(pool, req.tenant.id, async (client) => {
+        await client.query(
+          `DELETE FROM graveyard_presence
+           WHERE tenant_id = $1 AND graveyard_id = $2 AND expires_at <= now()`,
+          [req.tenant.id, req.graveyard.id],
+        );
+        const { rows } = await client.query(
+          `SELECT session_id, user_sub, user_name, user_picture_url, action, last_seen_at
+           FROM graveyard_presence
+           WHERE tenant_id = $1 AND graveyard_id = $2
+           ORDER BY last_seen_at DESC`,
+          [req.tenant.id, req.graveyard.id],
+        );
+        return rows;
+      });
+      res.json({
+        users: users.map((row) => ({
+          session_id: row.session_id,
+          user_sub: row.user_sub,
+          user_name: row.user_name,
+          user_picture_url: row.user_picture_url,
+          action: row.action,
+          last_seen_at: row.last_seen_at,
+        })),
+      });
+    }),
+  );
+
+  router.get(
+    `${base}/map/events`,
+    view,
+    handle(async (req, res) => {
+      res.status(200);
+      res.setHeader('Content-Type', 'text/event-stream');
+      res.setHeader('Cache-Control', 'no-cache, no-transform');
+      res.setHeader('Connection', 'keep-alive');
+      res.setHeader('X-Accel-Buffering', 'no');
+      res.flushHeaders();
+      res.write('retry: 1000\n\n');
+
+      const unsubscribe = subscribeToMap(req.tenant.id, req.graveyard.id, (event) => {
+        res.write(`event: ${event.type}\n`);
+        res.write(`data: ${JSON.stringify(event)}\n\n`);
+      });
+      const keepAlive = setInterval(() => res.write(': keep-alive\n\n'), 15000);
+      req.on('close', () => {
+        clearInterval(keepAlive);
+        unsubscribe();
+      });
     }),
   );
 
@@ -269,6 +405,14 @@ export function createMapRouter({ pool, storage }) {
           },
         });
         return result;
+      });
+      publishMapEvent(req.tenant.id, req.graveyard.id, {
+        type: 'map-changed',
+        lock_version: saved.lock_version,
+        updated_by: req.user.sub,
+        updated_by_name: req.user.name,
+        updated_by_picture_url: req.user.pictureUrl ?? null,
+        updated_at: new Date().toISOString(),
       });
       res.json({
         lock_version: saved.lock_version,
@@ -890,10 +1034,18 @@ export function createMapRouter({ pool, storage }) {
         const totalCount = countRows[0]?.count ?? 0;
 
         const { rows: edits } = await client.query(
-          `SELECT id, operation, element_id, element_type, created_at
-           FROM graveyard_edit_archive
-           WHERE graveyard_id = $1 AND version_number = $2
-           ORDER BY created_at DESC
+          `SELECT e.id, e.operation, e.element_id, e.element_type, e.user_id, e.created_at,
+                 s.user_name, s.user_picture_url
+           FROM graveyard_edit_archive e
+           LEFT JOIN LATERAL (
+            SELECT user_name, user_picture_url
+            FROM sessions
+            WHERE user_sub = e.user_id
+            ORDER BY last_seen_at DESC
+            LIMIT 1
+           ) s ON true
+           WHERE e.graveyard_id = $1 AND e.version_number = $2
+           ORDER BY e.created_at DESC
            LIMIT $3 OFFSET $4`,
           [req.graveyard.id, versionNumber, pageSize, page * pageSize],
         );
@@ -929,10 +1081,10 @@ export function createMapRouter({ pool, storage }) {
 
         const { rows: edits } = await client.query(
           `SELECT e.id, e.version_number, e.edit_sequence, e.operation, e.element_id,
-                  e.element_type, e.user_id, e.created_at, s.user_name
+                  e.element_type, e.user_id, e.created_at, s.user_name, s.user_picture_url
            FROM graveyard_edit_log e
            LEFT JOIN LATERAL (
-             SELECT user_name
+             SELECT user_name, user_picture_url
              FROM sessions
              WHERE user_sub = e.user_id
              ORDER BY last_seen_at DESC
@@ -955,6 +1107,7 @@ export function createMapRouter({ pool, storage }) {
           element_type: e.element_type,
           user_id: e.user_id,
           user_name: e.user_name || null,
+          user_picture_url: e.user_picture_url || null,
           created_at: e.created_at,
         })),
         page: page + 1,

@@ -3,6 +3,7 @@ import { HttpError } from '../middleware/errors.js';
 import { emptyMapSvg, inspectStored, prepareSvg, sha256Hex } from './documents.js';
 import { computeDiff } from './svgDiff.js';
 import { replayEdits } from './svgReplay.js';
+import { DOMParser } from '@xmldom/xmldom';
 import { createVersionDiffSvg, summarizeVersionDiff } from './versionDiff.js';
 
 /**
@@ -14,12 +15,22 @@ import { createVersionDiffSvg, summarizeVersionDiff } from './versionDiff.js';
 /**
  * @param {import('pg').PoolClient} client
  * @param {string} graveyardId
- * @returns {Promise<{ svg: string, lock_version: number, base_version_no: number | null, updated_by: string, updated_at: Date } | null>}
+ * @returns {Promise<{ svg: string, lock_version: number, base_version_no: number | null, updated_by: string, updated_by_name: string | null, updated_at: Date } | null>}
  */
 export async function findWorking(client, graveyardId) {
   const { rows } = await client.query(
-    `SELECT svg, lock_version, base_version_no, updated_by, updated_at
-       FROM map_working_copies WHERE graveyard_id = $1`,
+    `SELECT w.svg, w.lock_version, w.base_version_no, w.updated_by, w.updated_at,
+            s.user_name AS updated_by_name,
+            s.user_picture_url AS updated_by_picture_url
+       FROM map_working_copies w
+       LEFT JOIN LATERAL (
+         SELECT user_name, user_picture_url
+         FROM sessions
+         WHERE user_sub = w.updated_by
+         ORDER BY last_seen_at DESC
+         LIMIT 1
+       ) s ON true
+       WHERE w.graveyard_id = $1`,
     [graveyardId],
   );
   return rows[0] ?? null;
@@ -891,6 +902,33 @@ export async function publishWithEventSourcing(
   };
 }
 
+function descendantIds(svg, parentId) {
+  const doc = new DOMParser().parseFromString(svg, 'image/svg+xml');
+  let parent = null;
+  const visit = (node) => {
+    if (!node || parent) return;
+    if (node.getAttribute?.('id') === parentId) {
+      parent = node;
+      return;
+    }
+    for (let child = node.firstChild; child; child = child.nextSibling) visit(child);
+  };
+  visit(doc.documentElement);
+  if (!parent) return new Set();
+  const ids = new Set([parentId]);
+  const visitDescendants = (node) => {
+    for (let child = node.firstChild; child; child = child.nextSibling) {
+      if (child.nodeType === 1) {
+        const id = child.getAttribute?.('id');
+        if (id) ids.add(id);
+        visitDescendants(child);
+      }
+    }
+  };
+  visitDescendants(parent);
+  return ids;
+}
+
 /**
  * Save working copy using diff-based event sourcing.
  * Compares old SVG with new SVG, converts differences into edit log entries,
@@ -933,9 +971,19 @@ export async function saveWorkingWithDiff(
   if (hasClientBase && serverWorking) {
     const serverDiffs = computeDiff(baseSvg, serverWorking.svg);
     const localElements = new Set(diffs.map((diff) => diff.elementId).filter(Boolean));
-    const conflictingElement = serverDiffs.find(
-      (diff) => diff.elementId && localElements.has(diff.elementId),
-    );
+    const serverElements = new Set(serverDiffs.map((diff) => diff.elementId).filter(Boolean));
+    const conflictingElement =
+      serverDiffs.find((diff) => diff.elementId && localElements.has(diff.elementId)) ??
+      serverDiffs.find((serverDiff) => {
+        if (serverDiff.operation !== 'delete' || !serverDiff.elementId) return false;
+        const removedSubtree = descendantIds(baseSvg, serverDiff.elementId);
+        return [...removedSubtree].some((id) => localElements.has(id));
+      }) ??
+      diffs.find((localDiff) => {
+        if (localDiff.operation !== 'delete' || !localDiff.elementId) return false;
+        const removedSubtree = descendantIds(baseSvg, localDiff.elementId);
+        return [...removedSubtree].some((id) => serverElements.has(id));
+      });
     if (conflictingElement) {
       throw staleLock(serverWorking.lock_version);
     }

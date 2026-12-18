@@ -4,6 +4,7 @@ import { clearExpiredContacts } from '../../src/server/jobs/retention.js';
 import { ownerPool, appPool, prepareDatabase } from './helpers.js';
 import { createGraveyard, createTenant } from '../../src/server/services/tenancy.js';
 import { suffix } from './auth-harness.js';
+import { deleteExpiredSessions } from '../../src/server/auth/session.js';
 
 const DAY = 24 * 60 * 60 * 1000;
 
@@ -110,5 +111,55 @@ describe('contact-data retention (P10)', () => {
         new Date(handledAt.getTime() + 31 * DAY).toISOString(),
       );
     }
+  });
+});
+
+describe('session retention', () => {
+  let owner;
+  const now = new Date('2027-03-01T12:00:00Z');
+
+  before(async () => {
+    owner = ownerPool();
+  });
+
+  after(async () => {
+    await owner?.end();
+  });
+
+  it('deletes absolute-expired and idle-expired sessions, preserving fresh sessions', async () => {
+    const expiredIds = ['1'.repeat(64), '2'.repeat(64), '3'.repeat(64)];
+    await owner.query(
+      `INSERT INTO sessions
+         (id_hash, user_sub, user_name, auth_method, group_rights, expires_at, last_seen_at)
+       VALUES
+         ($1, 'expired:absolute', 'Expired Absolute', 'dev', '{}'::jsonb, $4, $5),
+         ($2, 'expired:idle', 'Expired Idle', 'dev', '{}'::jsonb, $6, $7),
+         ($3, 'fresh', 'Fresh', 'dev', '{}'::jsonb, $8, $9)
+       ON CONFLICT (id_hash) DO UPDATE
+       SET expires_at = EXCLUDED.expires_at, last_seen_at = EXCLUDED.last_seen_at`,
+      [
+        expiredIds[0],
+        expiredIds[1],
+        expiredIds[2],
+        new Date(now.getTime() - 1),
+        new Date(now.getTime() - 9 * 60 * 60 * 1000),
+        new Date(now.getTime() + DAY),
+        new Date(now.getTime() - 9 * 60 * 60 * 1000),
+        new Date(now.getTime() + 24 * 60 * 60 * 1000),
+        new Date(now.getTime() - 30 * 60 * 1000),
+      ],
+    );
+
+    const deleted = await deleteExpiredSessions(owner, { now });
+
+    const { rows } = await owner.query(
+      'SELECT id_hash FROM sessions WHERE id_hash = ANY($1::text[])',
+      [expiredIds],
+    );
+    assert.equal(deleted >= 2, true);
+    assert.deepEqual(
+      rows.map((row) => row.id_hash),
+      ['3'.repeat(64)],
+    );
   });
 });

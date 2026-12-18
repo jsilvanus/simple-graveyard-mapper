@@ -14,6 +14,14 @@ export function Header({ me, lang, onLangChange, uiHidden, onUiToggle }) {
         <header className="appbar">
           <strong>{t('appTitle')}</strong>
           <small className="version-badge">{APP_VERSION}</small>
+          {me?.user?.pictureUrl && (
+            <img
+              className="header-user-avatar"
+              src={me.user.pictureUrl}
+              alt=""
+              referrerPolicy="no-referrer"
+            />
+          )}
           <span>{me?.user?.name ?? ''}</span>
           {me?.platformAdmin && <span className="badge">{t('roles.platformAdmin')}</span>}
           <span className="spacer" />

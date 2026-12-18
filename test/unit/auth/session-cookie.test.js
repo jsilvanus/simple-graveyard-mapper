@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import {
   cookiePath,
+  deleteExpiredSessions,
   hashSessionId,
   newSessionId,
   openValue,
@@ -77,5 +78,31 @@ describe('cookiePath', () => {
 
   it('is the prefix for a base URL with a path', () => {
     assert.equal(cookiePath('https://example.org/sigma/'), '/sigma');
+  });
+});
+
+describe('expired session cleanup', () => {
+  it('deletes absolute-expired and idle-expired session rows', async () => {
+    const now = new Date('2026-12-18T20:22:46.230Z');
+    let query;
+    let parameters;
+    const pool = {
+      async query(sql, values) {
+        query = sql;
+        parameters = values;
+        return { rowCount: 3 };
+      },
+    };
+
+    const deleted = await deleteExpiredSessions(pool, { now });
+
+    assert.equal(deleted, 3);
+    assert.match(query, /WHERE expires_at <= \$1/);
+    assert.match(query, /last_seen_at <= \$2/);
+    assert.deepEqual(parameters[0], now);
+    assert.equal(
+      parameters[1].toISOString(),
+      new Date(now.getTime() - 8 * 60 * 60 * 1000).toISOString(),
+    );
   });
 });
