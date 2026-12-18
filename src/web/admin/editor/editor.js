@@ -100,6 +100,19 @@ const LAYER_ORDER = [
   'notes',
 ];
 const CLOSE_RADIUS_PX = 10;
+const NOTE_POLYGON_KINDS = new Set([
+  'line',
+  'row',
+  'section',
+  'building',
+  'area',
+  'note',
+  'tree',
+  'statue',
+  'waterSource',
+  'trashCan',
+  'infoScreen',
+]);
 
 /** @param {string} tag @param {Record<string, string>} [attrs] @param {(string|Node)[]} [children] */
 function el(tag, attrs = {}, children = []) {
@@ -368,6 +381,18 @@ export function mountEditor(container, ctx) {
       signal: ctx.signal,
     });
     return res;
+  }
+
+  function downloadLocalDraft() {
+    if (!doc) return;
+    const blob = new Blob([serialize(doc)], { type: 'image/svg+xml;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `${ctx.graveyard}-local-draft-${new Date().toISOString().slice(0, 10)}.svg`;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 0);
+    showBanner(t('draftSavedLocal'));
   }
 
   function apiIssueText(err) {
@@ -712,6 +737,17 @@ export function mountEditor(container, ctx) {
       });
     }
     const sel = state.selection ? resolve(doc, state.selection) : null;
+
+    if (state.drag?.kind === 'vertex' && state.drag.id) {
+      const draggedRow = resolve(doc, state.drag.id);
+      if (draggedRow?.nodeName === 'polygon' && draggedRow.hasAttribute('data-line')) {
+        const preview = document.createElementNS(NS, 'polygon');
+        preview.setAttribute('points', draggedRow.getAttribute('points') ?? '');
+        preview.setAttribute('class', 'dragged-row-preview');
+        preview.setAttribute('pointer-events', 'none');
+        canvas.overlay.append(preview);
+      }
+    }
 
     // Row edge guides are shown only while that row is active.
     if (doc) {
@@ -2644,6 +2680,11 @@ export function mountEditor(container, ctx) {
       }),
       el('button', {
         type: 'button',
+        text: t('draftSaveLocal'),
+        onclick: downloadLocalDraft,
+      }),
+      el('button', {
+        type: 'button',
         text: t('draftSave'),
         disabled: canWrite ? undefined : '',
         onclick: openSaveDraft,
@@ -3125,6 +3166,7 @@ export function mountEditor(container, ctx) {
       } else if (panels.isFeature(node)) {
         children.push(...panels.featurePanel(node));
       }
+      if (supportsNotes(node)) children.push(noteEditor(node));
       if (node.nodeName === 'polygon' && node.getAttribute('data-kind') === 'section') {
         children.push(relabelForm(node));
       }
@@ -3193,12 +3235,119 @@ export function mountEditor(container, ctx) {
       children.push(el('p', { text: t('selectSomething') }));
     }
     const propertiesPanel = el('div', { class: 'right-properties-panel' }, children);
+    const notesPanel = el('div', { class: 'notes-panel' }, [notesList()]);
     const validationPanel = el('div', { class: 'validation-panel' }, [
       el('h2', { text: t('validation') }),
       validationBox(),
     ]);
-    right.replaceChildren(propertiesPanel, validationPanel);
+    right.replaceChildren(propertiesPanel, notesPanel, validationPanel);
     drawers.decorateRightPanel();
+  }
+
+  function supportsNotes(node) {
+    return node?.nodeName === 'polygon' && NOTE_POLYGON_KINDS.has(node.getAttribute('data-kind'));
+  }
+
+  function noteEditor(node) {
+    const id = node.getAttribute('id');
+    if (!id) return el('div');
+    const input = el('textarea', {
+      rows: '4',
+      maxlength: '2000',
+      'aria-label': t('mapNote'),
+      text: node.getAttribute('data-note') ?? '',
+    });
+    return el('fieldset', { class: 'map-note-editor' }, [
+      el('legend', { text: t('mapNote') }),
+      input,
+      el('button', {
+        type: 'button',
+        class: 'primary',
+        text: t('mapNoteSave'),
+        disabled: canWrite ? undefined : '',
+        onclick: () => {
+          const note = input.value.trim();
+          commit(setAttributesCommand(doc, id, { 'data-note': note || null }, t('mapNote')));
+        },
+      }),
+      el('button', {
+        type: 'button',
+        text: t('mapNoteClear'),
+        disabled: canWrite ? undefined : '',
+        onclick: () => {
+          input.value = '';
+          commit(setAttributesCommand(doc, id, { 'data-note': null }, t('mapNote')));
+        },
+      }),
+    ]);
+  }
+
+  function notesList() {
+    const items = [];
+    if (doc) {
+      for (const node of walkElements(doc.documentElement)) {
+        if (!supportsNotes(node)) continue;
+        const note = node.getAttribute('data-note')?.trim();
+        const id = node.getAttribute('id');
+        if (!note || !id) continue;
+        items.push(
+          el('li', {}, [
+            el('button', {
+              type: 'button',
+              class: 'note-focus-button',
+              text: `${noteTargetLabel(node)} — ${note.slice(0, 80)}${note.length > 80 ? '…' : ''}`,
+              title: note,
+              onclick: () => focusNotedPolygon(id),
+            }),
+          ]),
+        );
+      }
+    }
+    return el('section', { class: 'notes-list' }, [
+      el('h2', { text: t('notes') }),
+      items.length ? el('ul', {}, items) : el('p', { class: 'hint', text: t('notesEmpty') }),
+    ]);
+  }
+
+  function noteTargetLabel(node) {
+    const name = node.getAttribute('data-name');
+    if (name) return name;
+    const section = node.getAttribute('data-section');
+    const line = node.getAttribute('data-line');
+    if (section && line) return `${section} / ${line}`;
+    if (section) return section;
+    return node.getAttribute('id') ?? t('mapNote');
+  }
+
+  function focusNotedPolygon(id) {
+    const node = resolve(doc, id);
+    if (!node || !supportsNotes(node)) return;
+    const layer = nearestLayer(node);
+    if (layer) state.visible[layer] = true;
+    state.focusedSection = null;
+    state.selection = id;
+    state.vertex = null;
+    state.selectedRow = ['line', 'row'].includes(node.getAttribute('data-kind')) ? id : null;
+    state.graves = [];
+    if (state.selectedRow) renderGraves();
+    const points = getPoints(node);
+    if (points.length) {
+      const xs = points.map((point) => point.x);
+      const ys = points.map((point) => point.y);
+      const minX = Math.min(...xs);
+      const maxX = Math.max(...xs);
+      const minY = Math.min(...ys);
+      const maxY = Math.max(...ys);
+      const pad = Math.max(maxX - minX, maxY - minY, 10) * 0.2;
+      canvas.fit({
+        minX: minX - pad,
+        minY: minY - pad,
+        maxX: maxX + pad,
+        maxY: maxY + pad,
+      });
+    }
+    render();
+    renderPanels();
   }
 
   function sectionLabelForm() {

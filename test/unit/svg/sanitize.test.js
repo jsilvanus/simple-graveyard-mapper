@@ -85,7 +85,9 @@ test('unknown data-* attributes are refused', () => {
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
 test('strict mode accepts the SVG namespace on the root', () => {
-  const doc = parse(`<svg xmlns="${SVG_NS}" viewBox="0 0 1 1"><g/></svg>`);
+  const doc = parse(
+    `<svg xmlns="${SVG_NS}" viewBox="0 0 1 1"><g data-note="Internal note"/></svg>`,
+  );
   assert.deepEqual(sanitize(doc, { mode: 'strict' }).removed, []);
 });
 

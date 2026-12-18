@@ -2,6 +2,8 @@
  * Persistent edge controls for the editor's side drawers.
  */
 
+import { t } from '../../shared/i18n/index.js';
+
 export function initializeDrawers({ editorBody, leftPanel, rightPanel, tenant, graveyardId }) {
   let leftExpanded = true;
   let rightExpanded = true;
@@ -54,6 +56,10 @@ export function initializeDrawers({ editorBody, leftPanel, rightPanel, tenant, g
     history.type = 'button';
     history.className = 'panel-tab';
     history.textContent = 'History';
+    const notes = document.createElement('button');
+    notes.type = 'button';
+    notes.className = 'panel-tab';
+    notes.textContent = t('notes');
     const validation = document.createElement('button');
     validation.type = 'button';
     validation.className = 'panel-tab';
@@ -63,6 +69,7 @@ export function initializeDrawers({ editorBody, leftPanel, rightPanel, tenant, g
       activeRightTab = 'properties';
       properties.classList.add('active');
       history.classList.remove('active');
+      notes.classList.remove('active');
       validation.classList.remove('active');
       for (const child of rightPanel.children) {
         if (child !== header) {
@@ -74,6 +81,7 @@ export function initializeDrawers({ editorBody, leftPanel, rightPanel, tenant, g
       activeRightTab = 'history';
       properties.classList.remove('active');
       history.classList.add('active');
+      notes.classList.remove('active');
       validation.classList.remove('active');
       for (const child of rightPanel.children) {
         if (child !== header) child.style.display = 'none';
@@ -87,10 +95,23 @@ export function initializeDrawers({ editorBody, leftPanel, rightPanel, tenant, g
       }
       historyPanel.style.display = '';
     };
+    const showNotes = () => {
+      activeRightTab = 'notes';
+      properties.classList.remove('active');
+      history.classList.remove('active');
+      notes.classList.add('active');
+      validation.classList.remove('active');
+      for (const child of rightPanel.children) {
+        if (child !== header) {
+          child.style.display = child.classList.contains('notes-panel') ? '' : 'none';
+        }
+      }
+    };
     const showValidation = () => {
       activeRightTab = 'validation';
       properties.classList.remove('active');
       history.classList.remove('active');
+      notes.classList.remove('active');
       validation.classList.add('active');
       for (const child of rightPanel.children) {
         if (child !== header) {
@@ -101,10 +122,12 @@ export function initializeDrawers({ editorBody, leftPanel, rightPanel, tenant, g
 
     properties.addEventListener('click', showProperties);
     history.addEventListener('click', () => void showHistory());
+    notes.addEventListener('click', showNotes);
     validation.addEventListener('click', showValidation);
-    header.replaceChildren(properties, history, validation);
+    header.replaceChildren(properties, history, notes, validation);
     if (!header.parentElement) rightPanel.prepend(header);
     if (activeRightTab === 'history') void showHistory();
+    else if (activeRightTab === 'notes') showNotes();
     else if (activeRightTab === 'validation') showValidation();
     else showProperties();
   }
@@ -134,16 +157,15 @@ export function initializeDrawers({ editorBody, leftPanel, rightPanel, tenant, g
       for (const tab of tabs) tab.classList.toggle('active', tab.dataset.leftTab === id);
       for (const child of leftPanel.children) {
         if (child === header) continue;
-        child.style.display =
-          child.classList.contains(`left-${childClassName(id)}-panel`) ? '' : 'none';
+        child.style.display = child.classList.contains(`left-${childClassName(id)}-panel`)
+          ? ''
+          : 'none';
       }
     };
     const childClassName = (id) =>
       id === 'layers' ? 'layers' : id === 'background' ? 'background' : 'commands';
 
-    tabs.forEach((tab) =>
-      tab.addEventListener('click', () => show(tab.dataset.leftTab)),
-    );
+    tabs.forEach((tab) => tab.addEventListener('click', () => show(tab.dataset.leftTab)));
     header.replaceChildren(...tabs);
     if (!header.parentElement) leftPanel.prepend(header);
     show(activeLeftTab);

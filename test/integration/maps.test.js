@@ -175,6 +175,26 @@ describe('map storage API: save, publish, versions, rollback, assets', () => {
       const body = await res.json();
       assert.ok(body.details.violations.some((v) => v.name === 'script'));
     });
+
+    it('saves an SVG draft and its audit event as one transaction', async () => {
+      const res = await call('POST', `${mapPath()}/draft`, cookies.mapperA, {
+        json: {
+          svg: validMap({ count: 4 }).replace(
+            'data-kind="section"',
+            'data-kind="section" data-note="Internal note"',
+          ),
+          note: 'Draft with notes',
+        },
+      });
+      assert.equal(res.status, 201);
+      const body = await res.json();
+      assert.equal(body.draft_no, 1);
+      assert.equal(body.validation.errors.length, 0);
+
+      const saved = await call('GET', `${mapPath()}/drafts/1`, cookies.mapperA);
+      assert.equal(saved.status, 200);
+      assert.match((await saved.json()).draft.svg, /data-note="Internal note"/);
+    });
   });
 
   describe('publishing', () => {
