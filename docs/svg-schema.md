@@ -79,11 +79,17 @@ sanitised document or throws `SvgError`.
 - `data-side`: `a` or `b` for the two rows of a split pair, `single` for a
   one-row polygon.
 - `data-start` and `data-end`: indices of the two polygon **edges** that bound the
-  row (edge `i` runs from point `i` to point `i+1`). The editor proposes the two
-  shortest edges and offers "flip direction".
+  row (edge `i` runs from point `i` to point `i+1`). For four-vertex rows the
+  editor prefers opposite parallel edges; it retains the shortest-opposite-edge
+  fallback for geometrically ambiguous rows and offers "flip direction".
 - The row's centre line runs from the midpoint of the start edge to the midpoint
   of the end edge.
 - `data-grave-count` is optional. Without it there is never an estimated point.
+- `data-grave-widths` is an optional comma-separated list of relative widths,
+  one per grave. Missing values use the default width. Derived grave polygons
+  interpolate both longitudinal boundaries at the cumulative width positions,
+  so equal widths, unequal widths, rotated parallelograms, and trapezoids share
+  exact adjacent boundaries without changing the row polygon.
 - `data-midline` (split pairs only) is the shared middle line, written by the
   editor's split tool on both children.
 - `data-place-from` / `data-place-to` (optional, split children only) say which

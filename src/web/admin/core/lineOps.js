@@ -15,6 +15,7 @@ import {
 import { KIND_LAYER, SVG_NAMESPACE } from '../../../shared/svg/schema.js';
 import { walkElements } from '../../../shared/svg/xml.js';
 import { formatPoints, getPoints, resolve, setAttributesCommand, uniqueId } from './editOps.js';
+import { identifyTransverseEdges } from './graveOps.js';
 
 /** Minimum distance from a grave point to any row edge is not enforced; rows only need edges. */
 export const GRAVE_RADIUS = 1;
@@ -52,6 +53,29 @@ export function longestEdgePair(points) {
   });
   lengths.sort((x, y) => y.len - x.len || x.i - y.i);
   return { start: lengths[0].i, end: lengths[1].i };
+}
+
+function rowEndEdges(points) {
+  const identified = identifyTransverseEdges(null, points);
+  if (identified) return identified;
+  if (points.length === 4) {
+    const pairs = [
+      [0, 2],
+      [1, 3],
+    ];
+    const length = ([first, second]) =>
+      Math.hypot(
+        points[(first + 1) % points.length].x - points[first].x,
+        points[(first + 1) % points.length].y - points[first].y,
+      ) +
+      Math.hypot(
+        points[(second + 1) % points.length].x - points[second].x,
+        points[(second + 1) % points.length].y - points[second].y,
+      );
+    const [start, end] = length(pairs[0]) <= length(pairs[1]) ? pairs[0] : pairs[1];
+    return { start, end };
+  }
+  return shortestEdgePair(points);
 }
 
 /**
@@ -108,7 +132,7 @@ export function createRowCommand(doc, { section, line, lineLabel = '', points })
   if (!section) throw new Error('section is required');
   if (!Number.isInteger(line) || line < 1) throw new Error('line must be a positive whole number');
   if (points.length < 3) throw new Error('a row needs at least 3 points');
-  const { start, end } = shortestEdgePair(points);
+  const { start, end } = rowEndEdges(points);
   const id = uniqueId(doc, `l-${section}-${line}-single`);
   const command = insertCommand(doc, {
     layer: 'lines',
@@ -185,7 +209,7 @@ export function createMultiRowsCommand(
       if (!nodes) {
         nodes = strips.map((strip, idx) => {
           const line = startLine + idx;
-          const { start, end } = shortestEdgePair(strip);
+          const { start, end } = rowEndEdges(strip);
           const el = target.createElementNS(SVG_NAMESPACE, 'polygon');
           el.setAttribute('id', uniqueId(target, `l-${section}-${line}-single`));
           el.setAttribute('data-kind', 'line');
@@ -353,7 +377,7 @@ export function splitRowCommand(doc, id) {
     { side: 'a', points: parts.a },
     { side: 'b', points: parts.b },
   ].map(({ side, points }) => {
-    const { start, end } = shortestEdgePair(points);
+    const { start, end } = rowEndEdges(points);
     return {
       id: `l-${section}-${line}-${side}`,
       side,
