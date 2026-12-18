@@ -88,27 +88,18 @@ test('rule 3 fails on a duplicate id and passes on unique ids', () => {
   assert.equal(errorsFor(validate(doc(VALID_BODY)), 3), 0);
 });
 
-// Rule 4: a (section, line) pair is one single row or exactly an a and a b row.
-test('rule 4 passes a proper a and b pair', () => {
-  const pair = `
-    <g data-layer="lines">
-      <polygon id="p-a" data-kind="line" data-section="A" data-line="1" data-side="a" data-start="0" data-end="2" data-grave-count="2" points="0,0 40,0 40,5 0,5"/>
-      <polygon id="p-b" data-kind="line" data-section="A" data-line="1" data-side="b" data-start="0" data-end="2" data-grave-count="2" points="0,5 40,5 40,10 0,10"/>
-    </g>`;
-  assert.equal(errorsFor(validate(doc(pair)), 4), 0);
-});
-
-test('rule 4 fails an a row with no b row', () => {
-  const lonely = line('data-section="A" data-side="a" data-start="0" data-end="2"');
-  assert.ok(errorsFor(validate(doc(lonely)), 4) >= 1);
-});
-
-test('rule 4 fails two single rows for the same line', () => {
+// Rule 4: rows use the modern single-row representation.
+test('rule 4 passes multiple single rows', () => {
   const twice = `<g data-layer="lines">
     <polygon id="t1" data-kind="line" data-section="A" data-line="1" data-side="single" data-start="0" data-end="2" points="0,0 4,0 4,4"/>
     <polygon id="t2" data-kind="line" data-section="A" data-line="1" data-side="single" data-start="0" data-end="2" points="0,5 4,5 4,9"/>
   </g>`;
-  assert.ok(errorsFor(validate(doc(twice)), 4) >= 1);
+  assert.equal(errorsFor(validate(doc(twice)), 4), 0);
+});
+
+test('rule 4 passes legacy a/b rows for migration compatibility', () => {
+  assert.equal(errorsFor(validate(doc(line('data-section="A" data-side="a" data-start="0" data-end="2"'))), 4), 0);
+  assert.equal(errorsFor(validate(doc(line('data-section="A" data-side="b" data-start="0" data-end="2"'))), 4), 0);
 });
 
 test('rule 4 warns about duplicate display line labels and generated split labels', () => {

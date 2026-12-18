@@ -121,7 +121,7 @@ export function convertToPolygonTypeCommand(doc, elementId, kind, featureId = nu
       } else if (kind === 'row') {
         element.setAttribute('data-section', 'NewSection');
         element.setAttribute('data-line', '1');
-        element.setAttribute('data-side', 'a');
+        element.setAttribute('data-side', 'single');
       }
 
       // Preserve color for notes and features

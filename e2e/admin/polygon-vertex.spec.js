@@ -34,7 +34,7 @@ test.describe.serial('add vertex to polygon (edge-midpoint handles)', () => {
     ]) {
       await page.mouse.click(at(fx, fy).x, at(fx, fy).y);
     }
-    await page.mouse.click(at(0.3, 0.3).x, at(0.3, 0.3).y);
+    await page.mouse.dblclick(at(0.7, 0.7).x, at(0.7, 0.7).y);
     await page.getByLabel('Osaston nimi (esim. II)').fill('IV');
     await page.getByRole('button', { name: 'Lisää' }).click();
     await expect(page.locator('.layers [id="s-IV"]')).toHaveCount(1);

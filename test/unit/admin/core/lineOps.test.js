@@ -161,6 +161,29 @@ test('migrateLegacySplitRowsCommand merges a/b pairs into single rows and suppor
   assert.equal(resolve(doc, 'l-II-12-single'), null);
 });
 
+test('migrateLegacySplitRowsCommand normalizes a lone legacy side', () => {
+  const doc =
+    parse(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" data-sigma-schema="1">
+      <g data-layer="lines">
+        <polygon id="l-A-1-a" data-kind="line" data-section="A" data-line="1" data-side="a" data-start="0" data-end="2" data-midline="0,5 40,5" points="0,0 40,0 40,5 0,5"/>
+      </g>
+    </svg>`);
+  const history = createHistory();
+  const migration = migrateLegacySplitRowsCommand(doc);
+  assert.equal(migration.migratedCount, 1);
+  history.execute(migration, doc);
+
+  const single = resolve(doc, 'l-A-1-single');
+  assert.ok(single);
+  assert.equal(single.getAttribute('data-side'), 'single');
+  assert.equal(single.hasAttribute('data-midline'), false);
+
+  history.undo(doc);
+  assert.ok(resolve(doc, 'l-A-1-a'));
+  assert.equal(resolve(doc, 'l-A-1-a').getAttribute('data-side'), 'a');
+  assert.equal(resolve(doc, 'l-A-1-a').getAttribute('data-midline'), '0,5 40,5');
+});
+
 test('flipRowCommand swaps start and end and undo restores them', () => {
   const { doc, history } = docWithRow();
   const row = resolve(doc, 'l-II-12-single');
