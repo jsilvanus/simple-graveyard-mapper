@@ -1109,9 +1109,22 @@ export function mountEditor(container, ctx) {
       commit(setHeadstoneEdgeCommand(doc, id, edgeIndex));
       return;
     }
-    // Double-click to close drawing for roads/pathways
-    if (e.detail === 2 && (state.tool === 'road' || state.tool === 'pathway')) {
-      if (state.draft && state.draft.length >= 2) {
+    // Double-click to close any closed polygon/polyline drawing.
+    if (
+      e.detail === 2 &&
+      (
+        state.tool === 'road' ||
+        state.tool === 'pathway' ||
+        state.tool === 'section' ||
+        state.tool === 'line' ||
+        state.tool === 'pair' ||
+        (state.tool === 'feature' && !isPointKind(state.featureKind))
+      )
+    ) {
+      if (
+        state.draft &&
+        state.draft.length >= minDraftPoints()
+      ) {
         closeDraft();
         return;
       }

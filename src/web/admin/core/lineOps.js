@@ -458,18 +458,21 @@ function mergeSplitPolygon(a, b) {
 /** Migrates every legacy a/b row pair to a single row. */
 export function migrateLegacySplitRowsCommand(doc) {
   const pairs = new Map();
+  const legacyNodes = [];
   for (const node of walkElements(doc.documentElement)) {
     if (node.getAttribute('data-kind') !== 'line') continue;
     const section = node.getAttribute('data-section');
     const line = node.getAttribute('data-line');
     const side = node.getAttribute('data-side');
     if (!section || !line || (side !== 'a' && side !== 'b')) continue;
+    legacyNodes.push({ node, section, line, side });
     const key = `${section}\u0000${line}`;
     if (!pairs.has(key)) pairs.set(key, {});
     pairs.get(key)[side] = node;
   }
 
   const migrations = [];
+  const migratedPairNodes = new Set();
   for (const [key, pair] of pairs) {
     if (!pair.a || !pair.b) continue;
     const [section, line] = key.split('\u0000');
@@ -483,6 +486,12 @@ export function migrateLegacySplitRowsCommand(doc) {
     const widths =
       pair.a.getAttribute('data-grave-widths') ?? pair.b.getAttribute('data-grave-widths');
     migrations.push({ pair, section, line, points, start, end, graveCount, widths });
+    migratedPairNodes.add(pair.a);
+    migratedPairNodes.add(pair.b);
+  }
+  for (const legacy of legacyNodes) {
+    if (migratedPairNodes.has(legacy.node)) continue;
+    migrations.push({ lone: legacy });
   }
 
   return {
@@ -490,6 +499,17 @@ export function migrateLegacySplitRowsCommand(doc) {
     migratedCount: migrations.length,
     do(target) {
       for (const migration of migrations) {
+        if (migration.lone) {
+          const { node, section, line } = migration.lone;
+          migration.oldId = node.getAttribute('id');
+          migration.oldSide = node.getAttribute('data-side');
+          migration.oldMidline = node.getAttribute('data-midline');
+          migration.newId = uniqueId(target, `l-${section}-${line}-single`);
+          node.setAttribute('id', migration.newId);
+          node.setAttribute('data-side', 'single');
+          node.removeAttribute('data-midline');
+          continue;
+        }
         const parent = migration.pair.a.parentNode;
         if (!parent) continue;
         const next = migration.pair.b.nextSibling;
@@ -522,6 +542,14 @@ export function migrateLegacySplitRowsCommand(doc) {
     },
     undo(_target) {
       for (const migration of [...migrations].reverse()) {
+        if (migration.lone) {
+          migration.lone.node.setAttribute('id', migration.oldId);
+          migration.lone.node.setAttribute('data-side', migration.oldSide);
+          if (migration.oldMidline !== null) {
+            migration.lone.node.setAttribute('data-midline', migration.oldMidline);
+          }
+          continue;
+        }
         if (!migration.parent) continue;
         if (migration.element?.parentNode) migration.parent.removeChild(migration.element);
         if (migration.pair.a.parentNode !== migration.parent) {

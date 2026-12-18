@@ -124,7 +124,8 @@ export function validate(doc) {
     ids.add(id);
   }
 
-  // Rule 4: a (section, line) pair is one single row, or exactly an a and a b row.
+  // Rule 4: row side values remain readable for backward compatibility.
+  // Legacy a/b split rows are normalized by the editor migration command.
   const lineEls = everything.filter(
     (el) => attr(el, 'data-kind') === 'line' || attr(el, 'data-kind') === 'row',
   );
@@ -145,7 +146,7 @@ export function validate(doc) {
       ok = false;
     }
     if (!LINE_SIDES.includes(side)) {
-      err(4, 'data-side must be single, a or b', id);
+      err(4, 'data-side must be single', id);
       ok = false;
     }
     if (!ok) continue;
@@ -153,16 +154,6 @@ export function validate(doc) {
     validLineKeys.add(key);
     if (!groups.has(key)) groups.set(key, { sides: [], id, section, line });
     groups.get(key).sides.push(side);
-  }
-  for (const group of groups.values()) {
-    const sides = [...group.sides].sort().join(',');
-    if (sides !== 'single' && sides !== 'a,b') {
-      err(
-        4,
-        `line ${group.section}.${group.line} must be one single row or an a and b pair, found: ${group.sides.join(', ')}`,
-        group.id,
-      );
-    }
   }
   const displayLabels = new Map();
   for (const group of groups.values()) {
