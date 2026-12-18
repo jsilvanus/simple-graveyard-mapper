@@ -164,6 +164,28 @@ export function validate(doc) {
       );
     }
   }
+  const displayLabels = new Map();
+  for (const group of groups.values()) {
+    const groupNode = lineEls.find(
+      (el) => attr(el, 'data-section') === group.section && attr(el, 'data-line') === group.line,
+    );
+    const label = attr(groupNode, 'data-line-label') ?? group.line;
+    const key = `${group.section}\u0000${label}`;
+    if (!displayLabels.has(key)) displayLabels.set(key, []);
+    displayLabels.get(key).push(group.id);
+    if (label.includes('-dupl')) {
+      warn(
+        'duplicate-line-number',
+        `duplicate row number "${label}" was created while splitting ${group.section}.${label.split('-dupl')[0]}`,
+        group.id,
+      );
+    }
+  }
+  for (const [key, ids] of displayLabels) {
+    if (ids.length < 2) continue;
+    const [section, label] = key.split('\u0000');
+    warn('duplicate-line-number', `duplicate row number "${label}" in section ${section}`, ids[1]);
+  }
 
   // Rule 5: line geometry, edge indices and grave counts.
   for (const el of lineEls) {

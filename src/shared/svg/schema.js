@@ -110,6 +110,7 @@ export const DATA_ATTRIBUTES = [
   'data-kind',
   'data-section',
   'data-line',
+  'data-line-label',
   'data-side',
   'data-start',
   'data-end',

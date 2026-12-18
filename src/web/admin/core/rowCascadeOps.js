@@ -10,6 +10,7 @@
 
 import { getPoints, setAttributesCommand, formatPoints } from './editOps.js';
 import { resolve } from './editOps.js';
+import { walkElements } from '../../../shared/svg/xml.js';
 
 /**
  * Find all rows in the document that share an edge with the given row.
@@ -31,10 +32,15 @@ export function findAdjacentRows(doc, rowId) {
   if (!section || !line) return [];
 
   const adjacent = [];
-  const lines = doc.querySelectorAll(`[data-section="${section}"][data-line]`);
-
-  lines.forEach((candidate) => {
-    if (candidate.id === rowId) return;
+  for (const candidate of walkElements(doc.documentElement)) {
+    if (
+      candidate.getAttribute('data-section') !== section ||
+      !candidate.hasAttribute('data-line')
+    ) {
+      continue;
+    }
+    const candidateId = candidate.getAttribute('id');
+    if (!candidateId || candidateId === rowId) continue;
 
     const candSide = candidate.getAttribute('data-side');
     const candLine = candidate.getAttribute('data-line');
@@ -44,14 +50,14 @@ export function findAdjacentRows(doc, rowId) {
       const sharedEdge = findSharedEdgeForSplitPair(row, candidate, side);
       if (sharedEdge) {
         adjacent.push({
-          id: candidate.id,
+          id: candidateId,
           element: candidate,
           sharedEdge,
           type: 'split-pair',
         });
       }
     }
-  });
+  }
 
   return adjacent;
 }
