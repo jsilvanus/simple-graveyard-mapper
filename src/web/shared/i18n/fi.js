@@ -236,7 +236,8 @@ export const strings = {
   roadConfidence: 'Tunnistuksen varmuus: {n}%',
   roadCurve: 'Muokkaa tien kaarretta',
   roadCurves: 'Tien reunojen käyrät',
-  roadCurveHint: 'Vedä tien kumman tahansa reunan oransseja kahvoja kaarellaksesi reunan.',
+  roadCurveHint:
+    'Valitse ensin reunakahva, sitten vedä sitä. Siniset kahvat muuttavat leveyttä, punaiset reunojen kaarta.',
   roadStraight: 'Suorista tien reuna',
   roadSideStraight: 'Suorista {side} sivun osa {n}',
   'roadSide.left': 'vasemman',

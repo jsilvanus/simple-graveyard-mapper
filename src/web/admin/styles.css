@@ -448,18 +448,33 @@ button.linkish {
   pointer-events: none;
 }
 .overlay .road-surface {
-  pointer-events: none;
+  pointer-events: visiblePainted;
+  cursor: move;
   stroke-linejoin: round;
 }
 .overlay .road-width-handle {
-  fill: #fff;
-  stroke: #b45309;
+  fill: #dbeafe;
+  stroke: #2563eb;
+  stroke-width: 2;
   cursor: ew-resize;
 }
+.overlay .road-width-axis {
+  stroke: #2563eb;
+  stroke-width: 1;
+  stroke-dasharray: 3 4;
+  pointer-events: none;
+  opacity: 0.75;
+}
 .overlay .road-curve-handle {
-  fill: #fff7ed;
-  stroke: #c2410c;
+  fill: #ffe4e6;
+  stroke: #e11d48;
+  stroke-width: 2;
   cursor: move;
+}
+.overlay .road-width-handle.is-selected,
+.overlay .road-curve-handle.is-selected {
+  stroke-width: 4;
+  filter: drop-shadow(0 0 3px currentColor);
 }
 .overlay .shape-curve-handle {
   fill: #eef2ff;

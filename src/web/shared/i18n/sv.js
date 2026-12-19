@@ -236,7 +236,8 @@ export const strings = {
   roadConfidence: 'Detekteringssäkerhet: {n}%',
   roadCurve: 'Justera vägkurva',
   roadCurves: 'Vägkanters kurvor',
-  roadCurveHint: 'Dra de orange handtagen på endera vägkanten för att kröka den.',
+  roadCurveHint:
+    'Markera först ett handtag och dra det sedan. Blå handtag ändrar bredden; röda handtag kröker vägkanten.',
   roadStraight: 'Räta ut vägkant',
   roadSideStraight: 'Räta ut {side} sidans del {n}',
   'roadSide.left': 'vänstra',

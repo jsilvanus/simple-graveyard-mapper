@@ -236,7 +236,8 @@ export const strings = {
   roadConfidence: 'Detection confidence: {n}%',
   roadCurve: 'Adjust road curve',
   roadCurves: 'Roadside curves',
-  roadCurveHint: 'Drag the orange handles on either roadside to curve it.',
+  roadCurveHint:
+    'Select a handle first, then drag it. Blue handles change width; red handles curve the roadside.',
   roadStraight: 'Straighten roadside',
   roadSideStraight: 'Straighten {side} side {n}',
   'roadSide.left': 'left',
