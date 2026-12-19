@@ -44,6 +44,32 @@ function el(tag, attrs = {}, children = []) {
   return node;
 }
 
+/** Debounce repeated edits until the user pauses or leaves the field. */
+function debouncedCommit(callback, delay = 600) {
+  let timer = null;
+  let pending = false;
+  const cancel = () => {
+    if (timer !== null) {
+      clearTimeout(timer);
+      timer = null;
+    }
+  };
+  const run = () => {
+    cancel();
+    if (!pending) return;
+    pending = false;
+    callback();
+  };
+  return {
+    schedule() {
+      cancel();
+      pending = true;
+      timer = setTimeout(run, delay);
+    },
+    run,
+  };
+}
+
 /** Feature kinds the editor offers, with the tool shape each one draws. */
 export const FEATURE_TOOL_KINDS = [
   { kind: 'building', labelKey: 'kindBuilding', shape: 'polygon' },
@@ -558,29 +584,33 @@ export function createRowFeaturePanels(deps) {
       value: node.getAttribute('data-section') ?? '',
       disabled: canWrite ? undefined : '',
       'aria-label': t('rowSection'),
-      onchange: (e) => {
-        const v = e.target.value.trim();
-        if (v)
-          deps.commit(setAttributesCommand(deps.doc(), id, { 'data-section': v }, t('rowSection')));
-      },
     });
+    const secCommit = debouncedCommit(() => {
+      const v = secInput.value.trim();
+      if (v)
+        deps.commit(setAttributesCommand(deps.doc(), id, { 'data-section': v }, t('rowSection')));
+    });
+    secInput.addEventListener('input', () => secCommit.schedule());
+    secInput.addEventListener('blur', () => secCommit.run());
     const lineInput = el('input', {
       type: 'text',
       maxlength: '40',
       value: node.getAttribute('data-line-label') ?? node.getAttribute('data-line') ?? '',
       disabled: canWrite ? undefined : '',
       'aria-label': t('rowLine'),
-      onchange: (e) => {
-        const v = e.target.value.trim();
-        if (v) {
-          const changes =
-            /^[1-9]\d*$/.test(v) && Number(v) !== Number(node.getAttribute('data-line'))
-              ? { 'data-line': v, 'data-line-label': v }
-              : { 'data-line-label': v };
-          deps.commit(setAttributesCommand(deps.doc(), id, changes, t('rowLine')));
-        }
-      },
     });
+    const lineCommit = debouncedCommit(() => {
+      const v = lineInput.value.trim();
+      if (v) {
+        const changes =
+          /^[1-9]\d*$/.test(v) && Number(v) !== Number(node.getAttribute('data-line'))
+            ? { 'data-line': v, 'data-line-label': v }
+            : { 'data-line-label': v };
+        deps.commit(setAttributesCommand(deps.doc(), id, changes, t('rowLine')));
+      }
+    });
+    lineInput.addEventListener('input', () => lineCommit.schedule());
+    lineInput.addEventListener('blur', () => lineCommit.run());
     const count = el('input', {
       type: 'number',
       min: '1',
@@ -588,15 +618,17 @@ export function createRowFeaturePanels(deps) {
       value: node.getAttribute('data-grave-count') ?? '',
       disabled: canWrite ? undefined : '',
       'aria-label': t('rowCount'),
-      onchange: (e) => {
-        const v = e.target.value.trim();
-        const changes =
-          v === ''
-            ? { 'data-grave-count': null }
-            : { 'data-grave-count': String(Math.max(1, Math.floor(Number(v)))) };
-        deps.commit(setAttributesCommand(deps.doc(), id, changes, t('rowCount')));
-      },
     });
+    const countCommit = debouncedCommit(() => {
+      const v = count.value.trim();
+      const changes =
+        v === ''
+          ? { 'data-grave-count': null }
+          : { 'data-grave-count': String(Math.max(1, Math.floor(Number(v)))) };
+      deps.commit(setAttributesCommand(deps.doc(), id, changes, t('rowCount')));
+    });
+    count.addEventListener('input', () => countCommit.schedule());
+    count.addEventListener('blur', () => countCommit.run());
 
     // Entry edge selector
     const entryEdgeSelect = el(
