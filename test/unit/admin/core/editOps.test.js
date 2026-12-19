@@ -14,6 +14,7 @@ import {
   pathToPolygon,
   removeElementCommand,
   setBackgroundCommand,
+  splitRoadAtCenterPointCommand,
   translatePath,
   uniqueId,
   resolve,
@@ -112,6 +113,35 @@ test('moving a path shifts absolute coordinates and keeps relative ones', () => 
   const doc = fresh();
   run(doc, moveElementCommand(doc, 's-old', 5, 0));
   assert.match(resolve(doc, 's-old').getAttribute('d'), /^M15 10/);
+});
+
+test('splitting a road creates independent left and right road objects', () => {
+  const doc = fresh();
+  const roads = doc.createElementNS('http://www.w3.org/2000/svg', 'g');
+  roads.setAttribute('data-layer', 'roads');
+  const road = doc.createElementNS('http://www.w3.org/2000/svg', 'path');
+  road.setAttribute('id', 'r-1');
+  road.setAttribute('data-kind', 'road');
+  road.setAttribute('data-id', '1');
+  road.setAttribute('d', 'M0,0L10,0L20,0');
+  road.setAttribute(
+    'data-road-profile',
+    '[{"x":0,"y":0,"left":4,"right":4,"confidence":1,"locked":false},{"x":10,"y":0,"left":4,"right":4,"confidence":1,"locked":false},{"x":20,"y":0,"left":4,"right":4,"confidence":1,"locked":false}]',
+  );
+  road.setAttribute('data-road-edge-curves', '{"left":[null,null],"right":[null,null]}');
+  roads.appendChild(road);
+  doc.documentElement.appendChild(roads);
+
+  const history = run(doc, splitRoadAtCenterPointCommand(doc, 'r-1', 1));
+  assert.equal(resolve(doc, 'r-1').getAttribute('d'), 'M0,0L10,0');
+  const right = resolve(doc, 'r-2');
+  assert.ok(right);
+  assert.equal(right.getAttribute('d'), 'M10,0L20,0');
+  assert.notEqual(resolve(doc, 'r-1'), right);
+
+  history.undo(doc);
+  assert.equal(resolve(doc, 'r-1').getAttribute('d'), 'M0,0L10,0L20,0');
+  assert.equal(resolve(doc, 'r-2'), null);
 });
 
 test('delete element and undo put it back in the same place', () => {

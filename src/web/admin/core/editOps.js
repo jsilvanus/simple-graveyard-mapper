@@ -20,6 +20,14 @@ import {
   serializeCurveEdges,
   serializePoints,
 } from '../../../shared/svg/curves.js';
+import { getPathPoints } from './geometry.js';
+import {
+  formatRoadCenterline,
+  parseRoadEdgeCurves,
+  parseRoadProfile,
+  serializeRoadEdgeCurves,
+  serializeRoadProfile,
+} from '../../../shared/svg/roadGeometry.js';
 
 export const MIN_POLYGON_POINTS = 3;
 export const DEFAULT_CONVERT_TOLERANCE = 0.5;
@@ -318,6 +326,112 @@ export function moveElementCommand(doc, ref, dx, dy, mergeKey) {
     return setAttributesCommand(doc, ref, changes, 'Siirrä polkua', mergeKey);
   }
   throw new Error(`cannot move <${name}>`);
+}
+
+/**
+ * Splits a road or pathway at an internal center point into two independent
+ * elements. The split point remains present as the first/last point of both
+ * parts, so the resulting objects overlap at that sticky junction.
+ */
+export function splitRoadAtCenterPointCommand(doc, ref, index) {
+  const original = mustResolve(doc, ref);
+  const kind = original.getAttribute('data-kind');
+  if (!['road', 'pathway'].includes(kind)) {
+    throw new Error('select a road or pathway to split');
+  }
+  const points = getPathPoints(original);
+  if (!Number.isInteger(index) || index <= 0 || index >= points.length - 1) {
+    throw new Error('choose an internal road center point');
+  }
+
+  const profile = parseRoadProfile(original, points);
+  const curves = parseRoadEdgeCurves(original, points.length - 1);
+  const leftPoints = points.slice(0, index + 1);
+  const rightPoints = points.slice(index);
+  const leftProfile = profile.slice(0, index + 1);
+  const rightProfile = profile.slice(index);
+  const leftCurves = {
+    left: curves.left.slice(0, index),
+    right: curves.right.slice(0, index),
+  };
+  const rightCurves = {
+    left: curves.left.slice(index),
+    right: curves.right.slice(index),
+  };
+  const previousGeometry = {
+    d: original.getAttribute('d'),
+    profile: original.getAttribute('data-road-profile'),
+    edgeCurves: original.getAttribute('data-road-edge-curves'),
+  };
+
+  const layerName = kind === 'pathway' ? 'pathways' : 'roads';
+  const prefix = kind === 'pathway' ? 'p-' : 'r-';
+  const layer = [...walkElements(doc.documentElement)].find(
+    (node) => node.nodeName === 'g' && node.getAttribute('data-layer') === layerName,
+  );
+  if (!layer) throw new Error(`${layerName} layer not found`);
+
+  let maxId = 0;
+  for (const node of walkElements(layer)) {
+    if (node === layer) continue;
+    const numericId = Number(node.getAttribute('data-id'));
+    if (Number.isInteger(numericId) && numericId > maxId) maxId = numericId;
+  }
+  const nextId = maxId + 1;
+  const newRef = uniqueId(doc, `${prefix}${nextId}`);
+
+  let created = null;
+  const applyLeft = (target) => {
+    const node = resolve(target, ref);
+    if (!node) return;
+    node.setAttribute('d', formatRoadCenterline(leftPoints));
+    node.setAttribute('data-road-profile', serializeRoadProfile(leftProfile));
+    node.setAttribute('data-road-edge-curves', serializeRoadEdgeCurves(leftCurves));
+  };
+  const applyRight = (target) => {
+    if (!created) created = target.createElementNS(SVG_NAMESPACE, 'path');
+    for (const name of attributeNames(original)) {
+      if (
+        name !== 'id' &&
+        name !== 'd' &&
+        name !== 'data-id' &&
+        name !== 'data-road-profile' &&
+        name !== 'data-road-edge-curves'
+      ) {
+        created.setAttribute(name, original.getAttribute(name));
+      }
+    }
+    created.setAttribute('id', newRef);
+    created.setAttribute('data-id', String(nextId));
+    created.setAttribute('d', formatRoadCenterline(rightPoints));
+    created.setAttribute('data-road-profile', serializeRoadProfile(rightProfile));
+    created.setAttribute('data-road-edge-curves', serializeRoadEdgeCurves(rightCurves));
+    const targetLayer = [...walkElements(target.documentElement)].find(
+      (node) => node.nodeName === 'g' && node.getAttribute('data-layer') === layerName,
+    );
+    if (targetLayer && !created.parentNode) targetLayer.appendChild(created);
+  };
+
+  return {
+    label: 'Jaa tie',
+    do(target) {
+      applyLeft(target);
+      applyRight(target);
+    },
+    undo(target) {
+      const node = resolve(target, ref);
+      if (node) {
+        node.setAttribute('d', previousGeometry.d);
+        if (previousGeometry.profile == null) node.removeAttribute('data-road-profile');
+        else node.setAttribute('data-road-profile', previousGeometry.profile);
+        if (previousGeometry.edgeCurves == null) node.removeAttribute('data-road-edge-curves');
+        else node.setAttribute('data-road-edge-curves', previousGeometry.edgeCurves);
+      }
+      const right = resolve(target, newRef);
+      if (right?.parentNode) right.parentNode.removeChild(right);
+      created = null;
+    },
+  };
 }
 
 /**

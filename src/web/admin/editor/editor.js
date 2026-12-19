@@ -71,6 +71,7 @@ import {
   setAttributesCommand,
   snapNearbyCornersCommand,
   updateBackgroundItemCommand,
+  splitRoadAtCenterPointCommand,
   DEFAULT_CONVERT_TOLERANCE,
 } from '../core/editOps.js';
 import { calculateScale, setMetersPerUnit, resetScale } from '../core/scaleOps.js';
@@ -3902,6 +3903,25 @@ export function mountEditor(container, ctx) {
     const curves = parseRoadEdgeCurves(node, Math.max(0, points.length - 1));
     const editable = isRoadEditable(node.getAttribute('data-kind'));
     const buttons = [];
+    if (editable && state.vertex !== null && state.vertex > 0 && state.vertex < points.length - 1) {
+      buttons.push(
+        el('button', {
+          type: 'button',
+          text: t('roadSplitAtPoint'),
+          onclick: () => {
+            try {
+              commit(splitRoadAtCenterPointCommand(doc, node.getAttribute('id'), state.vertex));
+              state.vertex = null;
+              state.selectedHandle = null;
+              render();
+              renderPanels();
+            } catch (err) {
+              showBanner(err.message);
+            }
+          },
+        }),
+      );
+    }
     for (const side of ['left', 'right']) {
       curves[side].forEach((curve, index) => {
         if (!curve) return;

@@ -41,6 +41,19 @@ export function findLayerByName(doc, layerName) {
   return null;
 }
 
+export function getNextRoadId(doc, kind = 'road') {
+  const layerName = kind === 'pathway' ? 'pathways' : 'roads';
+  const roadLayer = findLayerByName(doc, layerName);
+  let maxId = 0;
+  if (!roadLayer) return 1;
+  for (const el of walkElements(roadLayer)) {
+    if (el === roadLayer) continue;
+    const id = Number(el.getAttribute('data-id'));
+    if (Number.isInteger(id) && id > maxId) maxId = id;
+  }
+  return maxId + 1;
+}
+
 /** @param {string} tag @param {Record<string, any>} [attrs] @param {any[]} [children] */
 function el(tag, attrs = {}, children = []) {
   const node = document.createElement(tag);
@@ -916,18 +929,6 @@ export function createRowFeaturePanels(deps) {
    * @param {string} kind - 'road' or 'pathway'
    * @returns {number}
    */
-  function getNextRoadId(doc, kind = 'road') {
-    const layer = kind === 'pathway' ? 'pathways' : 'roads';
-    let maxId = 0;
-    for (const el of walkElements(doc.documentElement)) {
-      if (el.getAttribute('data-layer') === layer && el.hasAttribute('data-id')) {
-        const id = Number(el.getAttribute('data-id'));
-        if (Number.isInteger(id) && id > maxId) maxId = id;
-      }
-    }
-    return maxId + 1;
-  }
-
   /**
    * Create a road/pathway element in the appropriate layer.
    * @param {any} doc
