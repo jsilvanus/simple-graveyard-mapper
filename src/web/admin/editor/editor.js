@@ -1244,55 +1244,6 @@ export function mountEditor(container, ctx) {
       }
       return;
     }
-    const roadCurveHandle = target?.closest?.('[data-road-curve-side][data-owner]');
-    if (roadCurveHandle && canWrite) {
-      const id = roadCurveHandle.getAttribute('data-owner');
-      const element = resolve(doc, id);
-      if (element) {
-        const side = roadCurveHandle.getAttribute('data-road-curve-side');
-        const segment = Number(roadCurveHandle.getAttribute('data-road-curve-segment'));
-        const points = getPathPoints(element);
-        const boundaries = roadBoundaryPoints(points, parseRoadProfile(element, points));
-        const curves = parseRoadEdgeCurves(element, points.length - 1);
-        if (!curves[side][segment])
-          curves[side][segment] = defaultCurve(
-            boundaries[side][segment],
-            boundaries[side][segment + 1],
-          );
-        state.drag = {
-          kind: 'road-curve',
-          id,
-          side,
-          segment,
-          control: Number(roadCurveHandle.getAttribute('data-road-curve-control')),
-          curves,
-          previous: element.getAttribute('data-road-edge-curves'),
-          last: v,
-        };
-      }
-      return;
-    }
-    const shapeCurveHandle = target?.closest?.('[data-shape-curve-edge][data-owner]');
-    if (shapeCurveHandle && canWrite) {
-      const id = shapeCurveHandle.getAttribute('data-owner');
-      const element = resolve(doc, id);
-      if (element) {
-        const points = getClosedShapePoints(element);
-        const edge = Number(shapeCurveHandle.getAttribute('data-shape-curve-edge'));
-        const curves = parseCurveEdges(element, points.length);
-        if (!curves[edge])
-          curves[edge] = defaultShapeCurve(points[edge], points[(edge + 1) % points.length]);
-        state.drag = {
-          kind: 'shape-curve',
-          id,
-          edge,
-          control: Number(shapeCurveHandle.getAttribute('data-shape-curve-control')),
-          curves,
-          points,
-        };
-      }
-      return;
-    }
     const draftHandle = target?.closest?.('[data-draft-index]');
     if (draftHandle && canWrite && state.draft) {
       const index = Number(draftHandle.getAttribute('data-draft-index'));
