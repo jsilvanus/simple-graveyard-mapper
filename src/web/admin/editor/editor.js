@@ -26,11 +26,21 @@ import {
 } from '../core/backgroundInk.js';
 import { getPathPoints } from '../core/geometry.js';
 import {
-  formatRoadPolygon,
+  defaultCurve,
+  formatRoadSurfacePath,
+  parseRoadEdgeCurves,
   parseRoadProfile,
+  roadBoundaryPoints,
+  serializeRoadEdgeCurves,
   serializeRoadProfile,
-  variableWidthPolygon,
 } from '../core/roadGeometry.js';
+import {
+  defaultCurve as defaultShapeCurve,
+  formatClosedShapePath,
+  getClosedShapePoints,
+  isCurvedShape,
+  parseCurveEdges,
+} from '../../../shared/svg/curves.js';
 import {
   assignSectionContentsCommand,
   longestEdgePair,
@@ -54,6 +64,7 @@ import {
   moveVertexCommand,
   removeBackgroundItemCommand,
   removeElementCommand,
+  setCurveEdgeCommand,
   reorderBackgroundItemCommand,
   resolve,
   setAttributesCommand,
@@ -89,6 +100,7 @@ import {
   applyPreviewPresentation,
   collectPreviewCategories,
   createPreviewState,
+  PREVIEW_TEXTURES,
 } from './previewPresentation.js';
 
 const GEOMETRY_TAGS = new Set(['polygon', 'polyline', 'path', 'circle']);
@@ -188,8 +200,6 @@ export function mountEditor(container, ctx) {
     featureKind: 'building',
     draftClosed: false,
     snapThreshold: 15,
-    curveMode: false,
-    curveHandles: /** @type {{ x: number, y: number }[]} */ ([]),
     pendingPoint: /** @type {{ x: number, y: number } | null} */ (null),
     pendingGrave: /** @type {{ x: number, y: number } | null} */ (null),
     wandProposal:
@@ -227,7 +237,6 @@ export function mountEditor(container, ctx) {
     tool: () => state.tool,
     featureKind: () => state.featureKind,
     draft: () => state.draft,
-    curveHandles: () => state.curveHandles,
     pendingPoint: () => state.pendingPoint,
     pendingGrave: () => state.pendingGrave,
     wandProposal: () => state.wandProposal,
@@ -251,8 +260,6 @@ export function mountEditor(container, ctx) {
     if (clearDraft) {
       state.draft = null;
       state.draftClosed = false;
-      state.curveMode = false;
-      state.curveHandles = [];
       state.pendingPoint = null;
       state.pendingGrave = null;
       state.wandProposal = null;
@@ -742,18 +749,19 @@ export function mountEditor(container, ctx) {
         const points = getPathPoints(node);
         if (points.length < 2) continue;
         const profile = parseRoadProfile(node, points);
-        const surface = variableWidthPolygon(points, profile, 4);
-        if (surface.length >= 3) {
-          const polygon = document.createElementNS(NS, 'polygon');
-          polygon.setAttribute('points', formatRoadPolygon(surface));
-          polygon.setAttribute('class', 'road-surface');
-          polygon.setAttribute('fill', kind === 'road' ? '#b8a88a' : '#cbbfb0');
-          polygon.setAttribute('fill-opacity', '0.7');
-          polygon.setAttribute('stroke', kind === 'road' ? '#75684f' : '#8d8171');
-          polygon.setAttribute('stroke-width', String(1 / z));
-          polygon.setAttribute('vector-effect', 'non-scaling-stroke');
-          polygon.setAttribute('data-source-road', node.getAttribute('id') ?? '');
-          canvas.overlay.append(polygon);
+        const boundaries = roadBoundaryPoints(points, profile, 4);
+        const edgeCurves = parseRoadEdgeCurves(node, points.length - 1);
+        if (boundaries.left.length >= 2) {
+          const surface = document.createElementNS(NS, 'path');
+          surface.setAttribute('d', formatRoadSurfacePath(boundaries, edgeCurves));
+          surface.setAttribute('class', 'road-surface');
+          surface.setAttribute('fill', kind === 'road' ? '#b8a88a' : '#cbbfb0');
+          surface.setAttribute('fill-opacity', '0.7');
+          surface.setAttribute('stroke', kind === 'road' ? '#75684f' : '#8d8171');
+          surface.setAttribute('stroke-width', String(1 / z));
+          surface.setAttribute('vector-effect', 'non-scaling-stroke');
+          surface.setAttribute('data-source-road', node.getAttribute('id') ?? '');
+          canvas.overlay.append(surface);
         }
         if (state.selection === node.getAttribute('id')) {
           profile.forEach((p, index) => {
@@ -780,6 +788,28 @@ export function mountEditor(container, ctx) {
               canvas.overlay.append(handle);
             }
           });
+          for (const side of ['left', 'right']) {
+            for (let index = 0; index < boundaries[side].length - 1; index++) {
+              const curve =
+                edgeCurves[side][index] ??
+                defaultCurve(boundaries[side][index], boundaries[side][index + 1]);
+              for (const [controlIndex, point] of [
+                [0, curve.c1],
+                [1, curve.c2],
+              ]) {
+                const handle = document.createElementNS(NS, 'circle');
+                handle.setAttribute('cx', String(point.x));
+                handle.setAttribute('cy', String(point.y));
+                handle.setAttribute('r', String(3.5 / z));
+                handle.setAttribute('class', 'handle road-curve-handle');
+                handle.setAttribute('data-road-curve-side', side);
+                handle.setAttribute('data-road-curve-segment', String(index));
+                handle.setAttribute('data-road-curve-control', String(controlIndex));
+                handle.setAttribute('data-owner', node.getAttribute('id') ?? '');
+                canvas.overlay.append(handle);
+              }
+            }
+          }
         }
       }
     }
@@ -1014,11 +1044,26 @@ export function mountEditor(container, ctx) {
     const selectedShape =
       sel?.nodeName === 'polygon'
         ? sel
-        : sel?.nodeName === 'g'
-          ? [...sel.children].find((child) => child.nodeName === 'polygon')
-          : null;
+        : isCurvedShape(sel)
+          ? sel
+          : sel?.nodeName === 'g'
+            ? [...sel.children].find((child) => child.nodeName === 'polygon')
+            : null;
     if (selectedShape) {
-      const pts = getPoints(selectedShape);
+      const pts = isCurvedShape(selectedShape)
+        ? getClosedShapePoints(selectedShape)
+        : getPoints(selectedShape);
+      const curves =
+        state.drag?.kind === 'shape-curve' && state.drag.id === state.selection
+          ? state.drag.curves
+          : parseCurveEdges(selectedShape, pts.length);
+      const canCurveShape = !['line', 'row'].includes(selectedShape.getAttribute('data-kind'));
+      if (curves.some(Boolean) && selectedShape.nodeName === 'polygon') {
+        const preview = document.createElementNS(NS, 'path');
+        preview.setAttribute('d', formatClosedShapePath(pts, curves));
+        preview.setAttribute('class', 'shape-curve-preview');
+        canvas.overlay.append(preview);
+      }
       if (selectedShape.getAttribute('data-kind') === 'line') {
         const defaults = pts.length >= 3 ? shortestEdgePair(pts) : { start: 0, end: 1 };
         const startIdx = validEdgeIndex(
@@ -1074,42 +1119,39 @@ export function mountEditor(container, ctx) {
           canvas.overlay.append(c);
         });
       }
-    }
-    // Render curve handles for roads/pathways when in curve mode
-    if (state.curveMode && state.draft && state.curveHandles && state.curveHandles.length > 0) {
-      state.curveHandles.forEach((handle, i) => {
-        const c = document.createElementNS(NS, 'circle');
-        c.setAttribute('cx', String(handle.x));
-        c.setAttribute('cy', String(handle.y));
-        c.setAttribute('r', String(3.5 / z));
-        c.setAttribute('class', 'curve-handle');
-        c.setAttribute('data-index', String(i));
-        c.style.cursor = 'grab';
-        canvas.overlay.append(c);
-      });
-      // Draw lines from handles to their adjacent points for visualization
-      for (let i = 0; i < state.curveHandles.length; i++) {
-        const handle = state.curveHandles[i];
-        const p1 = state.draft[i];
-        const p2 = state.draft[i + 1];
-        const line = document.createElementNS(NS, 'line');
-        line.setAttribute('x1', String(p1.x));
-        line.setAttribute('y1', String(p1.y));
-        line.setAttribute('x2', String(handle.x));
-        line.setAttribute('y2', String(handle.y));
-        line.setAttribute('class', 'curve-guide');
-        line.setAttribute('stroke', '#ccc');
-        line.setAttribute('stroke-width', String(0.5 / z));
-        canvas.overlay.append(line);
-        const line2 = document.createElementNS(NS, 'line');
-        line2.setAttribute('x1', String(handle.x));
-        line2.setAttribute('y1', String(handle.y));
-        line2.setAttribute('x2', String(p2.x));
-        line2.setAttribute('y2', String(p2.y));
-        line2.setAttribute('class', 'curve-guide');
-        line2.setAttribute('stroke', '#ccc');
-        line2.setAttribute('stroke-width', String(0.5 / z));
-        canvas.overlay.append(line2);
+      if (canCurveShape) {
+        pts.forEach((point, index) => {
+          const next = pts[(index + 1) % pts.length];
+          const curve = curves[index] ?? defaultShapeCurve(point, next);
+          for (const [controlIndex, control] of [
+            [0, curve.c1],
+            [1, curve.c2],
+          ]) {
+            const handle = document.createElementNS(NS, 'circle');
+            handle.setAttribute('cx', String(control.x));
+            handle.setAttribute('cy', String(control.y));
+            handle.setAttribute('r', String(3 / z));
+            handle.setAttribute('class', 'handle shape-curve-handle');
+            handle.setAttribute('data-owner', state.selection);
+            handle.setAttribute('data-shape-curve-edge', String(index));
+            handle.setAttribute('data-shape-curve-control', String(controlIndex));
+            handle.setAttribute('title', t('curveHandle'));
+            canvas.overlay.append(handle);
+          }
+          if (curves[index]) {
+            for (const control of [curves[index].c1, curves[index].c2]) {
+              const guide = document.createElementNS(NS, 'line');
+              guide.setAttribute('x1', String(control === curves[index].c1 ? point.x : next.x));
+              guide.setAttribute('y1', String(control === curves[index].c1 ? point.y : next.y));
+              guide.setAttribute('x2', String(control.x));
+              guide.setAttribute('y2', String(control.y));
+              guide.setAttribute('class', 'curve-guide');
+              guide.setAttribute('stroke-width', String(0.75 / z));
+              guide.setAttribute('vector-effect', 'non-scaling-stroke');
+              canvas.overlay.append(guide);
+            }
+          }
+        });
       }
     }
   }
@@ -1173,38 +1215,80 @@ export function mountEditor(container, ctx) {
         closeDraft();
         return;
       }
-      const roadWidthHandle = target?.closest?.('[data-road-width-side][data-owner]');
-      if (roadWidthHandle && canWrite) {
-        const id = roadWidthHandle.getAttribute('data-owner');
-        const index = Number(roadWidthHandle.getAttribute('data-road-index'));
-        const side = roadWidthHandle.getAttribute('data-road-width-side');
-        const el = resolve(doc, id);
-        if (el) {
-          const points = getPathPoints(el);
-          const profile = parseRoadProfile(el, points);
-          const prevSide = el.getAttribute(`data-road-width-${side}`);
-          state.drag = {
-            kind: 'road-width',
-            id,
-            index,
-            side,
-            last: v,
-            prevProfile: serializeRoadProfile(profile),
-            prevSide,
-            profile,
-          };
-        }
-        return;
-      }
     }
-    // Handle curve handle dragging for roads/pathways
-    const curveHandle = target?.closest?.('[data-index].curve-handle');
-    if (curveHandle && state.curveMode && canWrite) {
-      const index = Number(curveHandle.getAttribute('data-index'));
-      state.drag = { kind: 'curve-handle', index, last: v };
+    const roadWidthHandle = target?.closest?.('[data-road-width-side][data-owner]');
+    if (roadWidthHandle && canWrite) {
+      const id = roadWidthHandle.getAttribute('data-owner');
+      const index = Number(roadWidthHandle.getAttribute('data-road-index'));
+      const side = roadWidthHandle.getAttribute('data-road-width-side');
+      const el = resolve(doc, id);
+      if (el) {
+        const points = getPathPoints(el);
+        const profile = parseRoadProfile(el, points);
+        const prevSide = el.getAttribute(`data-road-width-${side}`);
+        state.drag = {
+          kind: 'road-width',
+          id,
+          index,
+          side,
+          last: v,
+          prevProfile: serializeRoadProfile(profile),
+          prevSide,
+          profile,
+        };
+      }
       return;
     }
-
+    const roadCurveHandle = target?.closest?.('[data-road-curve-side][data-owner]');
+    if (roadCurveHandle && canWrite) {
+      const id = roadCurveHandle.getAttribute('data-owner');
+      const element = resolve(doc, id);
+      if (element) {
+        const side = roadCurveHandle.getAttribute('data-road-curve-side');
+        const segment = Number(roadCurveHandle.getAttribute('data-road-curve-segment'));
+        const points = getPathPoints(element);
+        const boundaries = roadBoundaryPoints(points, parseRoadProfile(element, points));
+        const curves = parseRoadEdgeCurves(element, points.length - 1);
+        if (!curves[side][segment])
+          curves[side][segment] = defaultCurve(
+            boundaries[side][segment],
+            boundaries[side][segment + 1],
+          );
+        state.drag = {
+          kind: 'road-curve',
+          id,
+          side,
+          segment,
+          control: Number(roadCurveHandle.getAttribute('data-road-curve-control')),
+          curves,
+          previous: element.getAttribute('data-road-edge-curves'),
+          last: v,
+        };
+      }
+      return;
+    }
+    const shapeCurveHandle = target?.closest?.('[data-shape-curve-edge][data-owner]');
+    if (shapeCurveHandle && canWrite) {
+      const id = shapeCurveHandle.getAttribute('data-owner');
+      const element = resolve(doc, id);
+      if (element) {
+        const points = getClosedShapePoints(element);
+        const edge = Number(shapeCurveHandle.getAttribute('data-shape-curve-edge'));
+        const curves = parseCurveEdges(element, points.length);
+        if (!curves[edge])
+          curves[edge] = defaultShapeCurve(points[edge], points[(edge + 1) % points.length]);
+        state.drag = {
+          kind: 'shape-curve',
+          id,
+          edge,
+          control: Number(shapeCurveHandle.getAttribute('data-shape-curve-control')),
+          curves,
+          points,
+        };
+      }
+      return;
+    }
+    // Handle legacy draft curve handle dragging.
     const graveSideHandle = target?.closest?.('[data-grave-side].grave-side-handle');
     if (graveSideHandle && canWrite && state.selectedRow) {
       const graveIndex = Number(graveSideHandle.getAttribute('data-grave-side'));
@@ -1368,7 +1452,21 @@ export function mountEditor(container, ctx) {
     const d = state.drag;
     if (state.draft) scheduleOverlayRender();
     if (!d) return;
-    if (d.kind === 'road-width' && canWrite) {
+    if (d.kind === 'road-curve' && canWrite) {
+      const curve = d.curves[d.side][d.segment];
+      const control = d.control === 0 ? 'c1' : 'c2';
+      curve[control] = { x: v.x, y: v.y };
+      const element = resolve(doc, d.id);
+      element?.setAttribute('data-road-edge-curves', serializeRoadEdgeCurves(d.curves));
+      d.last = v;
+      scheduleOverlayRender();
+    } else if (d.kind === 'shape-curve' && canWrite) {
+      const curve = d.curves[d.edge];
+      const control = d.control === 0 ? 'c1' : 'c2';
+      curve[control] = { x: v.x, y: v.y };
+      d.last = v;
+      scheduleOverlayRender();
+    } else if (d.kind === 'road-width' && canWrite) {
       const el = resolve(doc, d.id);
       if (!el) return;
       const points = getPathPoints(el);
@@ -1405,14 +1503,6 @@ export function mountEditor(container, ctx) {
       d.widths[d.graveIndex] = cumulative - before;
       d.widths[d.graveIndex + 1] = pair - d.widths[d.graveIndex];
       state.graves = getGraveLayout(row, d.widths.length, d.widths).graves;
-      d.last = v;
-      scheduleOverlayRender();
-    } else if (d.kind === 'curve-handle' && canWrite) {
-      // Update curve handle position
-      const dx = v.x - d.last.x;
-      const dy = v.y - d.last.y;
-      state.curveHandles[d.index].x += dx;
-      state.curveHandles[d.index].y += dy;
       d.last = v;
       scheduleOverlayRender();
     } else if (d.kind === 'vertex' && canWrite) {
@@ -1479,7 +1569,30 @@ export function mountEditor(container, ctx) {
 
   function onUp() {
     if (state.drag) {
-      if (state.drag.kind === 'road-width' && canWrite) {
+      if (state.drag.kind === 'road-curve' && canWrite) {
+        const d = state.drag;
+        const next = serializeRoadEdgeCurves(d.curves);
+        commit(
+          {
+            label: t('roadCurve'),
+            do(target) {
+              resolve(target, d.id)?.setAttribute('data-road-edge-curves', next);
+            },
+            undo(target) {
+              const element = resolve(target, d.id);
+              if (!element) return;
+              if (d.previous === null) element.removeAttribute('data-road-edge-curves');
+              else element.setAttribute('data-road-edge-curves', d.previous);
+            },
+          },
+          { skipPanels: false },
+        );
+      } else if (state.drag.kind === 'shape-curve' && canWrite) {
+        const d = state.drag;
+        commit(setCurveEdgeCommand(doc, d.id, d.edge, d.curves[d.edge], t('curveEdge')), {
+          skipPanels: false,
+        });
+      } else if (state.drag.kind === 'road-width' && canWrite) {
         const d = state.drag;
         const nextProfile = serializeRoadProfile(d.profile);
         commit(
@@ -1562,11 +1675,6 @@ export function mountEditor(container, ctx) {
   function closeDraft() {
     if (!state.draft || state.draft.length < minDraftPoints()) return;
     state.draftClosed = true;
-    // Initialize curve handles for roads/pathways
-    if ((state.tool === 'road' || state.tool === 'pathway') && state.draft.length >= 2) {
-      state.curveMode = true;
-      state.curveHandles = initializeCurveHandles(state.draft);
-    }
     // Handle scale calibration tool completion
     if (state.tool === 'scale' && state.draft.length >= 2) {
       void finishScaleCalibration();
@@ -2019,25 +2127,6 @@ export function mountEditor(container, ctx) {
     dialog.showModal();
     updatePreview();
     latInput.focus();
-  }
-
-  /**
-   * Initialize control points for Bezier curves (one per segment).
-   * @param {Array<{x: number, y: number}>} points
-   * @returns {Array<{x: number, y: number}>}
-   */
-  function initializeCurveHandles(points) {
-    const handles = [];
-    for (let i = 0; i < points.length - 1; i++) {
-      const p1 = points[i];
-      const p2 = points[i + 1];
-      // Place handle at midpoint, slightly perpendicular to line
-      handles.push({
-        x: (p1.x + p2.x) / 2,
-        y: (p1.y + p2.y) / 2,
-      });
-    }
-    return handles;
   }
 
   /** Cache of loaded background/tile HTMLImageElements for pixel sampling. */
@@ -3289,15 +3378,28 @@ export function mountEditor(container, ctx) {
       } else if (panels.isFeature(node)) {
         children.push(...panels.featurePanel(node));
       }
+      if (['road', 'pathway'].includes(node.getAttribute('data-kind'))) {
+        children.push(roadCurvePanel(node));
+      }
+      if (
+        (node.nodeName === 'polygon' || isCurvedShape(node)) &&
+        !['line', 'row'].includes(node.getAttribute('data-kind'))
+      ) {
+        children.push(shapeCurvePanel(node));
+      }
       if (supportsNotes(node)) children.push(noteEditor(node));
-      if (node.nodeName === 'polygon' && node.getAttribute('data-kind') === 'section') {
+      if (
+        (node.nodeName === 'polygon' || isCurvedShape(node)) &&
+        node.getAttribute('data-kind') === 'section'
+      ) {
         children.push(relabelForm(node));
       }
       if (node.nodeName === 'path' && canWrite) {
         children.push(convertForm());
       }
-      if (node.nodeName === 'polygon' && state.vertex !== null) {
-        const p = getPoints(node)[state.vertex];
+      if ((node.nodeName === 'polygon' || isCurvedShape(node)) && state.vertex !== null) {
+        const shapePoints = isCurvedShape(node) ? getClosedShapePoints(node) : getPoints(node);
+        const p = shapePoints[state.vertex];
         if (!p) {
           state.vertex = null;
           children.push(el('p', { text: t('error'), class: 'error' }));
@@ -3339,7 +3441,7 @@ export function mountEditor(container, ctx) {
               el('button', {
                 type: 'button',
                 text: t('deleteSelected') + ' (kärki)',
-                disabled: canWrite && getPoints(node).length > 3 ? undefined : '',
+                disabled: canWrite && shapePoints.length > 3 ? undefined : '',
                 onclick: () => deleteSelection(),
               }),
             ]),
@@ -3368,7 +3470,72 @@ export function mountEditor(container, ctx) {
   }
 
   function supportsNotes(node) {
-    return node?.nodeName === 'polygon' && NOTE_POLYGON_KINDS.has(node.getAttribute('data-kind'));
+    return (
+      (node?.nodeName === 'polygon' || isCurvedShape(node)) &&
+      NOTE_POLYGON_KINDS.has(node.getAttribute('data-kind'))
+    );
+  }
+
+  function roadCurvePanel(node) {
+    const points = getPathPoints(node);
+    const curves = parseRoadEdgeCurves(node, Math.max(0, points.length - 1));
+    const buttons = [];
+    for (const side of ['left', 'right']) {
+      curves[side].forEach((curve, index) => {
+        if (!curve) return;
+        buttons.push(
+          el('button', {
+            type: 'button',
+            text: t('roadSideStraight', { side: t(`roadSide.${side}`), n: index + 1 }),
+            disabled: canWrite ? undefined : '',
+            onclick: () => {
+              const next = structuredClone(curves);
+              next[side][index] = null;
+              commit(
+                setAttributesCommand(
+                  doc,
+                  node.getAttribute('id'),
+                  { 'data-road-edge-curves': serializeRoadEdgeCurves(next) },
+                  t('roadStraight'),
+                ),
+              );
+            },
+          }),
+        );
+      });
+    }
+    if (!buttons.length) {
+      buttons.push(el('p', { class: 'hint', text: t('roadCurveHint') }));
+    }
+    return el('fieldset', { class: 'curve-panel' }, [
+      el('legend', { text: t('roadCurves') }),
+      ...buttons,
+    ]);
+  }
+
+  function shapeCurvePanel(node) {
+    const points = getClosedShapePoints(node);
+    const curves = parseCurveEdges(node, points.length);
+    const buttons = [];
+    curves.forEach((curve, index) => {
+      if (!curve) return;
+      buttons.push(
+        el('button', {
+          type: 'button',
+          text: t('shapeSideStraight', { n: index + 1 }),
+          disabled: canWrite ? undefined : '',
+          onclick: () =>
+            commit(setCurveEdgeCommand(doc, node.getAttribute('id'), index, null, t('straighten'))),
+        }),
+      );
+    });
+    if (!buttons.length) {
+      buttons.push(el('p', { class: 'hint', text: t('shapeCurveHint') }));
+    }
+    return el('fieldset', { class: 'curve-panel' }, [
+      el('legend', { text: t('curvedSides') }),
+      ...buttons,
+    ]);
   }
 
   function noteEditor(node) {
@@ -4251,6 +4418,13 @@ export function mountEditor(container, ctx) {
       'feature:waterSource': t('kindWaterSource'),
       'feature:trashCan': t('kindTrashCan'),
       'feature:infoScreen': t('kindInfoScreen'),
+      'feature:area:parkingLot': t('areaKind.parkingLot'),
+      'feature:area:gravel': t('areaKind.gravel'),
+      'feature:area:rock': t('areaKind.rock'),
+      'feature:area:asphalt': t('areaKind.asphalt'),
+      'feature:area:grass': t('areaKind.grass'),
+      'feature:area:bush': t('areaKind.bush'),
+      'feature:area:wall': t('areaKind.wall'),
       'feature:path': t('kindArea'),
     };
     const colorControls = previewCategories.map((category) => {
@@ -4264,6 +4438,30 @@ export function mountEditor(container, ctx) {
           state.color = color.value;
           applyPresentation();
         },
+      });
+      const fill = el('input', {
+        type: 'color',
+        value: state.fill,
+        'aria-label': `${label}: ${t('previewFill')}`,
+        oninput: () => {
+          state.fill = fill.value;
+          applyPresentation();
+        },
+      });
+      const texture = el(
+        'select',
+        { 'aria-label': `${label}: ${t('previewTexture')}` },
+        PREVIEW_TEXTURES.map((value) =>
+          el('option', {
+            value,
+            text: t(`texture.${value}`),
+            selected: state.texture === value ? '' : undefined,
+          }),
+        ),
+      );
+      texture.addEventListener('change', () => {
+        state.texture = texture.value;
+        applyPresentation();
       });
       const opacityValue = el('output', { text: `${Math.round(state.opacity * 100)}%` });
       const opacity = el('input', {
@@ -4279,7 +4477,13 @@ export function mountEditor(container, ctx) {
           applyPresentation();
         },
       });
-      return el('label', { class: 'preview-color-control' }, [label, color, opacity, opacityValue]);
+      return el('label', { class: 'preview-color-control' }, [
+        el('strong', { text: label }),
+        el('span', {}, [t('previewColor'), color]),
+        el('span', {}, [t('previewFill'), fill]),
+        el('span', {}, [t('previewTexture'), texture]),
+        el('span', {}, [t('previewOpacity'), opacity, opacityValue]),
+      ]);
     });
     const visibility = previewCategories.map((category) => {
       const checkbox = el('input', {

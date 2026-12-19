@@ -1,5 +1,6 @@
 import { parse, serialize } from './parse.js';
 import { attr, walkElements } from './xml.js';
+import { addDerivedRoadSurfaces } from './roadGeometry.js';
 
 /**
  * Builds the public copy of a map. The input document is not changed.
@@ -41,5 +42,5 @@ export function publicView(doc, { layers, includeBackground = false } = {}) {
     el.removeAttribute('data-slot');
     el.removeAttribute('data-note');
   }
-  return copy;
+  return addDerivedRoadSurfaces(copy);
 }

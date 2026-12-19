@@ -1,6 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  defaultCurve,
+  formatRoadSurfacePath,
+  parseRoadEdgeCurves,
+  roadBoundaryPoints,
+  serializeRoadEdgeCurves,
   serializeRoadProfile,
   variableWidthPolygon,
   parseRoadProfile,
@@ -37,4 +42,47 @@ test('road profile round-trips and preserves manual locks', () => {
   assert.equal(parsed[0].locked, true);
   assert.equal(parsed[0].left, 3.46);
   assert.equal(parsed[0].confidence, 0.75);
+});
+
+test('roadside cubic curves are serialized independently', () => {
+  const curves = {
+    left: [defaultCurve({ x: 0, y: 2 }, { x: 10, y: 4 })],
+    right: [null],
+  };
+  const raw = serializeRoadEdgeCurves(curves);
+  const parsed = parseRoadEdgeCurves(
+    { getAttribute: (name) => (name === 'data-road-edge-curves' ? raw : null) },
+    1,
+  );
+  assert.deepEqual(parsed, {
+    left: [
+      {
+        c1: { x: 3.33, y: 2.67 },
+        c2: { x: 6.67, y: 3.33 },
+      },
+    ],
+    right: [null],
+  });
+});
+
+test('road surface path traverses curved left and right sides independently', () => {
+  const points = [
+    { x: 0, y: 0 },
+    { x: 10, y: 0 },
+  ];
+  const profile = [
+    { x: 0, y: 0, left: 2, right: 3 },
+    { x: 10, y: 0, left: 2, right: 3 },
+  ];
+  const boundaries = roadBoundaryPoints(points, profile);
+  const path = formatRoadSurfacePath(boundaries, {
+    left: [
+      {
+        c1: { x: 3, y: 5 },
+        c2: { x: 7, y: 5 },
+      },
+    ],
+    right: [null],
+  });
+  assert.match(path, /^M0,2C3,5 7,5 10,2L10,-3L0,-3Z$/);
 });

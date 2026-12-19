@@ -95,6 +95,21 @@ sanitised document or throws `SvgError`.
 - `data-place-from` / `data-place-to` (optional, split children only) say which
   places belong to that side.
 
+### Cubic geometry and map areas
+
+- Curved polygon edges use `<path>` with canonical anchor points in
+  `data-shape-points` and one cubic entry per edge in `data-curve-edges`. Each
+  curved entry contains `c1` and `c2` point objects; straight edges use `null`.
+- The `d` attribute is the rendered equivalent of the two metadata attributes.
+  This preserves editable anchors and cubic controls through save and publish.
+- Road centerlines remain canonical `<path>` elements. Their variable-width
+  surface is derived for public display, while each left and right side can
+  independently use a cubic or straight edge through
+  `data-road-edge-curves`.
+- `data-area-kind` further classifies a feature whose `data-kind="area"`. Valid
+  values are `parkingLot`, `gravel`, `rock`, `asphalt`, `grass`, `bush`, and
+  `wall`.
+
 ## Validator rules
 
 Applied on save (as warnings) and on publish (publish refuses on any violation).
@@ -110,6 +125,9 @@ Applied on save (as warnings) and on publish (publish refuses on any violation).
    least 1.
 6. A grave point names an existing `(section, line)`. `data-grave` is an integer
    of at least 1. `data-slot`, when present, is `a` or `b`.
+7. Curved shape metadata contains finite points and one cubic edge entry per
+   anchor. Road edge metadata contains finite cubic arrays for both sides, and
+   `data-area-kind` is one of the supported map-area types.
 
 ## Estimated position
 
@@ -137,8 +155,8 @@ Applied on save (as warnings) and on publish (publish refuses on any violation).
   The midline runs from the lower to the higher end of that axis.
 - `publicView` keeps `data-grave-count`. It is a count, not personal data.
 - Legacy sections stay `<path>` elements so curves stay exact. The validator
-  accepts sections as `path` or `polygon`; only `polygon` sections are
-  vertex-editable.
+  accepts sections as `path` or `polygon`; editor-created cubic paths are
+  anchor- and control-point editable when they carry `data-shape-points`.
 - Grave-code slots are lowercase `a` and `b` only.
 
 ## Grave codes

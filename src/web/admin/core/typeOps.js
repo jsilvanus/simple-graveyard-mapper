@@ -106,7 +106,10 @@ export function convertToPolygonTypeCommand(doc, elementId, kind, featureId = nu
       // Clear geometry-unrelated data attributes
       for (const attr of Array.from(element.attributes)) {
         const name = attr.name;
-        if (name.startsWith('data-') && !['data-color', 'data-midline'].includes(name)) {
+        if (
+          name.startsWith('data-') &&
+          !['data-color', 'data-midline', 'data-shape-points', 'data-curve-edges'].includes(name)
+        ) {
           element.removeAttribute(name);
         }
       }

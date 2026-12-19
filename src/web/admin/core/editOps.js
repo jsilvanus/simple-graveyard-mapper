@@ -11,6 +11,15 @@ import { parsePoints, parsePathCommands } from '../../../shared/svg/geometry.js'
 import { formatNumber } from '../../../shared/svg/numbers.js';
 import { SVG_NAMESPACE, LAYER_KINDS } from '../../../shared/svg/schema.js';
 import { attributeNames, walkElements } from '../../../shared/svg/xml.js';
+import {
+  CURVES_ATTRIBUTE,
+  POINTS_ATTRIBUTE,
+  formatClosedShapePath,
+  getClosedShapePoints,
+  parseCurveEdges,
+  serializeCurveEdges,
+  serializePoints,
+} from '../../../shared/svg/curves.js';
 
 export const MIN_POLYGON_POINTS = 3;
 export const DEFAULT_CONVERT_TOLERANCE = 0.5;
@@ -58,7 +67,10 @@ export function formatPoints(points) {
 
 /** @param {any} el @returns {Point[]} */
 export function getPoints(el) {
-  return parsePoints(el.getAttribute('points'));
+  if (el.nodeName === 'polygon' || el.nodeName === 'polyline') {
+    return parsePoints(el.getAttribute('points'));
+  }
+  return getClosedShapePoints(el);
 }
 
 /**
@@ -69,7 +81,7 @@ export function getPoints(el) {
  * @param {string} label
  * @returns {Command}
  */
-export function setAttributesCommand(doc, ref, changes, label) {
+export function setAttributesCommand(doc, ref, changes, label, mergeKey) {
   const el = mustResolve(doc, ref);
   const prev = {};
   for (const name of Object.keys(changes)) {
@@ -82,7 +94,7 @@ export function setAttributesCommand(doc, ref, changes, label) {
       else node.setAttribute(name, value);
     }
   };
-  return { label, do: apply(changes), undo: apply(prev) };
+  return { label, mergeKey, do: apply(changes), undo: apply(prev) };
 }
 
 /**
@@ -95,10 +107,15 @@ export function setAttributesCommand(doc, ref, changes, label) {
  * @returns {Command}
  */
 export function setPointsCommand(doc, ref, points, label, mergeKey) {
-  const prev = mustResolve(doc, ref).getAttribute('points');
-  const next = formatPoints(points);
-  const apply = (value) => (target) => mustResolve(target, ref).setAttribute('points', value);
-  return { label, mergeKey, do: apply(next), undo: apply(prev) };
+  const element = mustResolve(doc, ref);
+  if (element.nodeName !== 'path' || !element.hasAttribute(POINTS_ATTRIBUTE)) {
+    const prev = element.getAttribute('points');
+    const next = formatPoints(points);
+    const apply = (value) => (target) => mustResolve(target, ref).setAttribute('points', value);
+    return { label, mergeKey, do: apply(next), undo: apply(prev) };
+  }
+  const edges = parseCurveEdges(element, points.length);
+  return setClosedShapeCommand(doc, ref, points, edges, label, mergeKey);
 }
 
 /**
@@ -125,10 +142,17 @@ export function moveVertexCommand(doc, ref, index, to, mergeKey) {
  * @param {Point} at
  */
 export function insertVertexCommand(doc, ref, edgeIndex, at) {
-  const points = getPoints(mustResolve(doc, ref));
+  const element = mustResolve(doc, ref);
+  const points = getPoints(element);
   assertIndex(points, edgeIndex);
   const insertAt = edgeIndex + 1;
   points.splice(insertAt, 0, { x: at.x, y: at.y });
+  if (element.nodeName === 'path' && element.hasAttribute(POINTS_ATTRIBUTE)) {
+    const edges = parseCurveEdges(element, points.length - 1);
+    edges[edgeIndex] = null;
+    edges.splice(insertAt, 0, null);
+    return setClosedShapeCommand(doc, ref, points, edges, 'Lisää kärki');
+  }
   return setPointsCommand(doc, ref, points, 'Lisää kärki');
 }
 
@@ -139,13 +163,77 @@ export function insertVertexCommand(doc, ref, edgeIndex, at) {
  * @param {number} index
  */
 export function deleteVertexCommand(doc, ref, index) {
-  const points = getPoints(mustResolve(doc, ref));
+  const element = mustResolve(doc, ref);
+  const points = getPoints(element);
   assertIndex(points, index);
   if (points.length <= MIN_POLYGON_POINTS) {
     throw new Error(`a polygon needs at least ${MIN_POLYGON_POINTS} points`);
   }
   points.splice(index, 1);
+  if (element.nodeName === 'path' && element.hasAttribute(POINTS_ATTRIBUTE)) {
+    const edges = parseCurveEdges(element, points.length + 1);
+    edges.splice(index, 1);
+    if (edges.length) edges[(index + edges.length - 1) % edges.length] = null;
+    return setClosedShapeCommand(doc, ref, points, edges, 'Poista kärki');
+  }
   return setPointsCommand(doc, ref, points, 'Poista kärki');
+}
+
+/**
+ * Sets a cubic curve on one closed polygon edge. The first edit converts a
+ * polygon to an equivalent path; undo restores its original element type.
+ */
+export function setCurveEdgeCommand(
+  doc,
+  ref,
+  edgeIndex,
+  curve,
+  label = 'Muuta käyräksi',
+  mergeKey,
+) {
+  const element = mustResolve(doc, ref);
+  const points = getPoints(element);
+  assertIndex(points, edgeIndex);
+  const edges = parseCurveEdges(element, points.length);
+  edges[edgeIndex] = curve;
+  return setClosedShapeCommand(doc, ref, points, edges, label, mergeKey);
+}
+
+function setClosedShapeCommand(doc, ref, points, edges, label, mergeKey) {
+  const element = mustResolve(doc, ref);
+  const before = elementSnapshot(element);
+  const after = { ...before };
+  after.nodeName = 'path';
+  after.attributes = { ...before.attributes };
+  delete after.attributes.points;
+  after.attributes[POINTS_ATTRIBUTE] = serializePoints(points);
+  after.attributes[CURVES_ATTRIBUTE] = serializeCurveEdges(edges);
+  after.attributes.d = formatClosedShapePath(points, edges);
+  return {
+    label,
+    mergeKey,
+    do(target) {
+      replaceElementSnapshot(target, ref, after);
+    },
+    undo(target) {
+      replaceElementSnapshot(target, ref, before);
+    },
+  };
+}
+
+function elementSnapshot(element) {
+  const attributes = {};
+  for (const name of attributeNames(element)) attributes[name] = element.getAttribute(name);
+  return { nodeName: element.nodeName, attributes };
+}
+
+function replaceElementSnapshot(doc, ref, snapshot) {
+  const current = mustResolve(doc, ref);
+  const replacement = doc.createElementNS(SVG_NAMESPACE, snapshot.nodeName);
+  for (const [name, value] of Object.entries(snapshot.attributes)) {
+    replacement.setAttribute(name, value);
+  }
+  current.parentNode.replaceChild(replacement, current);
 }
 
 /**
@@ -177,7 +265,57 @@ export function moveElementCommand(doc, ref, dx, dy, mergeKey) {
   }
   if (name === 'path') {
     const d = el.getAttribute('d');
-    return setAttributesCommand(doc, ref, { d: translatePath(d, dx, dy) }, 'Siirrä polkua');
+    const changes = { d: translatePath(d, dx, dy) };
+    const shapePoints = getClosedShapePoints(el);
+    if (shapePoints.length) {
+      changes[POINTS_ATTRIBUTE] = serializePoints(
+        shapePoints.map((point) => ({ x: point.x + dx, y: point.y + dy })),
+      );
+      changes[CURVES_ATTRIBUTE] = serializeCurveEdges(
+        parseCurveEdges(el, shapePoints.length).map((curve) =>
+          curve
+            ? {
+                c1: { x: curve.c1.x + dx, y: curve.c1.y + dy },
+                c2: { x: curve.c2.x + dx, y: curve.c2.y + dy },
+              }
+            : null,
+        ),
+      );
+    }
+    const profileRaw = el.getAttribute('data-road-profile');
+    if (profileRaw) {
+      try {
+        changes['data-road-profile'] = JSON.stringify(
+          JSON.parse(profileRaw).map((point) => ({
+            ...point,
+            x: Number(point.x) + dx,
+            y: Number(point.y) + dy,
+          })),
+        );
+      } catch {
+        // Validation reports malformed metadata independently.
+      }
+    }
+    const roadCurvesRaw = el.getAttribute('data-road-edge-curves');
+    if (roadCurvesRaw) {
+      try {
+        const roadCurves = JSON.parse(roadCurvesRaw);
+        const translate = (curve) =>
+          curve
+            ? {
+                c1: { x: Number(curve.c1.x) + dx, y: Number(curve.c1.y) + dy },
+                c2: { x: Number(curve.c2.x) + dx, y: Number(curve.c2.y) + dy },
+              }
+            : null;
+        changes['data-road-edge-curves'] = JSON.stringify({
+          left: roadCurves.left.map(translate),
+          right: roadCurves.right.map(translate),
+        });
+      } catch {
+        // Validation reports malformed metadata independently.
+      }
+    }
+    return setAttributesCommand(doc, ref, changes, 'Siirrä polkua', mergeKey);
   }
   throw new Error(`cannot move <${name}>`);
 }

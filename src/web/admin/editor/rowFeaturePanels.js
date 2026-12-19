@@ -7,7 +7,7 @@
 
 import { api, ApiError, mapPath } from '../api.js';
 import { t } from '../../shared/i18n/index.js';
-import { SVG_NAMESPACE } from '../../../shared/svg/schema.js';
+import { MAP_AREA_KINDS, SVG_NAMESPACE } from '../../../shared/svg/schema.js';
 import {
   createFeatureElementCommand,
   createRowCommand,
@@ -28,7 +28,6 @@ import {
 } from '../core/editOps.js';
 import { setColorCommand } from '../core/colorOps.js';
 import { convertToPolygonTypeCommand, convertToPolylineTypeCommand } from '../core/typeOps.js';
-import { formatBezierPath } from '../core/geometry.js';
 import { serializeRoadProfile } from '../core/roadGeometry.js';
 import { moveAvailability, reorderPlan } from './photoOrder.js';
 import { walkElements } from '../../../shared/svg/xml.js';
@@ -241,7 +240,6 @@ export function createRowFeaturePanels(deps) {
             return (msg.textContent = t(isPathway ? 'pathwayNeedsPoints' : 'roadNeedsPoints'));
           try {
             const id = getNextRoadId(deps.doc(), kind);
-            const curveHandles = deps.curveHandles();
             const cmd = createRoadCommand(deps.doc(), {
               kind,
               points,
@@ -249,7 +247,6 @@ export function createRowFeaturePanels(deps) {
               name: hasName.querySelector('input[type="checkbox"]').checked
                 ? name.value.trim()
                 : null,
-              curveHandles: curveHandles && curveHandles.length > 0 ? curveHandles : null,
               widthLeft: Number(leftWidth.value),
               widthRight: Number(rightWidth.value),
               confidence: proposal?.road ? proposal.confidence : 1,
@@ -325,6 +322,17 @@ export function createRowFeaturePanels(deps) {
       'aria-label': t('featureColor'),
       style: kind === 'note' ? '' : 'display: none;',
     });
+    const areaKind = el(
+      'select',
+      { 'aria-label': t('mapAreaKind') },
+      MAP_AREA_KINDS.map((value) =>
+        el('option', {
+          value,
+          text: t(`areaKind.${value}`),
+          selected: (feature?.areaKind ?? 'parkingLot') === value ? '' : undefined,
+        }),
+      ),
+    );
     const msg = el('p', { class: 'error', role: 'alert' });
     const body = () => ({
       name: name.value.trim(),
@@ -354,6 +362,16 @@ export function createRowFeaturePanels(deps) {
               if (kind === 'note' && feature.elementId) {
                 deps.commit(setColorCommand(deps.doc(), feature.elementId, color.value));
               }
+              if (kind === 'area' && feature.elementId) {
+                deps.commit(
+                  setAttributesCommand(
+                    deps.doc(),
+                    feature.elementId,
+                    { 'data-area-kind': areaKind.value },
+                    t('mapAreaKind'),
+                  ),
+                );
+              }
               await deps.refreshFeatures();
               showBanner(t('featureSaved'));
               return;
@@ -373,6 +391,16 @@ export function createRowFeaturePanels(deps) {
             if (kind === 'note') {
               deps.commit(setColorCommand(deps.doc(), element.id, color.value));
             }
+            if (kind === 'area') {
+              deps.commit(
+                setAttributesCommand(
+                  deps.doc(),
+                  element.id,
+                  { 'data-area-kind': areaKind.value },
+                  t('mapAreaKind'),
+                ),
+              );
+            }
             await deps.refreshFeatures();
             deps.afterChange({ selection: element.id, clearDraft: true });
           } catch (err) {
@@ -383,6 +411,7 @@ export function createRowFeaturePanels(deps) {
       [
         el('label', {}, [t('featureName'), name]),
         el('label', {}, [t('featureDescription'), description]),
+        ...(kind === 'area' ? [el('label', {}, [t('mapAreaKind'), areaKind])] : []),
         ...(kind === 'building' ? [el('label', {}, [t('featureUrl'), url])] : []),
         ...(kind === 'note' ? [el('label', {}, [t('featureColor'), color])] : []),
         el('label', {}, [temporary, ' ' + t('featureTemporary')]),
@@ -438,6 +467,7 @@ export function createRowFeaturePanels(deps) {
     if (polygonTypes.includes(currentKind)) {
       for (const target of polygonTypes) {
         if (target !== currentKind) {
+          if (node.hasAttribute('data-shape-points') && target === 'row') continue;
           const labelKey = `convertTo${target.charAt(0).toUpperCase() + target.slice(1)}`;
           conversions.push(
             el('button', {
@@ -696,7 +726,11 @@ export function createRowFeaturePanels(deps) {
     const feature = deps.features().find((f) => f.id === featureId);
     if (!feature) return [el('p', { text: t('featureUnsaved') })];
     const elementId = node.getAttribute('id');
-    const form = featureForm(feature.kind, { ...feature, elementId });
+    const form = featureForm(feature.kind, {
+      ...feature,
+      elementId,
+      areaKind: node.getAttribute('data-area-kind') ?? undefined,
+    });
     const photos = el(
       'ul',
       { class: 'photos' },
@@ -855,11 +889,11 @@ export function createRowFeaturePanels(deps) {
   /**
    * Create a road/pathway element in the appropriate layer.
    * @param {any} doc
-   * @param {{ kind: string, points: Point[], id: number, name: string | null, curveHandles?: Point[], widthLeft?: number, widthRight?: number, confidence?: number, profile?: any[] }} opts
+   * @param {{ kind: string, points: Point[], id: number, name: string | null, widthLeft?: number, widthRight?: number, confidence?: number, profile?: any[] }} opts
    */
   function createRoadCommand(
     doc,
-    { kind = 'road', points, id, name, curveHandles, widthLeft, widthRight, confidence, profile },
+    { kind = 'road', points, id, name, widthLeft, widthRight, confidence, profile },
   ) {
     const isPathway = kind === 'pathway';
     const layerName = isPathway ? 'pathways' : 'roads';
@@ -904,15 +938,7 @@ export function createRowFeaturePanels(deps) {
             ),
           );
 
-          let pathData;
-          if (curveHandles && curveHandles.length > 0) {
-            pathData = formatBezierPath(points, curveHandles);
-            // Store control points for future editing
-            node.setAttribute('data-curve-handles', JSON.stringify(curveHandles));
-          } else {
-            pathData = formatRoadPath(points);
-          }
-          node.setAttribute('d', pathData);
+          node.setAttribute('d', formatRoadPath(points));
         }
         layer.appendChild(node);
       },

@@ -52,6 +52,22 @@ export const MAP_VIEW_CSS = `
 }
 .sm-svg [data-kind="section"] { fill: rgba(0, 0, 0, 0.03); stroke: #8a8a84; }
 .sm-svg [data-kind="line"] { fill: rgba(26, 95, 180, 0.05); stroke: #5b7f9e; }
+.sm-svg [data-kind="area"] { fill: rgba(95, 127, 82, 0.22); stroke: #4f6f52; }
+.sm-svg [data-area-kind="parkingLot"],
+.sm-svg [data-area-kind="asphalt"] { fill: rgba(105, 110, 116, 0.28); stroke: #676b70; }
+.sm-svg [data-area-kind="gravel"] { fill: rgba(185, 172, 132, 0.34); stroke: #77715e; }
+.sm-svg [data-area-kind="rock"] { fill: rgba(126, 119, 111, 0.3); stroke: #55514c; }
+.sm-svg [data-area-kind="grass"] { fill: rgba(100, 149, 82, 0.28); stroke: #477548; }
+.sm-svg [data-area-kind="bush"] { fill: rgba(70, 118, 61, 0.35); stroke: #315d36; }
+.sm-svg [data-area-kind="wall"] { fill: rgba(124, 113, 103, 0.34); stroke: #4f4944; }
+.sm-svg [data-derived-role="surface"][data-kind="road"] {
+  fill: rgba(184, 168, 138, 0.7);
+  stroke: #75684f;
+}
+.sm-svg [data-derived-role="surface"][data-kind="pathway"] {
+  fill: rgba(203, 191, 176, 0.7);
+  stroke: #8d8171;
+}
 .sm-svg .sm-row-label {
   fill: #173f5f;
   stroke: #ffffff;
