@@ -150,6 +150,138 @@ export function formatRoadPolygon(points) {
   return points.map((point) => formatPoint(point)).join(' ');
 }
 
+export function readRoadCenterlineSegments(data) {
+  const segments = [];
+  let start = null;
+  let current = { x: 0, y: 0 };
+  for (const { cmd, args } of parsePathCommands(data)) {
+    const relative = cmd === cmd.toLowerCase();
+    const kind = cmd.toUpperCase();
+    const absolute = (index) => ({
+      x: relative ? current.x + args[index] : args[index],
+      y: relative ? current.y + args[index + 1] : args[index + 1],
+    });
+    if (kind === 'M') {
+      current = absolute(0);
+      start = { ...current };
+      continue;
+    }
+    if (kind === 'L') {
+      for (let index = 0; index + 1 < args.length; index += 2) {
+        const end = absolute(index);
+        segments.push({ start: { ...current }, end, cubic: null });
+        current = end;
+      }
+      continue;
+    }
+    if (kind === 'H') {
+      for (const value of args) {
+        const end = { x: relative ? current.x + value : value, y: current.y };
+        segments.push({ start: { ...current }, end, cubic: null });
+        current = end;
+      }
+      continue;
+    }
+    if (kind === 'V') {
+      for (const value of args) {
+        const end = { x: current.x, y: relative ? current.y + value : value };
+        segments.push({ start: { ...current }, end, cubic: null });
+        current = end;
+      }
+      continue;
+    }
+    if (kind === 'Q') {
+      for (let index = 0; index + 3 < args.length; index += 4) {
+        const control = {
+          x: relative ? current.x + args[index] : args[index],
+          y: relative ? current.y + args[index + 1] : args[index + 1],
+        };
+        const end = {
+          x: relative ? current.x + args[index + 2] : args[index + 2],
+          y: relative ? current.y + args[index + 3] : args[index + 3],
+        };
+        segments.push({
+          start: { ...current },
+          end,
+          cubic: {
+            c1: {
+              x: current.x + ((control.x - current.x) * 2) / 3,
+              y: current.y + ((control.y - current.y) * 2) / 3,
+            },
+            c2: {
+              x: end.x + ((control.x - end.x) * 2) / 3,
+              y: end.y + ((control.y - end.y) * 2) / 3,
+            },
+          },
+        });
+        current = end;
+      }
+      continue;
+    }
+    if (kind === 'C') {
+      for (let index = 0; index + 5 < args.length; index += 6) {
+        const c1 = {
+          x: relative ? current.x + args[index] : args[index],
+          y: relative ? current.y + args[index + 1] : args[index + 1],
+        };
+        const c2 = {
+          x: relative ? current.x + args[index + 2] : args[index + 2],
+          y: relative ? current.y + args[index + 3] : args[index + 3],
+        };
+        const end = {
+          x: relative ? current.x + args[index + 4] : args[index + 4],
+          y: relative ? current.y + args[index + 5] : args[index + 5],
+        };
+        segments.push({ start: { ...current }, end, cubic: { c1, c2 } });
+        current = end;
+      }
+      continue;
+    }
+    if (kind === 'Z' && start) {
+      if (Math.hypot(current.x - start.x, current.y - start.y) > 0.0001) {
+        segments.push({ start: { ...current }, end: start, cubic: null });
+      }
+      current = start;
+    }
+  }
+  return segments;
+}
+
+function centerlinePoints(segments) {
+  if (!segments.length) return [];
+  const points = [{ ...segments[0].start }];
+  for (const segment of segments) points.push({ ...segment.end });
+  return points;
+}
+
+function cubicDerivatives(segment) {
+  if (!segment.cubic)
+    return {
+      start: { x: segment.end.x - segment.start.x, y: segment.end.y - segment.start.y },
+      end: { x: segment.end.x - segment.start.x, y: segment.end.y - segment.start.y },
+    };
+  return {
+    start: {
+      x: 3 * (segment.cubic.c1.x - segment.start.x),
+      y: 3 * (segment.cubic.c1.y - segment.start.y),
+    },
+    end: {
+      x: 3 * (segment.end.x - segment.cubic.c2.x),
+      y: 3 * (segment.end.y - segment.cubic.c2.y),
+    },
+  };
+}
+
+function derivativeNormal(vector) {
+  const length = Math.hypot(vector.x, vector.y);
+  if (!length) return { x: 0, y: 0 };
+  return { x: -vector.y / length, y: vector.x / length };
+}
+
+function offsetPoint(point, normal, distance) {
+  return { x: point.x + normal.x * distance, y: point.y + normal.y * distance };
+}
+
 export function addDerivedRoadSurfaces(doc) {
   const NS = doc.documentElement.namespaceURI || 'http://www.w3.org/2000/svg';
   for (const layer of Array.from(doc.documentElement.childNodes)) {
@@ -159,10 +291,37 @@ export function addDerivedRoadSurfaces(doc) {
     for (const road of Array.from(layer.childNodes)) {
       if (road.nodeType !== 1 || road.nodeName !== 'path') continue;
       if (road.getAttribute('data-derived-role') === 'surface') continue;
-      const points = readPathPoints(road.getAttribute('d'));
+      const segments = readRoadCenterlineSegments(road.getAttribute('d'));
+      const points = centerlinePoints(segments);
       if (points.length < 2) continue;
-      const boundaries = roadBoundaryPoints(points, parseRoadProfile(road, points));
+      const profile = parseRoadProfile(road, points);
+      const boundaries = roadBoundaryPoints(points, profile);
       const curves = parseRoadEdgeCurves(road, points.length - 1);
+      for (let index = 0; index < segments.length; index++) {
+        const segment = segments[index];
+        if (!segment.cubic) continue;
+        const widthBefore = interpolateProfileAt(points, profile, index);
+        const widthAfter = interpolateProfileAt(points, profile, index + 1);
+        const derivatives = cubicDerivatives(segment);
+        for (const side of ['left', 'right']) {
+          if (curves[side][index]) continue;
+          const sign = side === 'left' ? 1 : -1;
+          const beforeWidth = side === 'left' ? widthBefore?.left : widthBefore?.right;
+          const afterWidth = side === 'left' ? widthAfter?.left : widthAfter?.right;
+          curves[side][index] = {
+            c1: offsetPoint(
+              segment.cubic.c1,
+              derivativeNormal(derivatives.start),
+              sign * (beforeWidth ?? 2),
+            ),
+            c2: offsetPoint(
+              segment.cubic.c2,
+              derivativeNormal(derivatives.end),
+              sign * (afterWidth ?? 2),
+            ),
+          };
+        }
+      }
       const surface = doc.createElementNS(NS, 'path');
       surface.setAttribute('d', formatRoadSurfacePath(boundaries, curves));
       surface.setAttribute('data-kind', road.getAttribute('data-kind') || kind.slice(0, -1));
@@ -208,35 +367,6 @@ function interpolateRoadProfile(points, profile, index, defaultWidth) {
     right: start.right + (end.right - start.right) * ratio,
     confidence: start.confidence + ((end.confidence ?? 1) - (start.confidence ?? 1)) * ratio,
   };
-}
-
-function readPathPoints(data) {
-  const points = [];
-  let current = { x: 0, y: 0 };
-  for (const { cmd, args } of parsePathCommands(data)) {
-    const relative = cmd === cmd.toLowerCase();
-    const kind = cmd.toUpperCase();
-    const offsets = {
-      M: 0,
-      L: 0,
-      Q: 2,
-      S: 2,
-      C: 4,
-      T: 0,
-    };
-    const endpointOffset = offsets[kind];
-    const size = kind === 'C' ? 6 : kind === 'Q' || kind === 'S' ? 4 : 2;
-    if (endpointOffset !== undefined) {
-      for (let index = 0; index + endpointOffset + 1 < args.length; index += size) {
-        current = {
-          x: (relative ? current.x : 0) + args[index + endpointOffset],
-          y: (relative ? current.y : 0) + args[index + endpointOffset + 1],
-        };
-        points.push({ ...current });
-      }
-    }
-  }
-  return points;
 }
 
 function distanceToSegment(start, end, point) {

@@ -300,6 +300,7 @@ export function mountEditor(container, ctx) {
     onPointerDown: onDown,
     onPointerMove: onMove,
     onPointerUp: onUp,
+    onPointerCancel: onCancel,
     onViewChange: () => {
       updateStatus();
       positionFloatingRowForm();
@@ -1226,6 +1227,7 @@ export function mountEditor(container, ctx) {
         const points = getPathPoints(el);
         const profile = parseRoadProfile(el, points);
         const prevSide = el.getAttribute(`data-road-width-${side}`);
+        const prevProfileRaw = el.getAttribute('data-road-profile');
         state.drag = {
           kind: 'road-width',
           id,
@@ -1233,6 +1235,7 @@ export function mountEditor(container, ctx) {
           side,
           last: v,
           prevProfile: serializeRoadProfile(profile),
+          prevProfileRaw,
           prevSide,
           profile,
         };
@@ -1567,6 +1570,29 @@ export function mountEditor(container, ctx) {
     }
   }
 
+  function onCancel() {
+    const drag = state.drag;
+    if (!drag) return;
+    if (drag.kind === 'road-curve') {
+      const element = resolve(doc, drag.id);
+      if (element) {
+        if (drag.previous === null) element.removeAttribute('data-road-edge-curves');
+        else element.setAttribute('data-road-edge-curves', drag.previous);
+      }
+    } else if (drag.kind === 'road-width') {
+      const element = resolve(doc, drag.id);
+      if (element) {
+        if (drag.prevProfileRaw === null) element.removeAttribute('data-road-profile');
+        else element.setAttribute('data-road-profile', drag.prevProfileRaw);
+        if (drag.prevSide === null) element.removeAttribute(`data-road-width-${drag.side}`);
+        else element.setAttribute(`data-road-width-${drag.side}`, drag.prevSide);
+      }
+    }
+    state.drag = null;
+    scheduleOverlayRender();
+    render();
+  }
+
   function onUp() {
     if (state.drag) {
       if (state.drag.kind === 'road-curve' && canWrite) {
@@ -1608,7 +1634,8 @@ export function mountEditor(container, ctx) {
             undo(target) {
               const el = resolve(target, d.id);
               if (el) {
-                el.setAttribute('data-road-profile', d.prevProfile);
+                if (d.prevProfileRaw === null) el.removeAttribute('data-road-profile');
+                else el.setAttribute('data-road-profile', d.prevProfileRaw);
                 if (d.prevSide === null) el.removeAttribute(`data-road-width-${d.side}`);
                 else el.setAttribute(`data-road-width-${d.side}`, d.prevSide);
               }

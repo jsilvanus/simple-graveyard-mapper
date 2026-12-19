@@ -9,6 +9,7 @@ import {
   serializeRoadProfile,
   variableWidthPolygon,
   parseRoadProfile,
+  readRoadCenterlineSegments,
 } from '../../src/web/admin/core/roadGeometry.js';
 
 test('variable-width road polygon produces two asymmetric offset edges', () => {
@@ -85,4 +86,15 @@ test('road surface path traverses curved left and right sides independently', ()
     right: [null],
   });
   assert.match(path, /^M0,2C3,5 7,5 10,2L10,-3L0,-3Z$/);
+});
+
+test('legacy quadratic road centerlines are converted to cubic segments', () => {
+  const segments = readRoadCenterlineSegments('M0,0Q5,10 10,0');
+  assert.equal(segments.length, 1);
+  assert.deepEqual(segments[0].start, { x: 0, y: 0 });
+  assert.deepEqual(segments[0].end, { x: 10, y: 0 });
+  assert.ok(Math.abs(segments[0].cubic.c1.x - 10 / 3) < 1e-10);
+  assert.ok(Math.abs(segments[0].cubic.c1.y - 20 / 3) < 1e-10);
+  assert.ok(Math.abs(segments[0].cubic.c2.x - 20 / 3) < 1e-10);
+  assert.ok(Math.abs(segments[0].cubic.c2.y - 20 / 3) < 1e-10);
 });
