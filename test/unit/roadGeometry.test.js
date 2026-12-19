@@ -87,7 +87,6 @@ test('road surface path traverses curved left and right sides independently', ()
   });
   assert.match(path, /^M0,2C3,5 7,5 10,2L10,-3L0,-3Z$/);
 });
-
 test('legacy quadratic road centerlines are converted to cubic segments', () => {
   const segments = readRoadCenterlineSegments('M0,0Q5,10 10,0');
   assert.equal(segments.length, 1);

@@ -93,7 +93,6 @@ test('publicView materializes curved road surfaces from the canonical centerline
   assert.equal(surface.getAttribute('d'), 'M0,2C3,4 7,4 10,2L10,-2L0,-2Z');
   assert.equal(input.getElementsByTagName('path').length, 1);
 });
-
 test('publicView preserves legacy quadratic road centerline curvature', () => {
   const input = parse(`<svg xmlns="http://www.w3.org/2000/svg" data-sigma-schema="1">
     <g id="roads" data-layer="roads">
