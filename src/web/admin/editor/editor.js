@@ -839,6 +839,8 @@ export function mountEditor(container, ctx) {
         c.setAttribute('cy', String(p.y));
         c.setAttribute('r', String(4 / z));
         c.setAttribute('class', i === 0 ? 'handle first' : 'handle');
+        c.setAttribute('data-draft-index', String(i));
+        c.style.cursor = 'move';
         canvas.overlay.append(c);
       });
     }
@@ -1291,6 +1293,19 @@ export function mountEditor(container, ctx) {
       }
       return;
     }
+    const draftHandle = target?.closest?.('[data-draft-index]');
+    if (draftHandle && canWrite && state.draft) {
+      const index = Number(draftHandle.getAttribute('data-draft-index'));
+      if (Number.isInteger(index) && state.draft[index]) {
+        state.drag = {
+          kind: 'draft-vertex',
+          index,
+          last: v,
+          original: { ...state.draft[index] },
+        };
+        return;
+      }
+    }
     // Handle legacy draft curve handle dragging.
     const graveSideHandle = target?.closest?.('[data-grave-side].grave-side-handle');
     if (graveSideHandle && canWrite && state.selectedRow) {
@@ -1455,7 +1470,13 @@ export function mountEditor(container, ctx) {
     const d = state.drag;
     if (state.draft) scheduleOverlayRender();
     if (!d) return;
-    if (d.kind === 'road-curve' && canWrite) {
+    if (d.kind === 'draft-vertex' && canWrite) {
+      const scene = snapScene(null);
+      const point = snapWithInk(v, scene);
+      state.draft[d.index] = { x: point.x, y: point.y };
+      d.last = v;
+      scheduleOverlayRender();
+    } else if (d.kind === 'road-curve' && canWrite) {
       const curve = d.curves[d.side][d.segment];
       const control = d.control === 0 ? 'c1' : 'c2';
       curve[control] = { x: v.x, y: v.y };
@@ -1587,6 +1608,8 @@ export function mountEditor(container, ctx) {
         if (drag.prevSide === null) element.removeAttribute(`data-road-width-${drag.side}`);
         else element.setAttribute(`data-road-width-${drag.side}`, drag.prevSide);
       }
+    } else if (drag.kind === 'draft-vertex' && state.draft?.[drag.index]) {
+      state.draft[drag.index] = { ...drag.original };
     }
     state.drag = null;
     scheduleOverlayRender();
