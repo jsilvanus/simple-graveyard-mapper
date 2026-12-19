@@ -32,6 +32,15 @@ import { serializeRoadProfile } from '../core/roadGeometry.js';
 import { moveAvailability, reorderPlan } from './photoOrder.js';
 import { walkElements } from '../../../shared/svg/xml.js';
 
+export function findLayerByName(doc, layerName) {
+  const root = doc?.documentElement;
+  if (!root) return null;
+  for (const element of [root, ...walkElements(root)]) {
+    if (element.getAttribute?.('data-layer') === layerName) return element;
+  }
+  return null;
+}
+
 /** @param {string} tag @param {Record<string, any>} [attrs] @param {any[]} [children] */
 function el(tag, attrs = {}, children = []) {
   const node = document.createElement(tag);
@@ -936,7 +945,7 @@ export function createRowFeaturePanels(deps) {
     return {
       label: isPathway ? t('pathwayAdd') : t('roadAdd'),
       do(target) {
-        const layer = target.documentElement.querySelector(`[data-layer="${layerName}"]`);
+        const layer = findLayerByName(target, layerName);
         if (!layer) throw new Error(`${layerName} layer not found`);
 
         if (!node) {
