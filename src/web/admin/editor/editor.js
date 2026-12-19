@@ -27,6 +27,7 @@ import {
 import { getPathPoints } from '../core/geometry.js';
 import {
   defaultCurve,
+  formatRoadCenterline,
   formatRoadSurfacePath,
   parseRoadEdgeCurves,
   parseRoadProfile,
@@ -157,6 +158,38 @@ function composite(label, commands) {
       for (const c of [...commands].reverse()) c.undo(doc);
     },
   };
+}
+
+function setRoadGeometryCommand(doc, ref, { points, profile, curves }, label, mergeKey) {
+  const element = resolve(doc, ref);
+  if (!element) throw new Error(`element not found: ${ref}`);
+  if (!points || points.length < 2) throw new Error('a road needs at least 2 center points');
+  const names = [
+    'd',
+    'data-road-profile',
+    'data-road-edge-curves',
+    'data-road-width-left',
+    'data-road-width-right',
+  ];
+  const previous = Object.fromEntries(
+    names.map((name) => [name, element.hasAttribute(name) ? element.getAttribute(name) : null]),
+  );
+  const next = {
+    d: formatRoadCenterline(points),
+    'data-road-profile': serializeRoadProfile(profile),
+    'data-road-edge-curves': serializeRoadEdgeCurves(curves),
+    'data-road-width-left': String(profile[0]?.left ?? 4),
+    'data-road-width-right': String(profile[0]?.right ?? 4),
+  };
+  const apply = (values) => (target) => {
+    const node = resolve(target, ref);
+    if (!node) return;
+    for (const [name, value] of Object.entries(values)) {
+      if (value === null) node.removeAttribute(name);
+      else node.setAttribute(name, value);
+    }
+  };
+  return { label, mergeKey, do: apply(next), undo: apply(previous) };
 }
 
 /**
@@ -770,6 +803,37 @@ export function mountEditor(container, ctx) {
           canvas.overlay.append(surface);
         }
         if (state.selection === node.getAttribute('id')) {
+          points.forEach((point, index) => {
+            const center = document.createElementNS(NS, 'circle');
+            center.setAttribute('cx', String(point.x));
+            center.setAttribute('cy', String(point.y));
+            center.setAttribute('r', String(5 / z));
+            center.setAttribute(
+              'class',
+              state.vertex === index
+                ? 'handle road-center-handle active'
+                : 'handle road-center-handle',
+            );
+            center.setAttribute('data-road-center-index', String(index));
+            center.setAttribute('data-owner', node.getAttribute('id') ?? '');
+            canvas.overlay.append(center);
+            if (canWrite && index < points.length - 1) {
+              const next = points[index + 1];
+              const midpoint = {
+                x: (point.x + next.x) / 2,
+                y: (point.y + next.y) / 2,
+              };
+              const edge = document.createElementNS(NS, 'circle');
+              edge.setAttribute('cx', String(midpoint.x));
+              edge.setAttribute('cy', String(midpoint.y));
+              edge.setAttribute('r', String(3 / z));
+              edge.setAttribute('class', 'handle road-edge-midpoint');
+              edge.setAttribute('data-road-edge-index', String(index));
+              edge.setAttribute('data-owner', node.getAttribute('id') ?? '');
+              edge.setAttribute('title', t('insertVertex'));
+              canvas.overlay.append(edge);
+            }
+          });
           profile.forEach((p, index) => {
             for (const side of [
               { key: 'left', sign: 1 },
@@ -1248,6 +1312,69 @@ export function mountEditor(container, ctx) {
         return;
       }
     }
+    const roadCenterHandle = target?.closest?.('[data-road-center-index][data-owner]');
+    if (roadCenterHandle && canWrite) {
+      const id = roadCenterHandle.getAttribute('data-owner');
+      const index = Number(roadCenterHandle.getAttribute('data-road-center-index'));
+      const element = resolve(doc, id);
+      if (element) {
+        state.selection = id;
+        state.vertex = index;
+        state.selectedHandle = null;
+        state.drag = { kind: 'road-center', id, index, last: v };
+        render();
+        renderPanels();
+        return;
+      }
+    }
+    const roadEdgeHandle = target?.closest?.('[data-road-edge-index][data-owner]');
+    if (roadEdgeHandle && canWrite) {
+      const id = roadEdgeHandle.getAttribute('data-owner');
+      const edgeIndex = Number(roadEdgeHandle.getAttribute('data-road-edge-index'));
+      const element = resolve(doc, id);
+      if (element) {
+        const points = getPathPoints(element);
+        const p1 = points[edgeIndex];
+        const p2 = points[edgeIndex + 1];
+        if (p1 && p2) {
+          const midpoint = { x: (p1.x + p2.x) / 2, y: (p1.y + p2.y) / 2 };
+          const scene = snapScene(id);
+          const snapped = snapWithInk(midpoint, scene);
+          const nextPoints = points.slice();
+          nextPoints.splice(edgeIndex + 1, 0, snapped);
+          const profile = parseRoadProfile(element, points);
+          const p1Profile = profile[edgeIndex] ?? profile[0];
+          const p2Profile = profile[edgeIndex + 1] ?? profile[profile.length - 1];
+          const midProfile = {
+            x: snapped.x,
+            y: snapped.y,
+            left: p1Profile && p2Profile ? (p1Profile.left + p2Profile.left) / 2 : 4,
+            right: p1Profile && p2Profile ? (p1Profile.right + p2Profile.right) / 2 : 4,
+            confidence:
+              p1Profile && p2Profile ? (p1Profile.confidence + p2Profile.confidence) / 2 : 1,
+            locked: false,
+          };
+          const nextProfile = profile.slice();
+          nextProfile.splice(edgeIndex + 1, 0, midProfile);
+          const curves = parseRoadEdgeCurves(element, points.length - 1);
+          curves.left.splice(edgeIndex, 1, null, null);
+          curves.right.splice(edgeIndex, 1, null, null);
+          commit(
+            setRoadGeometryCommand(
+              doc,
+              id,
+              { points: nextPoints, profile: nextProfile, curves },
+              t('insertVertex'),
+            ),
+          );
+          state.selection = id;
+          state.vertex = edgeIndex + 1;
+          render();
+          renderPanels();
+          return;
+        }
+      }
+    }
     const roadSurface = target?.closest?.('[data-source-road][data-kind]');
     if (roadSurface && state.tool === 'select') {
       const id = roadSurface.getAttribute('data-source-road');
@@ -1548,7 +1675,35 @@ export function mountEditor(container, ctx) {
     const d = state.drag;
     if (state.draft) scheduleOverlayRender();
     if (!d) return;
-    if (d.kind === 'draft-vertex' && canWrite) {
+    if (d.kind === 'road-center' && canWrite) {
+      const element = resolve(doc, d.id);
+      if (!element) return;
+      const points = getPathPoints(element);
+      if (!points[d.index]) return;
+      const scene = snapScene(d.id);
+      const point = snapWithInk(v, scene);
+      const profile = parseRoadProfile(element, points);
+      points[d.index] = point;
+      profile[d.index] = {
+        ...(profile[d.index] ?? { left: 4, right: 4, confidence: 1, locked: false }),
+        x: point.x,
+        y: point.y,
+      };
+      const curves = parseRoadEdgeCurves(element, points.length - 1);
+      commitWithCascade(
+        setRoadGeometryCommand(
+          doc,
+          d.id,
+          { points, profile, curves },
+          'Siirrä tien keskipistettä',
+          `road-center:${d.id}:${d.index}`,
+        ),
+        d.id,
+        { mergeSync: d.id, skipPanels: true },
+      );
+      d.last = v;
+      scheduleOverlayRender();
+    } else if (d.kind === 'draft-vertex' && canWrite) {
       const scene = snapScene(null);
       const point = snapWithInk(v, scene);
       state.draft[d.index] = { x: point.x, y: point.y };
@@ -2501,13 +2656,10 @@ export function mountEditor(container, ctx) {
 
     // Collect from roads and pathways (paths) - only for road/pathway tools
     if (state.tool === 'road' || state.tool === 'pathway') {
-      // Determine which path kinds this tool should snap to
-      const allowedKinds = state.tool === 'pathway' ? ['road', 'pathway'] : ['road'];
-
       for (const node of walkElements(doc.documentElement)) {
         if (node.nodeName !== 'path') continue;
         const kind = node.getAttribute('data-kind');
-        if (!allowedKinds.includes(kind)) continue;
+        if (!['road', 'pathway'].includes(kind)) continue;
 
         const layer = nearestLayer(node);
         if (!layer || state.locked.has(layer) || state.visible[layer] === false) continue;
@@ -2635,6 +2787,38 @@ export function mountEditor(container, ctx) {
 
   function nudge(dx, dy) {
     if (!canWrite) return;
+    const selected = resolve(doc, state.selection);
+    if (
+      selected &&
+      ['road', 'pathway'].includes(selected.getAttribute('data-kind')) &&
+      state.vertex !== null
+    ) {
+      const points = getPathPoints(selected);
+      if (!points[state.vertex]) return;
+      points[state.vertex] = {
+        x: points[state.vertex].x + dx,
+        y: points[state.vertex].y + dy,
+      };
+      const profile = parseRoadProfile(selected, getPathPoints(selected));
+      profile[state.vertex] = {
+        ...(profile[state.vertex] ?? { left: 4, right: 4, confidence: 1, locked: false }),
+        x: points[state.vertex].x,
+        y: points[state.vertex].y,
+      };
+      const curves = parseRoadEdgeCurves(selected, points.length - 1);
+      commitWithCascade(
+        setRoadGeometryCommand(
+          doc,
+          state.selection,
+          { points, profile, curves },
+          'Siirrä tien keskipistettä',
+          `road-center:${state.selection}:${state.vertex}`,
+        ),
+        state.selection,
+        { mergeSync: state.selection },
+      );
+      return;
+    }
     if (state.vertex !== null) {
       const pts = getPoints(resolve(doc, state.selection));
       const p = pts[state.vertex];
@@ -2663,6 +2847,49 @@ export function mountEditor(container, ctx) {
   function deleteSelection() {
     if (!canWrite || !state.selection) return;
     const node = resolve(doc, state.selection);
+    if (
+      node &&
+      ['road', 'pathway'].includes(node.getAttribute('data-kind')) &&
+      state.vertex !== null
+    ) {
+      const points = getPathPoints(node);
+      if (points.length <= 2) {
+        showBanner(t('roadNeedsPoints'));
+        return;
+      }
+      if (!points[state.vertex]) return;
+      const oldPointCount = points.length;
+      points.splice(state.vertex, 1);
+      const oldProfile = parseRoadProfile(node, getPathPoints(node));
+      oldProfile.splice(state.vertex, 1);
+      const curves = parseRoadEdgeCurves(node, oldPointCount - 1);
+      if (state.vertex === 0) {
+        curves.left.splice(0, 1);
+        curves.right.splice(0, 1);
+      } else if (state.vertex >= points.length) {
+        curves.left.splice(curves.left.length - 1, 1);
+        curves.right.splice(curves.right.length - 1, 1);
+      } else {
+        curves.left.splice(state.vertex - 1, 2, null);
+        curves.right.splice(state.vertex - 1, 2, null);
+      }
+      try {
+        commit(
+          setRoadGeometryCommand(
+            doc,
+            state.selection,
+            { points, profile: oldProfile, curves },
+            'Poista tien keskipiste',
+          ),
+        );
+        state.vertex = null;
+        render();
+        renderPanels();
+      } catch (err) {
+        showBanner(err.message);
+      }
+      return;
+    }
     if (state.vertex !== null && node?.nodeName === 'polygon') {
       try {
         commit(deleteVertexCommand(doc, state.selection, state.vertex));

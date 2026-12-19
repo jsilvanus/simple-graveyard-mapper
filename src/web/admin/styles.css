@@ -465,6 +465,23 @@ button.linkish {
   pointer-events: none;
   opacity: 0.75;
 }
+.overlay .road-center-handle {
+  fill: #fff;
+  stroke: #7c3aed;
+  cursor: move;
+}
+.overlay .road-center-handle.active {
+  fill: #7c3aed;
+  stroke: #fff;
+}
+.overlay .road-edge-midpoint {
+  fill: #7c3aed;
+  opacity: 0.55;
+  cursor: copy;
+}
+.overlay .road-edge-midpoint:hover {
+  opacity: 1;
+}
 .overlay .road-curve-handle {
   fill: #ffe4e6;
   stroke: #e11d48;
