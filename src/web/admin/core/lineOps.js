@@ -678,7 +678,7 @@ export function setGraveStartEdgeCommand(doc, id, edgeIndex) {
     return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
   };
   const start = midpoint(edgeIndex);
-  let endEdge = (edgeIndex + 1) % pts.length;
+  let endEdge = pts.length === 4 ? (edgeIndex + 2) % pts.length : (edgeIndex + 1) % pts.length;
   let farthest = -1;
   for (let i = 0; i < pts.length; i++) {
     if (i === edgeIndex) continue;

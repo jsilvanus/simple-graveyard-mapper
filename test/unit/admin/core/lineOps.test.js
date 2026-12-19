@@ -253,6 +253,23 @@ test('setGraveStartEdgeCommand makes the chosen side the grave numbering start',
   assert.equal(estimatePlace(index(doc).lines[0], 1).point.x, 10);
 });
 
+test('setGraveStartEdgeCommand uses the opposite edge for a trapezoid', () => {
+  const doc = parse(BASE);
+  const trapezoid = [
+    { x: 0, y: 0 },
+    { x: 0, y: 10 },
+    { x: 6, y: 9 },
+    { x: 6, y: 0 },
+  ];
+  const history = createHistory();
+  history.execute(createRowCommand(doc, { section: 'II', line: 15, points: trapezoid }), doc);
+  const row = resolve(doc, 'l-II-15-single');
+  history.execute(setGraveStartEdgeCommand(doc, row.getAttribute('id'), 1), doc);
+
+  assert.equal(row.getAttribute('data-start'), '1');
+  assert.equal(row.getAttribute('data-end'), '3');
+});
+
 test('ticks match estimatePlace for the same row', () => {
   const { doc } = docWithRow();
   const row = resolve(doc, 'l-II-12-single');
