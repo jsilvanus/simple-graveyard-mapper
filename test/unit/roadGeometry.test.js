@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   defaultCurve,
+  formatRoadCenterline,
   formatRoadSurfacePath,
   parseRoadEdgeCurves,
   roadBoundaryPoints,
@@ -11,6 +12,17 @@ import {
   parseRoadProfile,
   readRoadCenterlineSegments,
 } from '../../src/web/admin/core/roadGeometry.js';
+
+test('road centerline formats a movable polyline', () => {
+  assert.equal(
+    formatRoadCenterline([
+      { x: 0, y: 1 },
+      { x: 10.5, y: 20 },
+      { x: 30, y: 40 },
+    ]),
+    'M0,1L10.5,20L30,40',
+  );
+});
 
 test('variable-width road polygon produces two asymmetric offset edges', () => {
   const points = [

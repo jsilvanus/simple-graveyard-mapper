@@ -150,6 +150,14 @@ export function formatRoadPolygon(points) {
   return points.map((point) => formatPoint(point)).join(' ');
 }
 
+export function formatRoadCenterline(points) {
+  if (!Array.isArray(points) || points.length < 2) return '';
+  return `M${formatPoint(points[0])}${points
+    .slice(1)
+    .map((point) => `L${formatPoint(point)}`)
+    .join('')}`;
+}
+
 export function readRoadCenterlineSegments(data) {
   const segments = [];
   let start = null;
