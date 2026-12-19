@@ -1244,6 +1244,19 @@ export function mountEditor(container, ctx) {
       }
       return;
     }
+    const draftHandle = target?.closest?.('[data-draft-index]');
+    if (draftHandle && canWrite && state.draft) {
+      const index = Number(draftHandle.getAttribute('data-draft-index'));
+      if (Number.isInteger(index) && state.draft[index]) {
+        state.drag = {
+          kind: 'draft-vertex',
+          index,
+          last: v,
+          original: { ...state.draft[index] },
+        };
+        return;
+      }
+    }
     const roadCurveHandle = target?.closest?.('[data-road-curve-side][data-owner]');
     if (roadCurveHandle && canWrite) {
       const id = roadCurveHandle.getAttribute('data-owner');
@@ -1292,19 +1305,6 @@ export function mountEditor(container, ctx) {
         };
       }
       return;
-    }
-    const draftHandle = target?.closest?.('[data-draft-index]');
-    if (draftHandle && canWrite && state.draft) {
-      const index = Number(draftHandle.getAttribute('data-draft-index'));
-      if (Number.isInteger(index) && state.draft[index]) {
-        state.drag = {
-          kind: 'draft-vertex',
-          index,
-          last: v,
-          original: { ...state.draft[index] },
-        };
-        return;
-      }
     }
     // Handle legacy draft curve handle dragging.
     const graveSideHandle = target?.closest?.('[data-grave-side].grave-side-handle');

@@ -287,20 +287,27 @@ export async function findVersion(client, graveyardId, versionNo) {
 }
 
 /**
- * Parsed document for a reference: 'working' or a version number. A missing
- * working copy reads as the empty map.
+ * Parsed document for a reference: 'working', a draft, or a published version.
+ * A missing working copy reads as the empty map.
  *
  * @param {import('pg').PoolClient} client
  * @param {string} graveyardId
- * @param {'working' | number} ref
+ * @param {'working' | number | `draft:${number}` | `version:${number}`} ref
  */
 export async function loadDocument(client, graveyardId, ref) {
   if (ref === 'working') {
     const working = await findWorking(client, graveyardId);
     return inspectStored(working ? working.svg : emptyMapSvg()).doc;
   }
-  const version = await findVersion(client, graveyardId, ref);
-  if (!version) throw new HttpError(404, `Version ${ref} not found`);
+  if (typeof ref === 'string' && ref.startsWith('draft:')) {
+    const draftNo = Number(ref.slice('draft:'.length));
+    const draft = await findDraft(client, graveyardId, draftNo);
+    if (!draft) throw new HttpError(404, `Draft ${draftNo} not found`);
+    return inspectStored(draft.svg).doc;
+  }
+  const versionNo = typeof ref === 'string' ? Number(ref.slice('version:'.length)) : ref;
+  const version = await findVersion(client, graveyardId, versionNo);
+  if (!version) throw new HttpError(404, `Version ${versionNo} not found`);
   return inspectStored(version.svg).doc;
 }
 
@@ -309,16 +316,23 @@ async function loadSvg(client, graveyardId, ref) {
     const working = await findWorking(client, graveyardId);
     return working ? working.svg : emptyMapSvg();
   }
-  const version = await findVersion(client, graveyardId, ref);
-  if (!version) throw new HttpError(404, `Version ${ref} not found`);
+  if (typeof ref === 'string' && ref.startsWith('draft:')) {
+    const draftNo = Number(ref.slice('draft:'.length));
+    const draft = await findDraft(client, graveyardId, draftNo);
+    if (!draft) throw new HttpError(404, `Draft ${draftNo} not found`);
+    return draft.svg;
+  }
+  const versionNo = typeof ref === 'string' ? Number(ref.slice('version:'.length)) : ref;
+  const version = await findVersion(client, graveyardId, versionNo);
+  if (!version) throw new HttpError(404, `Version ${versionNo} not found`);
   return version.svg;
 }
 
 /**
  * @param {import('pg').PoolClient} client
  * @param {string} graveyardId
- * @param {'working' | number} from
- * @param {'working' | number} to
+ * @param {'working' | number | `draft:${number}` | `version:${number}`} from
+ * @param {'working' | number | `draft:${number}` | `version:${number}`} to
  */
 export async function diffRefs(client, graveyardId, from, to) {
   const a = await loadDocument(client, graveyardId, from);
