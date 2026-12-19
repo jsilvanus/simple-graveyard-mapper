@@ -271,6 +271,7 @@ export function createRowFeaturePanels(deps) {
       {
         onsubmit: (e) => {
           e.preventDefault();
+          if (!deps.canEditRoad?.(kind)) return (msg.textContent = t('layerLocked'));
           if (!points || points.length < 2)
             return (msg.textContent = t(isPathway ? 'pathwayNeedsPoints' : 'roadNeedsPoints'));
           try {

@@ -256,6 +256,14 @@ export function mountEditor(container, ctx) {
     workingBaseSvg: /** @type {string | null} */ (null),
   };
 
+  function roadLayerForKind(kind) {
+    return kind === 'pathway' ? 'pathways' : 'roads';
+  }
+
+  function isRoadEditable(kind) {
+    return canWrite && !state.locked.has(roadLayerForKind(kind));
+  }
+
   // Throttle overlay rendering during drag operations to maintain smooth performance
   let overlayRenderScheduled = false;
   function scheduleOverlayRender() {
@@ -280,6 +288,7 @@ export function mountEditor(container, ctx) {
     features: () => state.features,
     commit,
     canWrite,
+    canEditRoad: (kind) => isRoadEditable(kind),
     refreshFeatures,
     afterChange,
     showBanner,
@@ -803,107 +812,112 @@ export function mountEditor(container, ctx) {
           canvas.overlay.append(surface);
         }
         if (state.selection === node.getAttribute('id')) {
-          points.forEach((point, index) => {
-            const center = document.createElementNS(NS, 'circle');
-            center.setAttribute('cx', String(point.x));
-            center.setAttribute('cy', String(point.y));
-            center.setAttribute('r', String(5 / z));
-            center.setAttribute(
-              'class',
-              state.vertex === index
-                ? 'handle road-center-handle active'
-                : 'handle road-center-handle',
-            );
-            center.setAttribute('data-road-center-index', String(index));
-            center.setAttribute('data-owner', node.getAttribute('id') ?? '');
-            canvas.overlay.append(center);
-            if (canWrite && index < points.length - 1) {
-              const next = points[index + 1];
-              const midpoint = {
-                x: (point.x + next.x) / 2,
-                y: (point.y + next.y) / 2,
-              };
-              const edge = document.createElementNS(NS, 'circle');
-              edge.setAttribute('cx', String(midpoint.x));
-              edge.setAttribute('cy', String(midpoint.y));
-              edge.setAttribute('r', String(3 / z));
-              edge.setAttribute('class', 'handle road-edge-midpoint');
-              edge.setAttribute('data-road-edge-index', String(index));
-              edge.setAttribute('data-owner', node.getAttribute('id') ?? '');
-              edge.setAttribute('title', t('insertVertex'));
-              canvas.overlay.append(edge);
-            }
-          });
-          profile.forEach((p, index) => {
-            for (const side of [
-              { key: 'left', sign: 1 },
-              { key: 'right', sign: -1 },
-            ]) {
-              const prev = points[Math.max(0, index - 1)];
-              const next = points[Math.min(points.length - 1, index + 1)];
-              const dx = next.x - prev.x;
-              const dy = next.y - prev.y;
-              const length = Math.hypot(dx, dy);
-              if (!length) continue;
-              const nx = -dy / length;
-              const ny = dx / length;
-              const handlePoint = {
-                x: p.x + nx * p[side.key] * side.sign,
-                y: p.y + ny * p[side.key] * side.sign,
-              };
-              const axis = document.createElementNS(NS, 'line');
-              axis.setAttribute('x1', String(p.x));
-              axis.setAttribute('y1', String(p.y));
-              axis.setAttribute('x2', String(handlePoint.x));
-              axis.setAttribute('y2', String(handlePoint.y));
-              axis.setAttribute('class', 'road-width-axis');
-              canvas.overlay.append(axis);
-              const handle = document.createElementNS(NS, 'circle');
-              handle.setAttribute('cx', String(handlePoint.x));
-              handle.setAttribute('cy', String(handlePoint.y));
-              handle.setAttribute('r', String(4 / z));
-              handle.setAttribute('class', 'handle road-width-handle');
-              handle.setAttribute('data-road-width-side', side.key);
-              handle.setAttribute('data-road-index', String(index));
-              handle.setAttribute('data-owner', node.getAttribute('id') ?? '');
-              const selected =
-                state.selectedHandle?.kind === 'road-width' &&
-                state.selectedHandle.id === node.getAttribute('id') &&
-                state.selectedHandle.index === index &&
-                state.selectedHandle.side === side.key;
-              if (selected) handle.setAttribute('class', 'handle road-width-handle is-selected');
-              canvas.overlay.append(handle);
-            }
-          });
-          for (const side of ['left', 'right']) {
-            for (let index = 0; index < boundaries[side].length - 1; index++) {
-              const curve =
-                edgeCurves[side][index] ??
-                defaultCurve(boundaries[side][index], boundaries[side][index + 1]);
-              for (const [controlIndex, point] of [
-                [0, curve.c1],
-                [1, curve.c2],
+          const editableRoad = isRoadEditable(kind);
+          if (editableRoad)
+            points.forEach((point, index) => {
+              const center = document.createElementNS(NS, 'circle');
+              center.setAttribute('cx', String(point.x));
+              center.setAttribute('cy', String(point.y));
+              center.setAttribute('r', String(5 / z));
+              center.setAttribute(
+                'class',
+                state.vertex === index
+                  ? 'handle road-center-handle active'
+                  : 'handle road-center-handle',
+              );
+              center.setAttribute('data-road-center-index', String(index));
+              center.setAttribute('data-owner', node.getAttribute('id') ?? '');
+              canvas.overlay.append(center);
+              if (canWrite && index < points.length - 1) {
+                const next = points[index + 1];
+                const midpoint = {
+                  x: (point.x + next.x) / 2,
+                  y: (point.y + next.y) / 2,
+                };
+                const edge = document.createElementNS(NS, 'circle');
+                edge.setAttribute('cx', String(midpoint.x));
+                edge.setAttribute('cy', String(midpoint.y));
+                edge.setAttribute('r', String(3 / z));
+                edge.setAttribute('class', 'handle road-edge-midpoint');
+                edge.setAttribute('data-road-edge-index', String(index));
+                edge.setAttribute('data-owner', node.getAttribute('id') ?? '');
+                edge.setAttribute('title', t('insertVertex'));
+                canvas.overlay.append(edge);
+              }
+            });
+          if (editableRoad)
+            profile.forEach((p, index) => {
+              for (const side of [
+                { key: 'left', sign: 1 },
+                { key: 'right', sign: -1 },
               ]) {
+                const prev = points[Math.max(0, index - 1)];
+                const next = points[Math.min(points.length - 1, index + 1)];
+                const dx = next.x - prev.x;
+                const dy = next.y - prev.y;
+                const length = Math.hypot(dx, dy);
+                if (!length) continue;
+                const nx = -dy / length;
+                const ny = dx / length;
+                const handlePoint = {
+                  x: p.x + nx * p[side.key] * side.sign,
+                  y: p.y + ny * p[side.key] * side.sign,
+                };
+                const axis = document.createElementNS(NS, 'line');
+                axis.setAttribute('x1', String(p.x));
+                axis.setAttribute('y1', String(p.y));
+                axis.setAttribute('x2', String(handlePoint.x));
+                axis.setAttribute('y2', String(handlePoint.y));
+                axis.setAttribute('class', 'road-width-axis');
+                canvas.overlay.append(axis);
                 const handle = document.createElementNS(NS, 'circle');
-                handle.setAttribute('cx', String(point.x));
-                handle.setAttribute('cy', String(point.y));
-                handle.setAttribute('r', String(3.5 / z));
-                handle.setAttribute('class', 'handle road-curve-handle');
-                handle.setAttribute('data-road-curve-side', side);
-                handle.setAttribute('data-road-curve-segment', String(index));
-                handle.setAttribute('data-road-curve-control', String(controlIndex));
+                handle.setAttribute('cx', String(handlePoint.x));
+                handle.setAttribute('cy', String(handlePoint.y));
+                handle.setAttribute('r', String(4 / z));
+                handle.setAttribute('class', 'handle road-width-handle');
+                handle.setAttribute('data-road-width-side', side.key);
+                handle.setAttribute('data-road-index', String(index));
                 handle.setAttribute('data-owner', node.getAttribute('id') ?? '');
                 const selected =
-                  state.selectedHandle?.kind === 'road-curve' &&
+                  state.selectedHandle?.kind === 'road-width' &&
                   state.selectedHandle.id === node.getAttribute('id') &&
-                  state.selectedHandle.segment === index &&
-                  state.selectedHandle.control === controlIndex &&
-                  state.selectedHandle.side === side;
-                if (selected) handle.setAttribute('class', 'handle road-curve-handle is-selected');
+                  state.selectedHandle.index === index &&
+                  state.selectedHandle.side === side.key;
+                if (selected) handle.setAttribute('class', 'handle road-width-handle is-selected');
                 canvas.overlay.append(handle);
               }
+            });
+          if (editableRoad)
+            for (const side of ['left', 'right']) {
+              for (let index = 0; index < boundaries[side].length - 1; index++) {
+                const curve =
+                  edgeCurves[side][index] ??
+                  defaultCurve(boundaries[side][index], boundaries[side][index + 1]);
+                for (const [controlIndex, point] of [
+                  [0, curve.c1],
+                  [1, curve.c2],
+                ]) {
+                  const handle = document.createElementNS(NS, 'circle');
+                  handle.setAttribute('cx', String(point.x));
+                  handle.setAttribute('cy', String(point.y));
+                  handle.setAttribute('r', String(3.5 / z));
+                  handle.setAttribute('class', 'handle road-curve-handle');
+                  handle.setAttribute('data-road-curve-side', side);
+                  handle.setAttribute('data-road-curve-segment', String(index));
+                  handle.setAttribute('data-road-curve-control', String(controlIndex));
+                  handle.setAttribute('data-owner', node.getAttribute('id') ?? '');
+                  const selected =
+                    state.selectedHandle?.kind === 'road-curve' &&
+                    state.selectedHandle.id === node.getAttribute('id') &&
+                    state.selectedHandle.segment === index &&
+                    state.selectedHandle.control === controlIndex &&
+                    state.selectedHandle.side === side;
+                  if (selected)
+                    handle.setAttribute('class', 'handle road-curve-handle is-selected');
+                  canvas.overlay.append(handle);
+                }
+              }
             }
-          }
         }
       }
     }
@@ -1318,6 +1332,7 @@ export function mountEditor(container, ctx) {
       const index = Number(roadCenterHandle.getAttribute('data-road-center-index'));
       const element = resolve(doc, id);
       if (element) {
+        if (!isRoadEditable(element.getAttribute('data-kind'))) return;
         state.selection = id;
         state.vertex = index;
         state.selectedHandle = null;
@@ -1333,6 +1348,7 @@ export function mountEditor(container, ctx) {
       const edgeIndex = Number(roadEdgeHandle.getAttribute('data-road-edge-index'));
       const element = resolve(doc, id);
       if (element) {
+        if (!isRoadEditable(element.getAttribute('data-kind'))) return;
         const points = getPathPoints(element);
         const p1 = points[edgeIndex];
         const p2 = points[edgeIndex + 1];
@@ -1399,6 +1415,8 @@ export function mountEditor(container, ctx) {
       const id = roadWidthHandle.getAttribute('data-owner');
       const index = Number(roadWidthHandle.getAttribute('data-road-index'));
       const side = roadWidthHandle.getAttribute('data-road-width-side');
+      const element = resolve(doc, id);
+      if (!element || !isRoadEditable(element.getAttribute('data-kind'))) return;
       const matchesSelection =
         state.selectedHandle?.kind === 'road-width' &&
         state.selectedHandle.id === id &&
@@ -1450,6 +1468,7 @@ export function mountEditor(container, ctx) {
       const id = roadCurveHandle.getAttribute('data-owner');
       const element = resolve(doc, id);
       if (element) {
+        if (!isRoadEditable(element.getAttribute('data-kind'))) return;
         const side = roadCurveHandle.getAttribute('data-road-curve-side');
         const segment = Number(roadCurveHandle.getAttribute('data-road-curve-segment'));
         const control = Number(roadCurveHandle.getAttribute('data-road-curve-control'));
@@ -1678,6 +1697,7 @@ export function mountEditor(container, ctx) {
     if (d.kind === 'road-center' && canWrite) {
       const element = resolve(doc, d.id);
       if (!element) return;
+      if (!isRoadEditable(element.getAttribute('data-kind'))) return;
       const points = getPathPoints(element);
       if (!points[d.index]) return;
       const scene = snapScene(d.id);
@@ -1710,10 +1730,11 @@ export function mountEditor(container, ctx) {
       d.last = v;
       scheduleOverlayRender();
     } else if (d.kind === 'road-curve' && canWrite) {
+      const element = resolve(doc, d.id);
+      if (!element || !isRoadEditable(element.getAttribute('data-kind'))) return;
       const curve = d.curves[d.side][d.segment];
       const control = d.control === 0 ? 'c1' : 'c2';
       curve[control] = { x: v.x, y: v.y };
-      const element = resolve(doc, d.id);
       element?.setAttribute('data-road-edge-curves', serializeRoadEdgeCurves(d.curves));
       d.last = v;
       scheduleOverlayRender();
@@ -1726,6 +1747,7 @@ export function mountEditor(container, ctx) {
     } else if (d.kind === 'road-width' && canWrite) {
       const el = resolve(doc, d.id);
       if (!el) return;
+      if (!isRoadEditable(el.getAttribute('data-kind'))) return;
       const points = getPathPoints(el);
       const p = d.profile[d.index];
       if (!p) return;
@@ -1931,6 +1953,14 @@ export function mountEditor(container, ctx) {
   }
 
   function addDraftPoint(v) {
+    if ((state.tool === 'road' || state.tool === 'roadwand') && !isRoadEditable('road')) {
+      showBanner(t('layerLocked'));
+      return;
+    }
+    if (state.tool === 'pathway' && !isRoadEditable('pathway')) {
+      showBanner(t('layerLocked'));
+      return;
+    }
     if (state.draftClosed) return;
     const scene = snapScene(null);
     const p = snapWithInk(v, scene);
@@ -2791,6 +2821,13 @@ export function mountEditor(container, ctx) {
     if (
       selected &&
       ['road', 'pathway'].includes(selected.getAttribute('data-kind')) &&
+      !isRoadEditable(selected.getAttribute('data-kind'))
+    ) {
+      return;
+    }
+    if (
+      selected &&
+      ['road', 'pathway'].includes(selected.getAttribute('data-kind')) &&
       state.vertex !== null
     ) {
       const points = getPathPoints(selected);
@@ -2850,6 +2887,13 @@ export function mountEditor(container, ctx) {
     if (
       node &&
       ['road', 'pathway'].includes(node.getAttribute('data-kind')) &&
+      !isRoadEditable(node.getAttribute('data-kind'))
+    ) {
+      return;
+    }
+    if (
+      node &&
+      ['road', 'pathway'].includes(node.getAttribute('data-kind')) &&
       state.vertex !== null
     ) {
       const points = getPathPoints(node);
@@ -2906,6 +2950,14 @@ export function mountEditor(container, ctx) {
   }
 
   function setTool(tool) {
+    if ((tool === 'road' || tool === 'roadwand') && !isRoadEditable('road')) {
+      showBanner(t('layerLocked'));
+      return;
+    }
+    if (tool === 'pathway' && !isRoadEditable('pathway')) {
+      showBanner(t('layerLocked'));
+      return;
+    }
     state.tool = tool;
     state.selectedHandle = null;
     state.draft = null;
@@ -3263,7 +3315,15 @@ export function mountEditor(container, ctx) {
             'data-tool': tool,
             'aria-pressed': String(state.tool === tool),
             text: t(labelKey),
-            disabled: canWrite ? undefined : '',
+            disabled:
+              canWrite &&
+              (tool === 'road' || tool === 'roadwand'
+                ? isRoadEditable('road')
+                : tool === 'pathway'
+                  ? isRoadEditable('pathway')
+                  : true)
+                ? undefined
+                : '',
             onclick: (event) => {
               event.currentTarget.closest('details')?.removeAttribute('open');
               setTool(tool);
@@ -3840,6 +3900,7 @@ export function mountEditor(container, ctx) {
   function roadCurvePanel(node) {
     const points = getPathPoints(node);
     const curves = parseRoadEdgeCurves(node, Math.max(0, points.length - 1));
+    const editable = isRoadEditable(node.getAttribute('data-kind'));
     const buttons = [];
     for (const side of ['left', 'right']) {
       curves[side].forEach((curve, index) => {
@@ -3848,7 +3909,7 @@ export function mountEditor(container, ctx) {
           el('button', {
             type: 'button',
             text: t('roadSideStraight', { side: t(`roadSide.${side}`), n: index + 1 }),
-            disabled: canWrite ? undefined : '',
+            disabled: editable ? undefined : '',
             onclick: () => {
               const next = structuredClone(curves);
               next[side][index] = null;
