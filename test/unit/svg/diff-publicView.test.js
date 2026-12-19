@@ -75,3 +75,37 @@ test('publicView does not change the input document', () => {
   publicView(input);
   assert.equal(serialize(input), before);
 });
+
+test('publicView materializes curved road surfaces from the canonical centerline', () => {
+  const input = parse(`<svg xmlns="http://www.w3.org/2000/svg" data-sigma-schema="1">
+    <g id="roads" data-layer="roads">
+      <path id="r-1" data-kind="road" d="M0,0L10,0"
+        data-road-profile='[{"x":0,"y":0,"left":2,"right":2},{"x":10,"y":0,"left":2,"right":2}]'
+        data-road-edge-curves='{"left":[{"c1":{"x":3,"y":4},"c2":{"x":7,"y":4}}],"right":[null]}'/>
+    </g>
+  </svg>`);
+  const pub = publicView(input);
+  const surfaces = pub.getElementsByTagName('path');
+  assert.equal(surfaces.length, 2);
+  const surface = [...surfaces].find(
+    (path) => path.getAttribute('data-derived-role') === 'surface',
+  );
+  assert.equal(surface.getAttribute('d'), 'M0,2C3,4 7,4 10,2L10,-2L0,-2Z');
+  assert.equal(input.getElementsByTagName('path').length, 1);
+});
+
+test('publicView preserves legacy quadratic road centerline curvature', () => {
+  const input = parse(`<svg xmlns="http://www.w3.org/2000/svg" data-sigma-schema="1">
+    <g id="roads" data-layer="roads">
+      <path id="r-legacy" data-kind="road" d="M0,0Q5,10 10,0"
+        data-curve-handles='[{"x":5,"y":10}]'
+        data-road-profile='[{"x":0,"y":0,"left":2,"right":2},{"x":10,"y":0,"left":2,"right":2}]'/>
+    </g>
+  </svg>`);
+  const pub = publicView(input);
+  const surface = [...pub.getElementsByTagName('path')].find(
+    (path) => path.getAttribute('data-derived-role') === 'surface',
+  );
+  assert.match(surface.getAttribute('d'), /C/);
+  assert.match(surface.getAttribute('d'), /10,-2/);
+});

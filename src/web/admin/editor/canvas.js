@@ -17,6 +17,7 @@ const SVG_NS = 'http://www.w3.org/2000/svg';
  *   onPointerDown?: (e: PointerEvent, v: Point, target: Element | null) => void,
  *   onPointerMove?: (e: PointerEvent, v: Point) => void,
  *   onPointerUp?: (e: PointerEvent, v: Point) => void,
+ *   onPointerCancel?: (e: PointerEvent) => void,
  *   onViewChange?: (vp: ReturnType<typeof createViewport>) => void,
  * }} CanvasHandlers
  */
@@ -101,8 +102,9 @@ export function createCanvas(host, handlers = {}) {
     handlers.onPointerUp?.(e, toVector(vp, local(e).sx, local(e).sy));
   };
   svg.addEventListener('pointerup', endPointer);
-  svg.addEventListener('pointercancel', () => {
+  svg.addEventListener('pointercancel', (e) => {
     panning = null;
+    handlers.onPointerCancel?.(e);
   });
 
   svg.addEventListener(

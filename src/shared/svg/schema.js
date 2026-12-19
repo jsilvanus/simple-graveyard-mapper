@@ -120,7 +120,10 @@ export const DATA_ATTRIBUTES = [
   'data-grave-widths',
   'data-midline',
   'data-curve-handles',
+  'data-shape-points',
+  'data-curve-edges',
   'data-road-profile',
+  'data-road-edge-curves',
   'data-road-width',
   'data-road-width-left',
   'data-road-width-right',
@@ -133,6 +136,7 @@ export const DATA_ATTRIBUTES = [
   'data-grave',
   'data-slot',
   'data-feature',
+  'data-area-kind',
   'data-id',
   'data-color',
   'data-note',
@@ -151,3 +155,4 @@ export const NUMERIC_ATTRIBUTES = ['points', 'd', 'cx', 'cy', 'r'];
 
 export const LINE_SIDES = ['single', 'a', 'b'];
 export const SLOTS = ['a', 'b'];
+export const MAP_AREA_KINDS = ['parkingLot', 'gravel', 'rock', 'asphalt', 'grass', 'bush', 'wall'];

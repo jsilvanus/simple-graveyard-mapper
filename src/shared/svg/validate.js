@@ -6,11 +6,13 @@ import {
   KIND_LAYER,
   LAYER_KINDS,
   LINE_SIDES,
+  MAP_AREA_KINDS,
   SCHEMA_VERSION,
   SLOTS,
   TEXT_ELEMENTS,
 } from './schema.js';
 import { numberTokens } from './numbers.js';
+import { parsePathCommands } from './geometry.js';
 import { attr, childElements, isBlank, walkElements } from './xml.js';
 
 const ALLOWED_ELEMENT_SET = new Set(ALLOWED_ELEMENTS);
@@ -239,6 +241,58 @@ export function validate(doc) {
     }
   }
 
+  // Curved shapes and independently curved road edges use explicit, finite
+  // cubic control points so the geometry remains lossless after serialization.
+  for (const el of everything) {
+    const id = attr(el, 'id') ?? undefined;
+    const areaKind = attr(el, 'data-area-kind');
+    if (areaKind !== null && !MAP_AREA_KINDS.includes(areaKind)) {
+      err(7, `unknown data-area-kind "${areaKind}"`, id);
+    }
+    if (areaKind !== null && attr(el, 'data-kind') !== 'area') {
+      err(7, 'data-area-kind is only valid on map areas', id);
+    }
+    const rawPoints = attr(el, 'data-shape-points');
+    const rawEdges = attr(el, 'data-curve-edges');
+    if (rawPoints !== null) {
+      const points = jsonArray(rawPoints);
+      if (points === null || points.length < 3 || points.some((point) => !finitePoint(point))) {
+        err(7, 'data-shape-points must contain at least 3 finite points', id);
+      } else if (rawEdges !== null) {
+        const edges = jsonArray(rawEdges);
+        if (
+          edges === null ||
+          edges.length !== points.length ||
+          edges.some((curve) => curve !== null && !finiteCubic(curve))
+        ) {
+          err(7, 'data-curve-edges must contain one finite cubic per shape edge', id);
+        }
+      }
+    } else if (rawEdges !== null) {
+      err(7, 'data-curve-edges requires data-shape-points', id);
+    }
+    const roadCurves = attr(el, 'data-road-edge-curves');
+    if (roadCurves !== null) {
+      let value;
+      try {
+        value = JSON.parse(roadCurves);
+      } catch {
+        value = null;
+      }
+      const segmentCount = Math.max(0, pathPointCount(attr(el, 'd')) - 1);
+      if (
+        !['road', 'pathway'].includes(attr(el, 'data-kind')) ||
+        !Array.isArray(value?.left) ||
+        !Array.isArray(value?.right) ||
+        value.left.length !== value.right.length ||
+        value.left.length !== segmentCount ||
+        [...value.left, ...value.right].some((curve) => curve !== null && !finiteCubic(curve))
+      ) {
+        err(7, 'data-road-edge-curves must contain left and right finite cubic arrays', id);
+      }
+    }
+  }
+
   return { errors, warnings };
 }
 
@@ -254,6 +308,35 @@ function indexAttr(el, name) {
   const value = attr(el, name);
   if (value === null || !INDEX.test(value)) return null;
   return Number(value);
+}
+
+function jsonArray(value) {
+  try {
+    const result = JSON.parse(value);
+    return Array.isArray(result) ? result : null;
+  } catch {
+    return null;
+  }
+}
+
+function finitePoint(point) {
+  return point && Number.isFinite(Number(point.x)) && Number.isFinite(Number(point.y));
+}
+
+function finiteCubic(curve) {
+  return curve && finitePoint(curve.c1) && finitePoint(curve.c2);
+}
+
+function pathPointCount(data) {
+  let count = 0;
+  for (const { cmd, args } of parsePathCommands(data)) {
+    const kind = cmd.toUpperCase();
+    if (kind === 'C') count += Math.floor(args.length / 6);
+    else if (kind === 'Q' || kind === 'S') count += Math.floor(args.length / 4);
+    else if (kind === 'M' || kind === 'L' || kind === 'T') count += Math.floor(args.length / 2);
+    else if (kind === 'H' || kind === 'V') count += args.length;
+  }
+  return count;
 }
 
 function nearestLayer(el) {

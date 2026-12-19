@@ -247,3 +247,28 @@ test('two grave points for one place give a duplicate-grave-point warning', () =
   assert.equal(result.errors.length, 0);
   assert.ok(result.warnings.some((w) => w.rule === 'duplicate-grave-point'));
 });
+
+test('curved shape and road edge metadata is validated', () => {
+  const curved = doc(`<g data-layer="areas">
+    <path id="a-1" data-kind="area" data-area-kind="gravel"
+      data-shape-points='[{"x":0,"y":0},{"x":10,"y":0},{"x":10,"y":10}]'
+      data-curve-edges='[{"c1":{"x":3,"y":2},"c2":{"x":7,"y":2}},null,null]'
+      d="M0,0C3,2 7,2 10,0L10,10L0,0Z"/>
+  </g>`);
+  assert.equal(errorsFor(validate(curved), 7), 0);
+  const invalid = doc(`<g data-layer="areas">
+    <path id="a-2" data-kind="area" data-area-kind="sand"
+      data-shape-points='[{"x":0,"y":0},{"x":10,"y":0},{"x":10,"y":10}]'
+      data-curve-edges='[]'
+      d="M0,0L10,0L10,10Z"/>
+  </g>`);
+  assert.ok(errorsFor(validate(invalid), 7) >= 2);
+
+  const road = doc(`<g data-layer="roads">
+    <path id="r-1" data-kind="road" d="M0,0L10,0"
+      data-road-edge-curves='{"left":[null],"right":[null]}'/>
+  </g>`);
+  assert.equal(errorsFor(validate(road), 7), 0);
+  road.getElementById('r-1').setAttribute('data-road-edge-curves', '{"left":[],"right":[]}');
+  assert.ok(errorsFor(validate(road), 7) >= 1);
+});

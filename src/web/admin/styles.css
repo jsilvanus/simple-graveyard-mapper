@@ -410,6 +410,10 @@ button.linkish {
   stroke-width: 2px;
   pointer-events: stroke;
 }
+.layers path[data-shape-points] {
+  fill: rgba(43, 93, 138, 0.12);
+  pointer-events: visiblePainted;
+}
 .layers .sel {
   stroke: var(--danger);
   stroke-width: 2.5px;
@@ -451,6 +455,29 @@ button.linkish {
   fill: #fff;
   stroke: #b45309;
   cursor: ew-resize;
+}
+.overlay .road-curve-handle {
+  fill: #fff7ed;
+  stroke: #c2410c;
+  cursor: move;
+}
+.overlay .shape-curve-handle {
+  fill: #eef2ff;
+  stroke: #4338ca;
+  cursor: move;
+}
+.overlay .curve-guide {
+  fill: none;
+  stroke: #6366f1;
+  stroke-dasharray: 2 2;
+  pointer-events: none;
+}
+.overlay .shape-curve-preview {
+  fill: rgba(67, 56, 202, 0.08);
+  stroke: #4338ca;
+  stroke-width: 1.5px;
+  vector-effect: non-scaling-stroke;
+  pointer-events: none;
 }
 .road-confidence {
   display: block;
@@ -624,6 +651,19 @@ ul.layers {
   grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr));
   gap: 0.5em;
   margin-bottom: 0.6em;
+}
+.preview-color-control {
+  display: grid;
+  gap: 0.35rem;
+  padding: 0.6rem;
+  border: 1px solid var(--line);
+  border-radius: 0.35rem;
+}
+.preview-color-control > span {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
 }
 .preview-color-control {
   display: grid;
