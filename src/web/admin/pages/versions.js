@@ -24,12 +24,23 @@ export const versionsPage = {
     msg.setAttribute('role', 'status');
     const viewer = document.createElement('div');
     viewer.className = 'stage version-view';
-    const diffBox = document.createElement('div');
-    diffBox.className = 'diff';
     const page = document.createElement('section');
     page.className = 'versions-page';
     const h = document.createElement('h2');
     h.textContent = t('versionsTitle');
+
+    const diffControls = document.createElement('div');
+    diffControls.className = 'version-diff-controls';
+    const diffFrom = document.createElement('select');
+    diffFrom.setAttribute('aria-label', t('diffFrom'));
+    const diffTo = document.createElement('select');
+    diffTo.setAttribute('aria-label', t('diffTo'));
+    const diffButton = button(t('diffButton'), () => compare(diffFrom.value, diffTo.value));
+    const diffLabel = document.createElement('span');
+    diffLabel.textContent = t('diffFrom');
+    const diffToLabel = document.createElement('span');
+    diffToLabel.textContent = t('diffToLabel');
+    diffControls.append(diffLabel, diffFrom, diffToLabel, diffTo, diffButton);
 
     const importInput = document.createElement('input');
     importInput.type = 'file';
@@ -49,7 +60,7 @@ export const versionsPage = {
     headerDiv.style.alignItems = 'center';
     headerDiv.append(h, importButton);
 
-    page.append(headerDiv, msg, list, viewer, diffBox, importInput);
+    page.append(headerDiv, diffControls, msg, list, viewer, importInput);
     container.append(page);
 
     const canvas = createCanvas(viewer);
@@ -62,6 +73,7 @@ export const versionsPage = {
       try {
         const { versions } = await api(`${base}map/versions`, { signal: ctx.signal });
         const { drafts } = await api(`${base}map/drafts`, { signal: ctx.signal });
+        populateDiffControls(versions, drafts);
         list.replaceChildren();
 
         if (versions.length === 0 && drafts.length === 0) {
@@ -121,7 +133,6 @@ export const versionsPage = {
             label.textContent = `${t('versionNo')} ${v.version_no} · ${v.note || '—'} · ${new Date(v.created_at).toLocaleString('fi-FI')} · ${t('by')} ${v.created_by}${latestTag}`;
             if (isLatest) label.style.fontWeight = 'bold';
             const open = button(t('openReadOnly'), () => showVersion(v.version_no));
-            const cmp = button(t('compare'), () => compare(v.version_no));
             const exp = button(t('exportSvg'), async () => {
               try {
                 const { version } = await api(`${base}map/versions/${v.version_no}`, {
@@ -132,7 +143,7 @@ export const versionsPage = {
                 fail(err);
               }
             });
-            row.append(label, open, cmp, exp);
+            row.append(label, open, exp);
             if (canWrite) row.append(button(t('rollback'), () => rollback(v.version_no)));
             row.append(summary(v.summary));
             list.append(row);
@@ -148,7 +159,6 @@ export const versionsPage = {
         const { draft } = await api(`${base}map/drafts/${no}`, { signal: ctx.signal });
         drawDoc(draft.svg);
         msg.textContent = `${t('readOnly')}: ${t('draft')} #${no}`;
-        diffBox.replaceChildren();
       } catch (err) {
         fail(err);
       }
@@ -159,7 +169,6 @@ export const versionsPage = {
         const { version } = await api(`${base}map/versions/${no}`, { signal: ctx.signal });
         drawDoc(version.svg);
         msg.textContent = `${t('readOnly')}: ${t('versionNo')} ${no}`;
-        diffBox.replaceChildren();
       } catch (err) {
         fail(err);
       }
@@ -174,22 +183,100 @@ export const versionsPage = {
       URL.revokeObjectURL(link.href);
     }
 
-    async function compare(no) {
+    function populateDiffControls(versions, drafts) {
+      const previousFrom = diffFrom.value;
+      const previousTo = diffTo.value;
+      diffFrom.replaceChildren();
+      diffTo.replaceChildren();
+
+      for (const draft of drafts) {
+        const option = document.createElement('option');
+        option.value = `draft:${draft.draft_no}`;
+        option.textContent = `${t('draft')} #${draft.draft_no}`;
+        diffFrom.append(option);
+        diffTo.append(option.cloneNode(true));
+      }
+      for (const version of versions) {
+        const option = document.createElement('option');
+        option.value = `version:${version.version_no}`;
+        option.textContent = `${t('versionNo')} ${version.version_no}`;
+        diffFrom.append(option);
+        diffTo.append(option.cloneNode(true));
+      }
+
+      const workingOption = document.createElement('option');
+      workingOption.value = 'working';
+      workingOption.textContent = t('workingCopy');
+      diffTo.append(workingOption);
+
+      if (previousFrom && [...diffFrom.options].some((option) => option.value === previousFrom)) {
+        diffFrom.value = previousFrom;
+      } else if (versions.length > 0) {
+        diffFrom.value = `version:${versions[0].version_no}`;
+      } else if (drafts.length > 0) {
+        diffFrom.value = `draft:${drafts[0].draft_no}`;
+      }
+
+      if (previousTo && [...diffTo.options].some((option) => option.value === previousTo)) {
+        diffTo.value = previousTo;
+      } else {
+        diffTo.value = 'working';
+      }
+    }
+
+    async function compare(from, to) {
       try {
-        const data = await api(`${base}map/diff?from=${no}&to=working`, { signal: ctx.signal });
-        const d = data.diff;
-        drawDoc(data.diff_svg);
-        diffBox.replaceChildren(
-          heading(`${t('versionDiff')}: ${t('versionNo')} ${no} → ${t('compareWorking')}`),
-          legend(),
-          diffList(t('diffAdded'), d.added),
-          diffList(t('diffRemoved'), d.removed),
-          diffList(t('diffChanged'), d.changed),
+        const data = await api(
+          `${base}map/diff?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`,
+          { signal: ctx.signal },
         );
+        const d = data.diff;
+        openDiffDialog(data.diff_svg, d, from, to);
         msg.textContent = '';
       } catch (err) {
         fail(err);
       }
+    }
+
+    function openDiffDialog(svgText, diff, from, to) {
+      const dialog = document.createElement('dialog');
+      dialog.className = 'version-diff-dialog modal-dialog';
+      const title = document.createElement('h2');
+      title.textContent = t('versionDiff');
+      const close = button(t('close'), () => dialog.close());
+      close.className = 'version-diff-close';
+      const header = document.createElement('div');
+      header.className = 'dialog-header';
+      header.append(title, close);
+
+      const subtitle = document.createElement('p');
+      subtitle.className = 'version-diff-subtitle';
+      subtitle.textContent = `${selectedDiffLabel(diffFrom, from)} → ${selectedDiffLabel(diffTo, to)}`;
+
+      const stage = document.createElement('div');
+      stage.className = 'stage version-diff-map';
+      const canvas = createCanvas(stage);
+      drawCanvas(canvas, svgText);
+
+      const changes = document.createElement('aside');
+      changes.className = 'version-diff-list';
+      changes.append(
+        legend(),
+        diffList(t('diffAdded'), diff.added),
+        diffList(t('diffRemoved'), diff.removed),
+        diffList(t('diffChanged'), diff.changed),
+      );
+
+      const body = document.createElement('div');
+      body.className = 'version-diff-body';
+      body.append(stage, changes);
+      dialog.append(header, subtitle, body);
+      dialog.addEventListener('close', () => {
+        canvas.destroy();
+        dialog.remove();
+      });
+      document.body.append(dialog);
+      dialog.showModal();
     }
 
     async function rollback(no) {
@@ -223,8 +310,12 @@ export const versionsPage = {
     }
 
     function drawDoc(svgText) {
+      drawCanvas(canvas, svgText);
+    }
+
+    function drawCanvas(targetCanvas, svgText) {
       const parsed = parse(svgText);
-      canvas.layers.replaceChildren();
+      targetCanvas.layers.replaceChildren();
       const node = parseForCanvas(serialize(parsed));
       for (const layer of node.childNodes) {
         if (
@@ -233,13 +324,13 @@ export const versionsPage = {
           layer.getAttribute('data-layer') !== 'background'
         ) {
           const g = document.importNode(layer, true);
-          canvas.layers.append(g);
+          targetCanvas.layers.append(g);
         }
       }
       const vb = (parsed.documentElement.getAttribute('viewBox') ?? '0 0 1000 1000')
         .split(/\s+/)
         .map(Number);
-      canvas.fit({ minX: vb[0], minY: vb[1], maxX: vb[0] + vb[2], maxY: vb[1] + vb[3] });
+      targetCanvas.fit({ minX: vb[0], minY: vb[1], maxX: vb[0] + vb[2], maxY: vb[1] + vb[3] });
     }
 
     async function onImportPicked(e) {
@@ -327,4 +418,9 @@ function legend() {
     }),
   );
   return box;
+}
+
+function selectedDiffLabel(select, value) {
+  const option = [...select.options].find((item) => item.value === value);
+  return option?.textContent ?? value;
 }

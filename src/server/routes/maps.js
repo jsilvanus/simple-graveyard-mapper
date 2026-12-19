@@ -101,11 +101,20 @@ function versionParam(value) {
   return Number(value);
 }
 
-/** @param {unknown} value @returns {'working' | number} */
+/** @param {unknown} value @returns {'working' | `draft:${number}` | `version:${number}` | number} */
 function diffRef(value) {
   if (value === 'working') return 'working';
-  if (typeof value === 'string' && /^[1-9]\d{0,8}$/.test(value)) return Number(value);
-  throw new HttpError(400, 'from and to must be "working" or a version number');
+  if (typeof value === 'string') {
+    const draftMatch = /^draft:([1-9]\d{0,8})$/.exec(value);
+    if (draftMatch) return `draft:${Number(draftMatch[1])}`;
+    const versionMatch = /^version:([1-9]\d{0,8})$/.exec(value);
+    if (versionMatch) return `version:${Number(versionMatch[1])}`;
+    if (/^[1-9]\d{0,8}$/.test(value)) return Number(value);
+  }
+  throw new HttpError(
+    400,
+    'from and to must be "working", "draft:<number>", "version:<number>", or a version number',
+  );
 }
 
 /**
