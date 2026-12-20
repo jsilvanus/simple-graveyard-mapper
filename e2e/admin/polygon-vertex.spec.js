@@ -44,7 +44,9 @@ test.describe.serial('add vertex to polygon (edge-midpoint handles)', () => {
 
     // There should be 3 vertex handles and 3 edge-midpoint handles.
     await expect(page.locator('.overlay .handle.edge-midpoint')).toHaveCount(3);
-    await expect(page.locator('.overlay .handle:not(.edge-midpoint)')).toHaveCount(3);
+    await expect(
+      page.locator('.overlay .handle:not(.edge-midpoint):not(.shape-curve-handle)'),
+    ).toHaveCount(3);
 
     // Click the first edge-midpoint handle to insert a vertex.
     await page.locator('.overlay .handle.edge-midpoint').first().click({ force: true });
