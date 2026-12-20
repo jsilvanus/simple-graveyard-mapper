@@ -1292,10 +1292,12 @@ export function mountEditor(container, ctx) {
   // Pointer handling.
 
   /** @param {PointerEvent} e @param {{x:number,y:number}} v @param {Element | null} target */
-  /** True when the layer of the element with this id has its move lock on. */
-  function isMoveLockedId(id) {
-    const layer = resolve(doc, id)?.closest?.('g[data-layer]')?.getAttribute('data-layer');
-    return Boolean(layer && state.moveLocked.has(layer));
+  /** Counts background drags, so each drag gets its own undo step. */
+  let dragSeq = 0;
+
+  /** The layer name of the element with this id, or null. */
+  function layerOfId(id) {
+    return resolve(doc, id)?.closest?.('g[data-layer]')?.getAttribute('data-layer') ?? null;
   }
 
   /**
@@ -1603,7 +1605,10 @@ export function mountEditor(container, ctx) {
     if (handle) {
       state.selection = handle.getAttribute('data-owner');
       state.vertex = Number(handle.getAttribute('data-index'));
-      if (!isMoveLockedId(state.selection)) {
+      // Handles drag straight away on press. The move lock covers whole
+      // features only; the edit lock also stops handle edits.
+      const handleLayer = layerOfId(state.selection);
+      if (!handleLayer || !state.locked.has(handleLayer)) {
         state.drag = { kind: 'vertex', id: state.selection, index: state.vertex };
       }
       renderPanels();
@@ -1658,7 +1663,7 @@ export function mountEditor(container, ctx) {
     ) {
       const bgId = target.getAttribute('data-bg-id') || null;
       state.activeBg = bgId;
-      state.drag = { kind: 'bg-scale', bgId, start: v };
+      state.drag = { kind: 'bg-scale', bgId, start: v, mergeKey: `bg-scale:${bgId}:${++dragSeq}` };
       render();
       renderPanels();
       return;
@@ -1667,7 +1672,7 @@ export function mountEditor(container, ctx) {
     if (bgTarget && state.tool === 'select' && !state.locked.has('background')) {
       const bgId = bgTarget.getAttribute('data-bg-id') || null;
       state.activeBg = bgId;
-      state.drag = { kind: 'bg-move', bgId, last: v };
+      state.drag = { kind: 'bg-move', bgId, last: v, mergeKey: `bg-move:${bgId}:${++dragSeq}` };
       render();
       renderPanels();
       return;
@@ -1867,10 +1872,15 @@ export function mountEditor(container, ctx) {
       const item = listBackgroundItems(doc).find((b) => b.id === d.bgId);
       if (!item) return;
       commit(
-        updateBackgroundItemCommand(doc, d.bgId, {
-          'data-dx': String(item.dx + dx),
-          'data-dy': String(item.dy + dy),
-        }),
+        updateBackgroundItemCommand(
+          doc,
+          d.bgId,
+          {
+            'data-dx': String(item.dx + dx),
+            'data-dy': String(item.dy + dy),
+          },
+          d.mergeKey,
+        ),
         { mergeSyncBg: d.bgId, skipPanels: true },
       );
     } else if (d.kind === 'bg-scale' && canWrite && !state.locked.has('background')) {
@@ -1879,9 +1889,14 @@ export function mountEditor(container, ctx) {
       if (!item || !dims) return;
       const scale = Math.max(0.01, (v.x - item.dx) / dims.w);
       commit(
-        updateBackgroundItemCommand(doc, d.bgId, {
-          'data-scale': scale.toFixed(4).replace(/0+$/, '').replace(/\.$/, ''),
-        }),
+        updateBackgroundItemCommand(
+          doc,
+          d.bgId,
+          {
+            'data-scale': scale.toFixed(4).replace(/0+$/, '').replace(/\.$/, ''),
+          },
+          d.mergeKey,
+        ),
         { mergeSyncBg: d.bgId, skipPanels: true },
       );
     }

@@ -49,12 +49,22 @@ test.describe('move lock and edit lock', () => {
     // Selection still works while the move lock is on.
     await expect(page.getByRole('complementary', { name: 'Valittu' })).toContainText('s-L');
 
-    // Turning the move lock off lets the section move.
+    // A vertex handle still drags on press while the move lock is on.
+    const handle = page.locator('.overlay [data-owner="s-L"][data-index="2"]');
+    const hb = await handle.boundingBox();
+    await page.mouse.move(hb.x + hb.width / 2, hb.y + hb.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(hb.x + hb.width / 2 + 30, hb.y + hb.height / 2 + 30, { steps: 5 });
+    await page.mouse.up();
+    const afterHandle = await section.getAttribute('points');
+    expect(afterHandle).not.toBe(before);
+
+    // Turning the move lock off lets the whole section move.
     await page.getByRole('checkbox', { name: 'Siirtolukko' }).nth(1).uncheck();
     await page.mouse.move(at(0.5, 0.5).x, at(0.5, 0.5).y);
     await page.mouse.down();
     await page.mouse.move(at(0.6, 0.6).x, at(0.6, 0.6).y, { steps: 5 });
     await page.mouse.up();
-    expect(await section.getAttribute('points')).not.toBe(before);
+    expect(await section.getAttribute('points')).not.toBe(afterHandle);
   });
 });
