@@ -48,6 +48,7 @@ test.describe('selected element is drawn on top', () => {
     await page.mouse.click(at(0.22, 0.22).x, at(0.22, 0.22).y);
     const order = () =>
       page.evaluate(() =>
+        // eslint-disable-next-line no-undef -- runs in the browser
         [...document.querySelectorAll('svg.canvas .layers [data-layer="sections"] > [id]')].map(
           (n) => n.id,
         ),
