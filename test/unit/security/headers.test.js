@@ -65,7 +65,6 @@ describe('security headers', () => {
       assert.equal(res.status, 401);
       const csp = res.headers.get('content-security-policy');
       assert.match(csp, /script-src 'self'(;|$)/);
-      assert.match(csp, /style-src 'self'(;|$)/);
       assert.match(csp, /frame-ancestors 'none'/);
       assert.match(csp, /style-src 'self' 'unsafe-inline'/);
       assert.doesNotMatch(csp, /script-src[^;]*unsafe-inline|unsafe-eval/);

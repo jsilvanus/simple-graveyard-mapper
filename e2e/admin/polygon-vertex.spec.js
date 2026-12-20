@@ -44,14 +44,18 @@ test.describe.serial('add vertex to polygon (edge-midpoint handles)', () => {
 
     // There should be 3 vertex handles and 3 edge-midpoint handles.
     await expect(page.locator('.overlay .handle.edge-midpoint')).toHaveCount(3);
-    await expect(page.locator('.overlay .handle:not(.edge-midpoint)')).toHaveCount(3);
+    await expect(
+      page.locator('.overlay .handle:not(.edge-midpoint):not(.shape-curve-handle)'),
+    ).toHaveCount(3);
 
     // Click the first edge-midpoint handle to insert a vertex.
     await page.locator('.overlay .handle.edge-midpoint').first().click({ force: true });
 
     // After insertion the polygon has 4 vertices, and 4 edge-midpoint handles.
     await expect(page.locator('.overlay .handle.edge-midpoint')).toHaveCount(4);
-    await expect(page.locator('.overlay .handle:not(.edge-midpoint)')).toHaveCount(4);
+    await expect(
+      page.locator('.overlay .handle:not(.edge-midpoint):not(.shape-curve-handle)'),
+    ).toHaveCount(4);
 
     // The change is autosaved.
     await expect(page.locator('.statusbar')).toContainText('Tallennettu', { timeout: 10_000 });
