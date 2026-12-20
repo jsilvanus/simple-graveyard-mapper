@@ -17,7 +17,7 @@ import { api, ApiError, mapPath } from '../api.js';
 import { t } from '../../shared/i18n/index.js';
 import { createHistory } from '../core/commands.js';
 import { createAutosave } from '../core/autosave.js';
-import { snapPoint } from '../core/snap.js';
+import { nearestPointWithin, snapPoint } from '../core/snap.js';
 import {
   detectRoadFromPatch,
   detectRowBlockFromPatch,
@@ -201,6 +201,8 @@ function setRoadGeometryCommand(doc, ref, { points, profile, curves }, label, me
  */
 export function mountEditor(container, ctx) {
   const base = mapPath(ctx.tenant, ctx.graveyard);
+  /** Key for this map's unfinished drawing in localStorage. */
+  const draftStorageKey = `sigma-draft:${base}`;
   const canRight = (r) => ctx.rights.includes(r) || ctx.rights.includes('admin');
   const canWrite = canRight('map');
 
@@ -222,7 +224,10 @@ export function mountEditor(container, ctx) {
     pointer: { x: 0, y: 0 },
     snap: { vertices: true, edges: true, grid: false, ink: false, gridSize: 1 },
     visible: /** @type {Record<string, boolean>} */ ({}),
+    /** Edit lock: blocks drawing, editing and selecting on a layer. Off by default. */
     locked: /** @type {Set<string>} */ (new Set()),
+    /** Move lock: blocks dragging and moving on a layer; selection still works. On by default. */
+    moveLocked: /** @type {Set<string>} */ (new Set(LAYER_ORDER)),
     validation: { errors: [], warnings: [] },
     bgAssets: /** @type {Map<string, { w: number, h: number }>} */ (new Map()),
     bgTilesets:
@@ -464,6 +469,8 @@ export function mountEditor(container, ctx) {
       .split(/\s+/)
       .map(Number);
     canvas.fit({ minX: vb[0], minY: vb[1], maxX: vb[0] + vb[2], maxY: vb[1] + vb[3] });
+    // Before the first render, which would clear the stored drawing.
+    restoreStoredDraft();
     render();
     renderPanels();
     updateMultiUserWarning();
@@ -479,7 +486,8 @@ export function mountEditor(container, ctx) {
     const res = await api(`${base}map/working`, {
       method: 'PUT',
       body: { svg: nextSvg, lock_version: lockVersion, base_svg: baseSvg },
-      signal: ctx.signal,
+      // No abort signal: a save started just before leaving the editor must
+      // still reach the server.
     });
     state.validation = res.validation ?? { errors: [], warnings: [] };
     if (typeof res.svg === 'string') state.workingBaseSvg = res.svg;
@@ -635,13 +643,67 @@ export function mountEditor(container, ctx) {
       g.setAttribute('data-layer', kind);
       if (state.visible[kind] === false) g.setAttribute('display', 'none');
       if (state.locked.has(kind)) g.setAttribute('class', 'locked');
-      for (const child of layer.childNodes) {
-        if (child.nodeType === 1) g.append(toSvgDomNode(child));
+      // The selected element is drawn last so it sits on top of its layer.
+      // This only changes the editor view; the saved order is untouched.
+      const children = [...layer.childNodes].filter((child) => child.nodeType === 1);
+      const selected = children.filter((child) => child.getAttribute('id') === state.selection);
+      for (const child of [...children.filter((c) => !selected.includes(c)), ...selected]) {
+        g.append(toSvgDomNode(child));
       }
       canvas.layers.append(g);
     }
     markSelection();
     renderOverlay();
+    syncStoredDraft();
+  }
+
+  /**
+   * Keeps an unfinished drawing (a road or section still being clicked out)
+   * in localStorage, so leaving the page does not lose it. Cleared when the
+   * drawing is finished or dropped.
+   */
+  function syncStoredDraft() {
+    if (!doc) return;
+    try {
+      if (canWrite && state.draft && state.draft.length > 0) {
+        localStorage.setItem(
+          draftStorageKey,
+          JSON.stringify({
+            tool: state.tool,
+            featureKind: state.featureKind,
+            closed: Boolean(state.draftClosed),
+            points: state.draft.map((p) => ({ x: p.x, y: p.y })),
+            savedAt: Date.now(),
+          }),
+        );
+      } else {
+        localStorage.removeItem(draftStorageKey);
+      }
+    } catch {
+      // Storage full or blocked: the drawing stays in memory only.
+    }
+  }
+
+  /** Brings back an unfinished drawing saved by syncStoredDraft. */
+  function restoreStoredDraft() {
+    if (!canWrite) return;
+    let stored = null;
+    try {
+      stored = JSON.parse(localStorage.getItem(draftStorageKey) || 'null');
+    } catch {
+      stored = null;
+    }
+    if (!stored || !Array.isArray(stored.points) || stored.points.length === 0) return;
+    const points = stored.points.filter((p) => Number.isFinite(p?.x) && Number.isFinite(p?.y));
+    if (points.length === 0) return;
+    state.tool = stored.tool ?? 'select';
+    if (stored.featureKind) state.featureKind = stored.featureKind;
+    state.draft = points.map((p) => ({ x: p.x, y: p.y }));
+    state.draftClosed = Boolean(stored.closed);
+    showBanner(t('draftRestored'));
+    renderToolbar();
+    render();
+    renderPanels();
   }
 
   /** Updates one or more elements' attributes in place, for smooth dragging. */
@@ -1289,6 +1351,14 @@ export function mountEditor(container, ctx) {
   // Pointer handling.
 
   /** @param {PointerEvent} e @param {{x:number,y:number}} v @param {Element | null} target */
+  /** Counts background drags, so each drag gets its own undo step. */
+  let dragSeq = 0;
+
+  /** The layer name of the element with this id, or null. */
+  function layerOfId(id) {
+    return resolve(doc, id)?.closest?.('g[data-layer]')?.getAttribute('data-layer') ?? null;
+  }
+
   /**
    * Pointer events report detail 0, so count double clicks here: a second press
    * within 400 ms and 8 px of the first one.
@@ -1421,7 +1491,7 @@ export function mountEditor(container, ctx) {
         state.selectedRow = null;
         state.graves = [];
         state.selectedHandle = null;
-        if (canWrite && !state.locked.has(layer)) {
+        if (canWrite && !state.moveLocked.has(layer)) {
           state.drag = { kind: 'move', id, last: v };
         }
         render();
@@ -1594,7 +1664,12 @@ export function mountEditor(container, ctx) {
     if (handle) {
       state.selection = handle.getAttribute('data-owner');
       state.vertex = Number(handle.getAttribute('data-index'));
-      state.drag = { kind: 'vertex', id: state.selection, index: state.vertex };
+      // Handles drag straight away on press. The move lock covers whole
+      // features only; the edit lock also stops handle edits.
+      const handleLayer = layerOfId(state.selection);
+      if (!handleLayer || !state.locked.has(handleLayer)) {
+        state.drag = { kind: 'vertex', id: state.selection, index: state.vertex };
+      }
       renderPanels();
       return;
     }
@@ -1647,7 +1722,7 @@ export function mountEditor(container, ctx) {
     ) {
       const bgId = target.getAttribute('data-bg-id') || null;
       state.activeBg = bgId;
-      state.drag = { kind: 'bg-scale', bgId, start: v };
+      state.drag = { kind: 'bg-scale', bgId, start: v, mergeKey: `bg-scale:${bgId}:${++dragSeq}` };
       render();
       renderPanels();
       return;
@@ -1656,7 +1731,7 @@ export function mountEditor(container, ctx) {
     if (bgTarget && state.tool === 'select' && !state.locked.has('background')) {
       const bgId = bgTarget.getAttribute('data-bg-id') || null;
       state.activeBg = bgId;
-      state.drag = { kind: 'bg-move', bgId, last: v };
+      state.drag = { kind: 'bg-move', bgId, last: v, mergeKey: `bg-move:${bgId}:${++dragSeq}` };
       render();
       renderPanels();
       return;
@@ -1698,7 +1773,9 @@ export function mountEditor(container, ctx) {
         state.graves = [];
       }
 
-      if (layer === 'sections' && (state.groupMoveSections || e.shiftKey)) {
+      if (state.moveLocked.has(layer)) {
+        state.drag = null;
+      } else if (layer === 'sections' && (state.groupMoveSections || e.shiftKey)) {
         state.drag = { kind: 'move-sections', last: v };
       } else {
         state.drag = { kind: 'move', id: state.selection, last: v };
@@ -1729,7 +1806,12 @@ export function mountEditor(container, ctx) {
       const points = getPathPoints(element);
       if (!points[d.index]) return;
       const scene = snapScene(d.id);
-      const point = snapWithInk(v, scene);
+      // Magnet onto other roads' center points so two roads can join.
+      const point =
+        nearestPointWithin(v, roadCenterCandidates(d.id), {
+          zoom: canvas.viewport.zoom,
+          radiusPx: state.snapThreshold,
+        }) ?? snapWithInk(v, scene);
       const profile = parseRoadProfile(element, points);
       points[d.index] = point;
       profile[d.index] = {
@@ -1854,10 +1936,15 @@ export function mountEditor(container, ctx) {
       const item = listBackgroundItems(doc).find((b) => b.id === d.bgId);
       if (!item) return;
       commit(
-        updateBackgroundItemCommand(doc, d.bgId, {
-          'data-dx': String(item.dx + dx),
-          'data-dy': String(item.dy + dy),
-        }),
+        updateBackgroundItemCommand(
+          doc,
+          d.bgId,
+          {
+            'data-dx': String(item.dx + dx),
+            'data-dy': String(item.dy + dy),
+          },
+          d.mergeKey,
+        ),
         { mergeSyncBg: d.bgId, skipPanels: true },
       );
     } else if (d.kind === 'bg-scale' && canWrite && !state.locked.has('background')) {
@@ -1866,9 +1953,14 @@ export function mountEditor(container, ctx) {
       if (!item || !dims) return;
       const scale = Math.max(0.01, (v.x - item.dx) / dims.w);
       commit(
-        updateBackgroundItemCommand(doc, d.bgId, {
-          'data-scale': scale.toFixed(4).replace(/0+$/, '').replace(/\.$/, ''),
-        }),
+        updateBackgroundItemCommand(
+          doc,
+          d.bgId,
+          {
+            'data-scale': scale.toFixed(4).replace(/0+$/, '').replace(/\.$/, ''),
+          },
+          d.mergeKey,
+        ),
         { mergeSyncBg: d.bgId, skipPanels: true },
       );
     }
@@ -2022,6 +2114,7 @@ export function mountEditor(container, ctx) {
       }
     }
     state.draft.push({ x: p.x, y: p.y });
+    syncStoredDraft();
     renderOverlay();
     renderPanels();
   }
@@ -2037,6 +2130,7 @@ export function mountEditor(container, ctx) {
   function closeDraft() {
     if (!state.draft || state.draft.length < minDraftPoints()) return;
     state.draftClosed = true;
+    syncStoredDraft();
     // Handle scale calibration tool completion
     if (state.tool === 'scale' && state.draft.length >= 2) {
       void finishScaleCalibration();
@@ -2698,6 +2792,20 @@ export function mountEditor(container, ctx) {
     setStatus(t('roadWandProposed'));
     renderOverlay();
     renderPanels();
+  }
+
+  /** Center points of other visible, unlocked roads and pathways. */
+  function roadCenterCandidates(excludeId) {
+    const out = [];
+    for (const node of walkElements(doc.documentElement)) {
+      if (node.nodeName !== 'path') continue;
+      if (!['road', 'pathway'].includes(node.getAttribute('data-kind'))) continue;
+      if (node.getAttribute('id') === excludeId) continue;
+      const layer = nearestLayer(node);
+      if (!layer || state.locked.has(layer) || state.visible[layer] === false) continue;
+      out.push(...getPathPoints(node));
+    }
+    return out;
   }
 
   /** Snap targets from visible, unlocked geometry (cached per doc revision & tool). */
@@ -3422,6 +3530,7 @@ export function mountEditor(container, ctx) {
     const items = [
       el('li', { class: 'layer-header', 'aria-hidden': 'true' }, [
         el('span', { class: 'layer-header-controls', text: '👁' }),
+        el('span', { class: 'layer-header-controls', text: '✋' }),
         el('span', { class: 'layer-header-controls', text: '🔒' }),
       ]),
     ];
@@ -3444,9 +3553,20 @@ export function mountEditor(container, ctx) {
             }),
             el('input', {
               type: 'checkbox',
+              checked: state.moveLocked.has(kind) ? '' : undefined,
+              'aria-label': t('layerMoveLock'),
+              title: t('layerMoveLock'),
+              onchange: (e) => {
+                e.target.checked ? state.moveLocked.add(kind) : state.moveLocked.delete(kind);
+                render();
+                renderLayers();
+              },
+            }),
+            el('input', {
+              type: 'checkbox',
               checked: state.locked.has(kind) ? '' : undefined,
-              'aria-label': t('layerLocked'),
-              title: t('layerLocked'),
+              'aria-label': t('layerEditLock'),
+              title: t('layerEditLock'),
               onchange: (e) => {
                 e.target.checked ? state.locked.add(kind) : state.locked.delete(kind);
                 render();
@@ -5165,12 +5285,25 @@ export function mountEditor(container, ctx) {
   const keyup = (e) => onKeyUp(e);
   window.addEventListener('keydown', keydown, { signal: ctx.signal });
   window.addEventListener('keyup', keyup, { signal: ctx.signal });
+  // Closing or reloading the tab with changes the server has not got yet.
+  window.addEventListener(
+    'beforeunload',
+    (e) => {
+      if (!autosave?.hasUnsaved) return;
+      e.preventDefault();
+      e.returnValue = '';
+    },
+    { signal: ctx.signal },
+  );
 
   // Initial panels before data arrives.
   renderToolbar();
   setStatus(t('loading'));
 
   return () => {
+    // Leaving the editor (for example by navigating within the app) must not
+    // drop the last changes that were still waiting for the debounce timer.
+    autosave?.flushNow().catch(() => {});
     autosave?.dispose();
     collaborativeIndicator.dispose();
     drawers.dispose();

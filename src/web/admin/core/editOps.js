@@ -894,9 +894,9 @@ export function addBackgroundItemCommand(doc, attrs) {
  * @param {Record<string, string | null>} changes
  * @returns {Command}
  */
-export function updateBackgroundItemCommand(doc, itemId, changes) {
+export function updateBackgroundItemCommand(doc, itemId, changes, mergeKey) {
   const ref = itemId === null ? { layer: 'background' } : itemId;
-  return setAttributesCommand(doc, ref, changes, 'Taustakuva');
+  return setAttributesCommand(doc, ref, changes, 'Taustakuva', mergeKey);
 }
 
 /**

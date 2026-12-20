@@ -13,6 +13,7 @@ import {
   moveVertexCommand,
   pathToPolygon,
   removeElementCommand,
+  setAttributesCommand,
   setBackgroundCommand,
   splitRoadAtCenterPointCommand,
   translatePath,
@@ -191,6 +192,33 @@ test('background attributes change through an undoable command', () => {
   const bg = resolve(doc, { layer: 'background' });
   assert.equal(bg.getAttribute('data-dx'), '12.5');
   history.undo(doc);
+  assert.equal(bg.getAttribute('data-dx'), null);
+});
+
+test('a background drag with one merge key undoes in one step back to where it started', () => {
+  // Regression: each pointer move was its own undo step, so one Ctrl+Z only
+  // took back the last few pixels and long drags fell off the history limit.
+  const doc = fresh();
+  const history = createHistory();
+  history.execute(setBackgroundCommand(doc, { 'data-dx': '0' }), doc);
+  const bg = resolve(doc, { layer: 'background' });
+  const drag = 'bg-move:bg-1:1';
+  for (let i = 1; i <= 150; i += 1) {
+    history.execute(
+      setAttributesCommand(
+        doc,
+        { layer: 'background' },
+        { 'data-dx': String(i * 2) },
+        'Taustakuva',
+        drag,
+      ),
+      doc,
+    );
+  }
+  assert.equal(bg.getAttribute('data-dx'), '300');
+  assert.equal(history.undo(doc), true);
+  assert.equal(bg.getAttribute('data-dx'), '0');
+  assert.equal(history.undo(doc), true);
   assert.equal(bg.getAttribute('data-dx'), null);
 });
 

@@ -90,3 +90,17 @@ test('clear forgets everything', () => {
   assert.equal(history.canUndo(), false);
   assert.equal(history.canRedo(), false);
 });
+
+test('a whole drag with one merge key is one undo step, even past the history limit', () => {
+  const doc = { value: 0 };
+  const history = createHistory();
+  const drag = 'bg-move:bg-1:1';
+  for (let i = 0; i < DEFAULT_HISTORY_LIMIT + 50; i += 1) {
+    history.execute(add(1, drag), doc);
+  }
+  assert.equal(doc.value, DEFAULT_HISTORY_LIMIT + 50);
+  assert.equal(history.size, 1);
+  assert.equal(history.undo(doc), true);
+  assert.equal(doc.value, 0);
+  assert.equal(history.canUndo(), false);
+});

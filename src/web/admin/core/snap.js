@@ -94,3 +94,27 @@ export function snapPoint(p, { zoom, vertices = [], segments = [] }, options = {
 
   return { x: p.x, y: p.y, kind: null };
 }
+
+/**
+ * The point nearest to `p` among `candidates`, when it lies within `radiusPx`
+ * screen pixels at this zoom. Used to make road center points magnet onto
+ * each other so two roads can join.
+ *
+ * @param {{ x: number, y: number }} p
+ * @param {{ x: number, y: number }[]} candidates
+ * @param {{ zoom: number, radiusPx?: number }} options
+ * @returns {{ x: number, y: number } | null}
+ */
+export function nearestPointWithin(p, candidates, { zoom, radiusPx = DEFAULT_SNAP_RADIUS_PX }) {
+  const radius = radiusPx / zoom;
+  let best = null;
+  let bestDist = radius;
+  for (const c of candidates) {
+    const d = Math.hypot(c.x - p.x, c.y - p.y);
+    if (d <= bestDist) {
+      bestDist = d;
+      best = { x: c.x, y: c.y };
+    }
+  }
+  return best;
+}
