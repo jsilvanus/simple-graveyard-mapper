@@ -638,8 +638,12 @@ export function mountEditor(container, ctx) {
       g.setAttribute('data-layer', kind);
       if (state.visible[kind] === false) g.setAttribute('display', 'none');
       if (state.locked.has(kind)) g.setAttribute('class', 'locked');
-      for (const child of layer.childNodes) {
-        if (child.nodeType === 1) g.append(toSvgDomNode(child));
+      // The selected element is drawn last so it sits on top of its layer.
+      // This only changes the editor view; the saved order is untouched.
+      const children = [...layer.childNodes].filter((child) => child.nodeType === 1);
+      const selected = children.filter((child) => child.getAttribute('id') === state.selection);
+      for (const child of [...children.filter((c) => !selected.includes(c)), ...selected]) {
+        g.append(toSvgDomNode(child));
       }
       canvas.layers.append(g);
     }
