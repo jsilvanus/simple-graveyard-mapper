@@ -39,7 +39,7 @@ test.describe.serial('grave row corner editing and entry/headstone line visibili
     await expect(page.locator('.layers [id="s-A"]')).toHaveCount(1);
 
     // Create a grave row
-    await page.getByRole('button', { name: 'Rivi', exact: true }).click();
+    await page.getByRole('button', { name: 'Hautarivi', exact: true }).click();
     for (const [fx, fy] of [
       [0.3, 0.3],
       [0.7, 0.3],
@@ -86,7 +86,7 @@ test.describe.serial('grave row corner editing and entry/headstone line visibili
     await page.getByRole('button', { name: 'Lisää' }).click();
 
     // Create a triangular grave row
-    await page.getByRole('button', { name: 'Rivi', exact: true }).click();
+    await page.getByRole('button', { name: 'Hautarivi', exact: true }).click();
     for (const [fx, fy] of [
       [0.3, 0.3],
       [0.7, 0.3],

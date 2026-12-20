@@ -38,7 +38,7 @@ test.describe.serial('grave line polygon corner editing', () => {
     await page.getByRole('button', { name: 'Lisää' }).click();
 
     // Create a grave row (line polygon)
-    await page.getByRole('button', { name: 'Rivi', exact: true }).click();
+    await page.getByRole('button', { name: 'Hautarivi', exact: true }).click();
     for (const [fx, fy] of [
       [0.3, 0.3],
       [0.7, 0.3],
