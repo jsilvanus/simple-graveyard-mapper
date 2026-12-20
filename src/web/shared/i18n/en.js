@@ -313,6 +313,7 @@ export const strings = {
   roadAdd: 'Add road',
   roadName: 'Named road',
   roadNeedsPoints: 'A road needs at least 2 points.',
+  roadSplitAtPoint: 'Split road at this center point',
   pathwayAdd: 'Add pathway',
   pathwayName: 'Named pathway',
   pathwayNeedsPoints: 'A pathway needs at least 2 points.',

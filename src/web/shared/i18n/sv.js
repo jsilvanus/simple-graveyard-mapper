@@ -313,6 +313,7 @@ export const strings = {
   roadAdd: 'Lägg till väg',
   roadName: 'Namngiven väg',
   roadNeedsPoints: 'En väg behöver minst 2 punkter.',
+  roadSplitAtPoint: 'Dela vägen vid denna mittpunkt',
   pathwayAdd: 'Lägg till stigväg',
   pathwayName: 'Namngiven stigväg',
   pathwayNeedsPoints: 'En stigväg behöver minst 2 punkter.',

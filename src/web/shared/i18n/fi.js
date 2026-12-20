@@ -313,6 +313,7 @@ export const strings = {
   roadAdd: 'Lisää tie',
   roadName: 'Nimetty tie',
   roadNeedsPoints: 'Tie tarvitsee vähintään 2 pistettä.',
+  roadSplitAtPoint: 'Jaa tie tähän keskipisteeseen',
   pathwayAdd: 'Lisää kävelytie',
   pathwayName: 'Nimetty kävelytie',
   pathwayNeedsPoints: 'Kävelytie tarvitsee vähintään 2 pistettä.',
