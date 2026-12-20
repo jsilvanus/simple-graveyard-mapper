@@ -53,7 +53,7 @@ test.describe.serial('admin editor', () => {
     await expect(page.getByRole('status').filter({ hasText: 'Versio julkaistu' })).toBeVisible();
 
     await page.goto('/admin/#/t/example/g/main/versions');
-    await expect(page.getByText(/Versio 1/).first()).toBeVisible();
+    await expect(page.getByText(/Versio 1 ·/).first()).toBeVisible();
 
     await page.goto(MAP);
     await expect(page.locator('.layers [id="s-II"]')).toHaveCount(1);

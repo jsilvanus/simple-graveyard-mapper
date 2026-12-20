@@ -221,7 +221,7 @@ export function mountEditor(container, ctx) {
     pointer: { x: 0, y: 0 },
     snap: { vertices: true, edges: true, grid: false, ink: false, gridSize: 1 },
     visible: /** @type {Record<string, boolean>} */ ({}),
-    locked: /** @type {Set<string>} */ (new Set(LAYER_ORDER)),
+    locked: /** @type {Set<string>} */ (new Set()),
     validation: { errors: [], warnings: [] },
     bgAssets: /** @type {Map<string, { w: number, h: number }>} */ (new Map()),
     bgTilesets:
@@ -1454,11 +1454,20 @@ export function mountEditor(container, ctx) {
     if (draftHandle && canWrite && state.draft) {
       const index = Number(draftHandle.getAttribute('data-draft-index'));
       if (Number.isInteger(index) && state.draft[index]) {
+        // The first point's handle sits exactly where a click closes the draft.
+        // A plain click (no movement) on it closes the draft on release; a drag
+        // still moves the vertex.
+        const closesOnFirst =
+          index === 0 &&
+          !state.draftClosed &&
+          state.draft.length >= minDraftPoints() &&
+          drawsClosedShapeOnClick();
         state.drag = {
           kind: 'draft-vertex',
           index,
           last: v,
           original: { ...state.draft[index] },
+          closeOnClick: closesOnFirst,
         };
         return;
       }
@@ -1873,6 +1882,19 @@ export function mountEditor(container, ctx) {
 
   function onUp() {
     if (state.drag) {
+      if (state.drag.kind === 'draft-vertex' && state.drag.closeOnClick) {
+        const d = state.drag;
+        state.drag = null;
+        const cur = state.draft?.[d.index];
+        const unmoved = cur && cur.x === d.original.x && cur.y === d.original.y;
+        if (unmoved) {
+          closeDraft();
+          return;
+        }
+        scheduleOverlayRender();
+        render();
+        return;
+      }
       if (state.drag.kind === 'road-curve' && canWrite) {
         const d = state.drag;
         const next = serializeRoadEdgeCurves(d.curves);
@@ -1983,6 +2005,14 @@ export function mountEditor(container, ctx) {
     state.draft.push({ x: p.x, y: p.y });
     renderOverlay();
     renderPanels();
+  }
+
+  /** Tools whose draft closes when the first point is clicked again. */
+  function drawsClosedShapeOnClick() {
+    if (['section', 'line', 'pair', 'road', 'pathway'].includes(state.tool)) return true;
+    return (
+      state.tool === 'feature' && !isPointKind(state.featureKind) && state.featureKind !== 'path'
+    );
   }
 
   function closeDraft() {
