@@ -104,13 +104,19 @@ test.describe.serial('editor precision and rollback', () => {
     await setVertex(page, '200.5', '80.25');
     await saved(page);
     expect(await workingSvg(page)).toMatch(/200\.5[ ,]80\.25/);
+    // Wait for the server to commit version 2 before leaving the page. The
+    // "Versio julkaistu" status from version 1 is still on screen, so it cannot
+    // be the signal here.
+    const published = page.waitForResponse(
+      (r) => r.url().includes('/map/publish') && r.request().method() === 'POST',
+    );
     await page.getByRole('button', { name: 'Julkaise' }).click();
     await page.getByRole('dialog').getByRole('button', { name: 'Julkaise' }).click();
-    await expect(page.getByRole('status').filter({ hasText: 'Versio julkaistu' })).toBeVisible();
+    expect((await published).status()).toBe(201);
 
     // Roll back to version 1 from the versions page.
     await page.goto('/admin/#/t/example/g/main/versions');
-    await expect(page.getByText(/Versio 2/)).toBeVisible();
+    await expect(page.getByText(/Versio 2 ·/).first()).toBeVisible();
     page.once('dialog', (dialog) => dialog.accept());
     const row = page
       .locator('li, tr')
