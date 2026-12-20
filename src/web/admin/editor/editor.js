@@ -17,7 +17,7 @@ import { api, ApiError, mapPath } from '../api.js';
 import { t } from '../../shared/i18n/index.js';
 import { createHistory } from '../core/commands.js';
 import { createAutosave } from '../core/autosave.js';
-import { snapPoint } from '../core/snap.js';
+import { nearestPointWithin, snapPoint } from '../core/snap.js';
 import {
   detectRoadFromPatch,
   detectRowBlockFromPatch,
@@ -1747,7 +1747,12 @@ export function mountEditor(container, ctx) {
       const points = getPathPoints(element);
       if (!points[d.index]) return;
       const scene = snapScene(d.id);
-      const point = snapWithInk(v, scene);
+      // Magnet onto other roads' center points so two roads can join.
+      const point =
+        nearestPointWithin(v, roadCenterCandidates(d.id), {
+          zoom: canvas.viewport.zoom,
+          radiusPx: state.snapThreshold,
+        }) ?? snapWithInk(v, scene);
       const profile = parseRoadProfile(element, points);
       points[d.index] = point;
       profile[d.index] = {
@@ -2726,6 +2731,20 @@ export function mountEditor(container, ctx) {
     setStatus(t('roadWandProposed'));
     renderOverlay();
     renderPanels();
+  }
+
+  /** Center points of other visible, unlocked roads and pathways. */
+  function roadCenterCandidates(excludeId) {
+    const out = [];
+    for (const node of walkElements(doc.documentElement)) {
+      if (node.nodeName !== 'path') continue;
+      if (!['road', 'pathway'].includes(node.getAttribute('data-kind'))) continue;
+      if (node.getAttribute('id') === excludeId) continue;
+      const layer = nearestLayer(node);
+      if (!layer || state.locked.has(layer) || state.visible[layer] === false) continue;
+      out.push(...getPathPoints(node));
+    }
+    return out;
   }
 
   /** Snap targets from visible, unlocked geometry (cached per doc revision & tool). */

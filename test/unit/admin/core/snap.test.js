@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   closestPointOnSegment,
+  nearestPointWithin,
   snapPoint,
   snapToGrid,
 } from '../../../../src/web/admin/core/snap.js';
@@ -45,4 +46,19 @@ test('snap radius is in screen pixels, so it scales with zoom', () => {
 test('toggles turn each kind off', () => {
   const scene = { zoom: 1, vertices: [{ x: 0, y: 0 }] };
   assert.equal(snapPoint({ x: 0.5, y: 0 }, scene, { vertices: false }).kind, null);
+});
+
+test('nearestPointWithin magnets to the closest candidate inside the radius only', () => {
+  const candidates = [
+    { x: 100, y: 100 },
+    { x: 104, y: 100 },
+  ];
+  // Zoom 1: a 10 px radius. (103, 100) is 1 from the second point.
+  assert.deepEqual(nearestPointWithin({ x: 103, y: 100 }, candidates, { zoom: 1, radiusPx: 10 }), {
+    x: 104,
+    y: 100,
+  });
+  assert.equal(nearestPointWithin({ x: 150, y: 150 }, candidates, { zoom: 1, radiusPx: 10 }), null);
+  // At zoom 2 the same 10 px radius is 5 world units, so 103 is still inside but 90 is not.
+  assert.equal(nearestPointWithin({ x: 90, y: 100 }, candidates, { zoom: 2, radiusPx: 10 }), null);
 });
