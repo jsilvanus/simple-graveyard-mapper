@@ -363,6 +363,7 @@ export const strings = {
   layerVisible: 'Näkyvissä',
   layerLocked: 'Lukittu',
   layerMoveLock: 'Siirtolukko',
+  draftRestored: 'Keskeneräinen piirto palautettu.',
   layerEditLock: 'Muokkauslukko',
   layerUp: 'Siirrä ylös',
   layerDown: 'Siirrä alas',

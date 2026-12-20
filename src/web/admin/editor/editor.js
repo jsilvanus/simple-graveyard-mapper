@@ -201,6 +201,8 @@ function setRoadGeometryCommand(doc, ref, { points, profile, curves }, label, me
  */
 export function mountEditor(container, ctx) {
   const base = mapPath(ctx.tenant, ctx.graveyard);
+  /** Key for this map's unfinished drawing in localStorage. */
+  const draftStorageKey = `sigma-draft:${base}`;
   const canRight = (r) => ctx.rights.includes(r) || ctx.rights.includes('admin');
   const canWrite = canRight('map');
 
@@ -467,6 +469,8 @@ export function mountEditor(container, ctx) {
       .split(/\s+/)
       .map(Number);
     canvas.fit({ minX: vb[0], minY: vb[1], maxX: vb[0] + vb[2], maxY: vb[1] + vb[3] });
+    // Before the first render, which would clear the stored drawing.
+    restoreStoredDraft();
     render();
     renderPanels();
     updateMultiUserWarning();
@@ -482,7 +486,8 @@ export function mountEditor(container, ctx) {
     const res = await api(`${base}map/working`, {
       method: 'PUT',
       body: { svg: nextSvg, lock_version: lockVersion, base_svg: baseSvg },
-      signal: ctx.signal,
+      // No abort signal: a save started just before leaving the editor must
+      // still reach the server.
     });
     state.validation = res.validation ?? { errors: [], warnings: [] };
     if (typeof res.svg === 'string') state.workingBaseSvg = res.svg;
@@ -649,6 +654,56 @@ export function mountEditor(container, ctx) {
     }
     markSelection();
     renderOverlay();
+    syncStoredDraft();
+  }
+
+  /**
+   * Keeps an unfinished drawing (a road or section still being clicked out)
+   * in localStorage, so leaving the page does not lose it. Cleared when the
+   * drawing is finished or dropped.
+   */
+  function syncStoredDraft() {
+    if (!doc) return;
+    try {
+      if (canWrite && state.draft && state.draft.length > 0) {
+        localStorage.setItem(
+          draftStorageKey,
+          JSON.stringify({
+            tool: state.tool,
+            featureKind: state.featureKind,
+            closed: Boolean(state.draftClosed),
+            points: state.draft.map((p) => ({ x: p.x, y: p.y })),
+            savedAt: Date.now(),
+          }),
+        );
+      } else {
+        localStorage.removeItem(draftStorageKey);
+      }
+    } catch {
+      // Storage full or blocked: the drawing stays in memory only.
+    }
+  }
+
+  /** Brings back an unfinished drawing saved by syncStoredDraft. */
+  function restoreStoredDraft() {
+    if (!canWrite) return;
+    let stored = null;
+    try {
+      stored = JSON.parse(localStorage.getItem(draftStorageKey) || 'null');
+    } catch {
+      stored = null;
+    }
+    if (!stored || !Array.isArray(stored.points) || stored.points.length === 0) return;
+    const points = stored.points.filter((p) => Number.isFinite(p?.x) && Number.isFinite(p?.y));
+    if (points.length === 0) return;
+    state.tool = stored.tool ?? 'select';
+    if (stored.featureKind) state.featureKind = stored.featureKind;
+    state.draft = points.map((p) => ({ x: p.x, y: p.y }));
+    state.draftClosed = Boolean(stored.closed);
+    showBanner(t('draftRestored'));
+    renderToolbar();
+    render();
+    renderPanels();
   }
 
   /** Updates one or more elements' attributes in place, for smooth dragging. */
@@ -2059,6 +2114,7 @@ export function mountEditor(container, ctx) {
       }
     }
     state.draft.push({ x: p.x, y: p.y });
+    syncStoredDraft();
     renderOverlay();
     renderPanels();
   }
@@ -2074,6 +2130,7 @@ export function mountEditor(container, ctx) {
   function closeDraft() {
     if (!state.draft || state.draft.length < minDraftPoints()) return;
     state.draftClosed = true;
+    syncStoredDraft();
     // Handle scale calibration tool completion
     if (state.tool === 'scale' && state.draft.length >= 2) {
       void finishScaleCalibration();
@@ -5228,12 +5285,25 @@ export function mountEditor(container, ctx) {
   const keyup = (e) => onKeyUp(e);
   window.addEventListener('keydown', keydown, { signal: ctx.signal });
   window.addEventListener('keyup', keyup, { signal: ctx.signal });
+  // Closing or reloading the tab with changes the server has not got yet.
+  window.addEventListener(
+    'beforeunload',
+    (e) => {
+      if (!autosave?.hasUnsaved) return;
+      e.preventDefault();
+      e.returnValue = '';
+    },
+    { signal: ctx.signal },
+  );
 
   // Initial panels before data arrives.
   renderToolbar();
   setStatus(t('loading'));
 
   return () => {
+    // Leaving the editor (for example by navigating within the app) must not
+    // drop the last changes that were still waiting for the debounce timer.
+    autosave?.flushNow().catch(() => {});
     autosave?.dispose();
     collaborativeIndicator.dispose();
     drawers.dispose();

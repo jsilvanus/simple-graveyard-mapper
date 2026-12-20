@@ -363,6 +363,7 @@ export const strings = {
   layerVisible: 'Visible',
   layerLocked: 'Locked',
   layerMoveLock: 'Move lock',
+  draftRestored: 'Unfinished drawing restored.',
   layerEditLock: 'Edit lock',
   layerUp: 'Move up',
   layerDown: 'Move down',

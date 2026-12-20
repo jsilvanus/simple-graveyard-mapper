@@ -363,6 +363,7 @@ export const strings = {
   layerVisible: 'Synlig',
   layerLocked: 'Låst',
   layerMoveLock: 'Flyttlås',
+  draftRestored: 'Den ofärdiga ritningen återställdes.',
   layerEditLock: 'Redigeringslås',
   layerUp: 'Flytta upp',
   layerDown: 'Flytta ned',
