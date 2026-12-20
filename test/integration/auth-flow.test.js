@@ -130,7 +130,9 @@ describe('OIDC sign-in against a stub issuer', () => {
     back.searchParams.set('state', 'forged-state');
     const res = await fetch(back, { redirect: 'manual', headers: { cookie: oidcCookie } });
     assert.equal(res.status, 401);
-    assert.deepEqual(await res.json(), { error: 'Sign-in failed' });
+    const body = await res.json();
+    assert.equal(body.error, 'Sign-in failed');
+    assert.equal(typeof body.request_id, 'string');
   });
 
   it('refuses a callback without the transaction cookie', async () => {
