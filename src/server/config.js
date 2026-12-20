@@ -245,7 +245,13 @@ export function loadConfig(env = process.env) {
   const retentionDisabled = readBool('RETENTION_DISABLED', false);
   const gatePassword = read('GATE_PASSWORD');
 
-  const discoveryEnabled = readBool('DISCOVERY_ENABLED', !isProduction || !!read('TUNNUS_URL'));
+  // Discovery registration defaults on in production when TUNNUS_URL is set, and
+  // elsewhere when an OIDC client is configured. Without credentials, outside
+  // production, it stays off so dev and test runs need no Tunnus client.
+  const discoveryDefault = isProduction
+    ? !!read('TUNNUS_URL')
+    : !!oidc.clientId && !!oidc.clientSecret;
+  const discoveryEnabled = readBool('DISCOVERY_ENABLED', discoveryDefault);
   const tunnus = Object.freeze({
     url: readUrl('TUNNUS_URL') ?? 'https://tunnus.riihimaenseurakunta.fi',
     enabled: discoveryEnabled,
