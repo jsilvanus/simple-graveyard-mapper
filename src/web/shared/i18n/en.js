@@ -362,6 +362,8 @@ export const strings = {
   layers: 'Layers',
   layerVisible: 'Visible',
   layerLocked: 'Locked',
+  layerMoveLock: 'Move lock',
+  layerEditLock: 'Edit lock',
   layerUp: 'Move up',
   layerDown: 'Move down',
   background: 'Background layers',

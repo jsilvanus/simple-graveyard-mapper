@@ -362,6 +362,8 @@ export const strings = {
   layers: 'Tasot',
   layerVisible: 'Näkyvissä',
   layerLocked: 'Lukittu',
+  layerMoveLock: 'Siirtolukko',
+  layerEditLock: 'Muokkauslukko',
   layerUp: 'Siirrä ylös',
   layerDown: 'Siirrä alas',
   background: 'Taustakuvat',

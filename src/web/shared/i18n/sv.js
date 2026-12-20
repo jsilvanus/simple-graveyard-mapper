@@ -362,6 +362,8 @@ export const strings = {
   layers: 'Lager',
   layerVisible: 'Synlig',
   layerLocked: 'Låst',
+  layerMoveLock: 'Flyttlås',
+  layerEditLock: 'Redigeringslås',
   layerUp: 'Flytta upp',
   layerDown: 'Flytta ned',
   background: 'Bakgrundslager',

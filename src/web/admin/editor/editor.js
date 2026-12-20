@@ -222,7 +222,10 @@ export function mountEditor(container, ctx) {
     pointer: { x: 0, y: 0 },
     snap: { vertices: true, edges: true, grid: false, ink: false, gridSize: 1 },
     visible: /** @type {Record<string, boolean>} */ ({}),
+    /** Edit lock: blocks drawing, editing and selecting on a layer. Off by default. */
     locked: /** @type {Set<string>} */ (new Set()),
+    /** Move lock: blocks dragging and moving on a layer; selection still works. On by default. */
+    moveLocked: /** @type {Set<string>} */ (new Set(LAYER_ORDER)),
     validation: { errors: [], warnings: [] },
     bgAssets: /** @type {Map<string, { w: number, h: number }>} */ (new Map()),
     bgTilesets:
@@ -1289,6 +1292,12 @@ export function mountEditor(container, ctx) {
   // Pointer handling.
 
   /** @param {PointerEvent} e @param {{x:number,y:number}} v @param {Element | null} target */
+  /** True when the layer of the element with this id has its move lock on. */
+  function isMoveLockedId(id) {
+    const layer = resolve(doc, id)?.closest?.('g[data-layer]')?.getAttribute('data-layer');
+    return Boolean(layer && state.moveLocked.has(layer));
+  }
+
   /**
    * Pointer events report detail 0, so count double clicks here: a second press
    * within 400 ms and 8 px of the first one.
@@ -1421,7 +1430,7 @@ export function mountEditor(container, ctx) {
         state.selectedRow = null;
         state.graves = [];
         state.selectedHandle = null;
-        if (canWrite && !state.locked.has(layer)) {
+        if (canWrite && !state.moveLocked.has(layer)) {
           state.drag = { kind: 'move', id, last: v };
         }
         render();
@@ -1594,7 +1603,9 @@ export function mountEditor(container, ctx) {
     if (handle) {
       state.selection = handle.getAttribute('data-owner');
       state.vertex = Number(handle.getAttribute('data-index'));
-      state.drag = { kind: 'vertex', id: state.selection, index: state.vertex };
+      if (!isMoveLockedId(state.selection)) {
+        state.drag = { kind: 'vertex', id: state.selection, index: state.vertex };
+      }
       renderPanels();
       return;
     }
@@ -1698,7 +1709,9 @@ export function mountEditor(container, ctx) {
         state.graves = [];
       }
 
-      if (layer === 'sections' && (state.groupMoveSections || e.shiftKey)) {
+      if (state.moveLocked.has(layer)) {
+        state.drag = null;
+      } else if (layer === 'sections' && (state.groupMoveSections || e.shiftKey)) {
         state.drag = { kind: 'move-sections', last: v };
       } else {
         state.drag = { kind: 'move', id: state.selection, last: v };
@@ -3422,6 +3435,7 @@ export function mountEditor(container, ctx) {
     const items = [
       el('li', { class: 'layer-header', 'aria-hidden': 'true' }, [
         el('span', { class: 'layer-header-controls', text: '👁' }),
+        el('span', { class: 'layer-header-controls', text: '✋' }),
         el('span', { class: 'layer-header-controls', text: '🔒' }),
       ]),
     ];
@@ -3444,9 +3458,20 @@ export function mountEditor(container, ctx) {
             }),
             el('input', {
               type: 'checkbox',
+              checked: state.moveLocked.has(kind) ? '' : undefined,
+              'aria-label': t('layerMoveLock'),
+              title: t('layerMoveLock'),
+              onchange: (e) => {
+                e.target.checked ? state.moveLocked.add(kind) : state.moveLocked.delete(kind);
+                render();
+                renderLayers();
+              },
+            }),
+            el('input', {
+              type: 'checkbox',
               checked: state.locked.has(kind) ? '' : undefined,
-              'aria-label': t('layerLocked'),
-              title: t('layerLocked'),
+              'aria-label': t('layerEditLock'),
+              title: t('layerEditLock'),
               onchange: (e) => {
                 e.target.checked ? state.locked.add(kind) : state.locked.delete(kind);
                 render();
