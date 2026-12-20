@@ -53,7 +53,9 @@ test.describe.serial('add vertex to polygon (edge-midpoint handles)', () => {
 
     // After insertion the polygon has 4 vertices, and 4 edge-midpoint handles.
     await expect(page.locator('.overlay .handle.edge-midpoint')).toHaveCount(4);
-    await expect(page.locator('.overlay .handle:not(.edge-midpoint)')).toHaveCount(4);
+    await expect(
+      page.locator('.overlay .handle:not(.edge-midpoint):not(.shape-curve-handle)'),
+    ).toHaveCount(4);
 
     // The change is autosaved.
     await expect(page.locator('.statusbar')).toContainText('Tallennettu', { timeout: 10_000 });
