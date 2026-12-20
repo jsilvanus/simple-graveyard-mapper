@@ -1289,8 +1289,26 @@ export function mountEditor(container, ctx) {
   // Pointer handling.
 
   /** @param {PointerEvent} e @param {{x:number,y:number}} v @param {Element | null} target */
+  /**
+   * Pointer events report detail 0, so count double clicks here: a second press
+   * within 400 ms and 8 px of the first one.
+   */
+  let lastDownAt = 0;
+  let lastDownScreen = null;
+  function isDoublePress(e, v) {
+    const now = e.timeStamp ?? performance.now();
+    const at = toScreen(canvas.viewport, v.x, v.y);
+    const prev = lastDownScreen;
+    const double =
+      prev !== null && now - lastDownAt < 400 && Math.hypot(at.x - prev.x, at.y - prev.y) < 8;
+    lastDownAt = now;
+    lastDownScreen = double ? null : at;
+    return double || e.detail === 2;
+  }
+
   function onDown(e, v, target) {
     if (!v) return;
+    const doublePress = isDoublePress(e, v);
     const startIcon = target?.closest?.('[data-grave-start-side][data-owner]');
     if (startIcon && canWrite) {
       const id = startIcon.getAttribute('data-owner');
@@ -1314,7 +1332,7 @@ export function mountEditor(container, ctx) {
     }
     // Double-click to close any closed polygon/polyline drawing.
     if (
-      e.detail === 2 &&
+      doublePress &&
       (state.tool === 'road' ||
         state.tool === 'pathway' ||
         state.tool === 'section' ||
