@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.1
+
+- **Preview**: a Simple map view hides grave rows and grave lines and shows each section's number inside its section. Full map stays the default. The saved preview SVG follows the selected view.
+- **Editor**: grave detection from the row form (#98, #99, #100) and two-finger map gestures on phones (#95, #96).
+
 ## 0.1.0
 
 First release of Sigma. Built in phases; each phase is listed with its main result.
