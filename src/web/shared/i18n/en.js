@@ -226,9 +226,7 @@ export const strings = {
   toolLine: 'Grave row',
   toolPair: 'Row pair',
   rowDetectTooSmall: 'The rectangle is too small. Draw a larger one.',
-  rowSaveAndDetect: 'Save and detect graves',
-  rowDetectNeedsImage: 'Needs a background image.',
-  rowDetectNeedsCount: 'Enter the number of graves first.',
+  rowDetectButton: 'Auto-detect graves',
   rowDetectDone: 'Found the divider lines for {n} graves. Adjust them on the map, or undo.',
   rowDetectUncertain:
     '{u} of the {m} lines are unclear and were spaced evenly. Check them on the map.',

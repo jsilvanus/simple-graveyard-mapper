@@ -26,6 +26,7 @@ import {
 } from '../core/backgroundInk.js';
 import { getPathPoints } from '../core/geometry.js';
 import {
+  countGravesInRow,
   dividerCandidates,
   fitGraveRow,
   rowFrame,
@@ -292,6 +293,7 @@ export function mountEditor(container, ctx) {
   const panels = createRowFeaturePanels({
     doc: () => doc,
     hasBackground: () => Boolean(activeBgTarget()),
+    estimateGraves: (points) => estimateGravesForPoints(points),
     detectGraves: (rowId, points, count) => detectGravesForRow(rowId, points, count),
     base,
     tool: () => state.tool,
@@ -4498,9 +4500,13 @@ export function mountEditor(container, ctx) {
    * relative to the drawn row, so they sit on the row the user drew. Lines with no
    * clear divider are reported as unclear; the rest is kept as found.
    */
-  async function detectGravesForRow(rowId, points, count) {
+  /**
+   * Straightened strip of a drawn row and its divider candidates. Returns { frame, cands }, or
+   * { reason } with the i18n key of why the row cannot be read.
+   */
+  async function rowCandidates(points) {
     const target = activeBgTarget();
-    if (!target) return showBanner(t('wandNoRow'));
+    if (!target) return { reason: 'wandNoRow' };
     const { item } = target;
     const scale = item.scale || 1;
     const xs = points.map((p) => p.x);
@@ -4511,10 +4517,10 @@ export function mountEditor(container, ctx) {
       y1 = Math.max(...ys);
     const bgW = (x1 - x0) / scale;
     const bgH = (y1 - y0) / scale;
-    if (bgW < 8 || bgH < 8) return showBanner(t('rowDetectTooSmall'));
+    if (bgW < 8 || bgH < 8) return { reason: 'rowDetectTooSmall' };
     const centre = { x: (x0 + x1) / 2, y: (y0 + y1) / 2 };
     const patch = await samplePatchAsync(centre, Math.max(bgW, bgH) / 2 + 40);
-    if (!patch) return showBanner(t('wandNoRow'));
+    if (!patch) return { reason: 'wandNoRow' };
     const toPatch = (p) => ({
       x: (p.x - item.dx) / scale - patch.originBx,
       y: (p.y - item.dy) / scale - patch.originBy,
@@ -4529,7 +4535,7 @@ export function mountEditor(container, ctx) {
             toPatch({ x: x0, y: y1 }),
           ];
     const frame = rowFrame(corners);
-    if (!frame) return showBanner(t('rowDetectTooSmall'));
+    if (!frame) return { reason: 'rowDetectTooSmall' };
     const straight = straightenGray(
       patch.gray,
       patch.w,
@@ -4540,12 +4546,26 @@ export function mountEditor(container, ctx) {
       frame.outW,
       frame.outH,
     );
-    const dividers = dividerCandidates(straight, frame.outW, frame.outH, {
+    const cands = dividerCandidates(straight, frame.outW, frame.outH, {
       left: 0,
       top: 0,
       width: frame.outW,
       height: frame.outH,
     });
+    return { frame, cands };
+  }
+
+  /** The grave count of a drawn row, from its dividers, or null when it cannot be read. */
+  async function estimateGravesForPoints(points) {
+    const r = await rowCandidates(points);
+    if (r.reason) return null;
+    return countGravesInRow(r.cands, r.frame.outW);
+  }
+
+  async function detectGravesForRow(rowId, points, count) {
+    const r = await rowCandidates(points);
+    if (r.reason) return showBanner(t(r.reason));
+    const { frame, cands: dividers } = r;
     const fit = fitGraveRow(dividers, frame.outW, count);
     // Edges run from the drawn start (0) to the drawn end (outW); lines stay in order.
     const edges = [0];
