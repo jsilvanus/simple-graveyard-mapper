@@ -90,11 +90,24 @@ test('fitGraveRow puts each inner line on its divider and keeps the count', () =
 });
 
 test('fitGraveRow flags a line with no divider as unclear and keeps the grid', () => {
-  const dividers = [36, 82, 128, 220, 266];
-  const fit = fitGraveRow(dividers, 400, 6);
-  assert.equal(fit.lines.length, 5);
-  assert.ok(fit.unclear.includes(5), 'the line with no divider nearby is unclear');
-  assert.equal(fit.unclear.length, 1);
+  // 7 graves at 46 px; the divider between graves 3 and 4 (at 174) is missing
+  const dividers = [36, 82, 128, 220, 266, 312];
+  const fit = fitGraveRow(dividers, 322, 7);
+  assert.equal(fit.lines.length, 6);
+  assert.deepEqual(fit.unclear, [4]);
+  assert.ok(Math.abs(fit.lines[4] - 220) < 1 && Math.abs(fit.lines[3] - 174) < 15);
+});
+
+test('fitGraveRow is not pulled off the dividers by a symbol', () => {
+  // 20 graves; a symbol at 15 px from line 9's divider is strong-ish, but the true divider is strong too
+  const truth = Array.from({ length: 19 }, (_, k) => 36 + 46 * k);
+  const candidates = [
+    ...truth.map((x) => ({ x, strength: 0.95 })),
+    { x: truth[8] + 15, strength: 0.6 },
+  ];
+  const fit = fitGraveRow(candidates, 900, 20);
+  assert.deepEqual(fit.unclear, []);
+  fit.lines.forEach((x, k) => assert.ok(Math.abs(x - truth[k]) < 1, `line ${k + 1}`));
 });
 
 test('straightenGray keeps a horizontal row as it is', () => {

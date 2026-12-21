@@ -25,7 +25,12 @@ import {
   rgbaToGray,
 } from '../core/backgroundInk.js';
 import { getPathPoints } from '../core/geometry.js';
-import { columnDividers, fitGraveRow, rowFrame, straightenGray } from '../core/graveRectDetect.js';
+import {
+  dividerCandidates,
+  fitGraveRow,
+  rowFrame,
+  straightenGray,
+} from '../core/graveRectDetect.js';
 import {
   defaultCurve,
   formatRoadCenterline,
@@ -4535,7 +4540,7 @@ export function mountEditor(container, ctx) {
       frame.outW,
       frame.outH,
     );
-    const dividers = columnDividers(straight, frame.outW, frame.outH, {
+    const dividers = dividerCandidates(straight, frame.outW, frame.outH, {
       left: 0,
       top: 0,
       width: frame.outW,

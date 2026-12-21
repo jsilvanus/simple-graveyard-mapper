@@ -178,10 +178,13 @@ export function detectCellsInRect(gray, w, h, rect, opts = {}) {
  * Vertical divider positions inside a rectangle, as x offsets from rect.left.
  * A divider is a column that is dark over most of the rectangle's height.
  */
-export function columnDividers(gray, w, h, rect, opts = {}) {
+/**
+ * Share of each column inside the rectangle's height that is ink (small blobs such as digits are
+ * erased first). A real divider is dark over most of the height; a digit or symbol is not.
+ */
+export function columnProfile(gray, w, h, rect, opts = {}) {
   const thr = opts.threshold ?? inkThresholdFor(gray, w, h);
   const minInk = opts.minInkSize ?? 30;
-  const divFrac = opts.dividerFraction ?? 0.45;
 
   const ink = new Uint8Array(w * h);
   for (let i = 0; i < w * h; i++) ink[i] = gray[i] < thr ? 1 : 0;
@@ -217,18 +220,39 @@ export function columnDividers(gray, w, h, rect, opts = {}) {
     for (let dy = 0; dy < rect.height; dy++) n += ink[(rect.top + dy) * w + rect.left + dx];
     colDark[dx] = n / rect.height;
   }
-  // divider columns: runs of columns above the fraction, keep their centre
-  const dividers = [];
+  return colDark;
+}
+
+/**
+ * Divider candidates: runs of columns whose dark share is at least `dividerFraction`.
+ * Each is returned with its centre x (from rect.left) and its strength, the largest dark share in the run.
+ */
+export function dividerCandidates(gray, w, h, rect, opts = {}) {
+  const colDark = columnProfile(gray, w, h, rect, opts);
+  const divFrac = opts.dividerFraction ?? 0.45;
+  const out = [];
   let run = -1;
+  let peak = 0;
   for (let dx = 0; dx <= rect.width; dx++) {
     const on = dx < rect.width && colDark[dx] >= divFrac;
-    if (on && run < 0) run = dx;
+    if (on) {
+      if (run < 0) {
+        run = dx;
+        peak = 0;
+      }
+      peak = Math.max(peak, colDark[dx]);
+    }
     if (!on && run >= 0) {
-      dividers.push((run + dx - 1) / 2);
+      out.push({ x: (run + dx - 1) / 2, strength: peak });
       run = -1;
     }
   }
-  return dividers;
+  return out;
+}
+
+/** Divider centre positions only (see dividerCandidates). */
+export function columnDividers(gray, w, h, rect, opts = {}) {
+  return dividerCandidates(gray, w, h, rect, opts).map((c) => c.x);
 }
 
 export function detectCellsByColumns(gray, w, h, rect, opts = {}) {
@@ -359,43 +383,41 @@ export function straightenGray(gray, w, h, origin, u, v, outW, outH) {
   return out;
 }
 
+const LINE_DEVIATION_WEIGHT = 0.5;
+const UNCLEAR_COST = 1.0;
+const MIN_DIVIDER_SHARE = 0.45;
+/** A divider further than this share of a grave width from the grid cannot be a line. Real rows are irregular by up to about half a grave, so the window is wide and the penalty does the work. */
+const MAX_DEVIATION = 0.6;
+
 /**
- * Fit one row of `count` graves to the detected dividers. The count-1 inner
- * lines sit on a straight grid. Each line snaps to the nearest divider when one
- * is close enough, and the grid is refitted to the snapped lines. A line with no
- * divider nearby stays on the grid and is reported as unclear. The outer edges
- * come from the fitted grid, so they do not depend on the outline's exact position.
+ * Choose the count-1 inner lines of one row from the divider candidates, all at once.
+ * A dynamic program picks, for each line, either a candidate that comes after the previous
+ * line or "unclear". A candidate scores its strength (the share of the height that is dark,
+ * so digits and symbols score low) minus a penalty for moving away from an even grid. The grid
+ * is refitted to the chosen lines and the choice is repeated, so one wrong pick cannot shift
+ * the lines after it.
  *
- * @param {number[]} dividers divider positions along the row (0 at the row start)
+ * @param {({ x: number, strength: number } | number)[]} dividers candidates along the row (0 at the start);
+ *   a plain number counts as a full-strength divider
  * @param {number} length row length on the same axis
  * @param {number} count graves in the row
- * @returns {{ lines: number[], unclear: number[] }} the count-1 inner line positions on
- *   the same axis (not yet clamped to the row), and the 1-based indices of the unclear
- *   lines (line j lies before grave j+1)
+ * @returns {{ lines: number[], unclear: number[] }} the count-1 line positions, and the 1-based
+ *   indices of lines with no clear divider (line j lies before grave j+1)
  */
 export function fitGraveRow(dividers, length, count) {
   const n = Math.max(1, Math.floor(count));
+  const cands = dividers
+    .map((d) => (typeof d === 'number' ? { x: d, strength: 1 } : d))
+    .filter((c) => c.strength >= MIN_DIVIDER_SHARE)
+    .sort((p, q) => p.x - q.x);
   let a = 0;
   let b = length / n;
-  let matched = [];
+  let chosen = [];
   for (let pass = 0; pass < 3; pass++) {
-    const tol = 0.35 * b;
-    matched = [];
-    for (let j = 1; j < n; j++) {
-      const pred = a + b * j;
-      let best = null;
-      let bestDist = Infinity;
-      for (const d of dividers) {
-        const dist = Math.abs(d - pred);
-        if (dist < bestDist) {
-          bestDist = dist;
-          best = d;
-        }
-      }
-      matched[j] = best !== null && bestDist <= tol ? best : null;
-    }
+    const grid = (j) => a + b * j;
+    chosen = solveLines(cands, n, grid, b);
     const pts = [];
-    for (let j = 1; j < n; j++) if (matched[j] != null) pts.push([j, matched[j]]);
+    for (let j = 1; j < n; j++) if (chosen[j] != null) pts.push([j, chosen[j]]);
     if (pts.length >= 2) {
       const m = pts.length;
       let sx = 0,
@@ -418,13 +440,65 @@ export function fitGraveRow(dividers, length, count) {
   const lines = [];
   const unclear = [];
   for (let j = 1; j < n; j++) {
-    if (matched[j] != null) lines.push(matched[j]);
+    if (chosen[j] != null) lines.push(chosen[j]);
     else {
       lines.push(a + b * j);
       unclear.push(j);
     }
   }
   return { lines, unclear };
+}
+
+/**
+ * Dynamic program over the candidates for lines 1..n-1 (see fitGraveRow).
+ * State s means "candidates below index s are used"; a candidate k moves s to k+1.
+ * @returns {(number | null)[]} chosen position per line index j (null = unclear)
+ */
+function solveLines(cands, n, grid, b) {
+  const M = cands.length;
+  let dp = new Array(M + 1).fill(-Infinity);
+  dp[0] = 0;
+  const back = [];
+  for (let j = 1; j < n; j++) {
+    const nd = new Array(M + 1).fill(-Infinity);
+    const bk = new Array(M + 1).fill(null);
+    for (let s = 0; s <= M; s++) {
+      if (dp[s] === -Infinity) continue;
+      const v = dp[s] - UNCLEAR_COST;
+      if (v > nd[s]) {
+        nd[s] = v;
+        bk[s] = { prev: s, k: -1 };
+      }
+    }
+    let bestPrev = -Infinity;
+    let bestS = -1;
+    for (let k = 0; k < M; k++) {
+      if (dp[k] > bestPrev) {
+        bestPrev = dp[k];
+        bestS = k;
+      }
+      if (bestPrev === -Infinity) continue;
+      const dev = (cands[k].x - grid(j)) / b;
+      if (Math.abs(dev) > MAX_DEVIATION) continue;
+      const v = bestPrev + cands[k].strength - LINE_DEVIATION_WEIGHT * dev * dev;
+      if (v > nd[k + 1]) {
+        nd[k + 1] = v;
+        bk[k + 1] = { prev: bestS, k };
+      }
+    }
+    back.push(bk);
+    dp = nd;
+  }
+  const chosen = new Array(n).fill(null);
+  let s = 0;
+  for (let st = 0; st <= M; st++) if (dp[st] > dp[s]) s = st;
+  for (let j = n - 1; j >= 1; j--) {
+    const info = back[j - 1][s];
+    if (!info) break;
+    if (info.k >= 0) chosen[j] = cands[info.k].x;
+    s = info.prev;
+  }
+  return chosen;
 }
 
 /**
