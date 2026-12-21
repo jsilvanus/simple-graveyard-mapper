@@ -935,6 +935,10 @@ ul.layers {
     max-height: 32px;
   }
 
+  .drawer-edge-toggle {
+    z-index: 101;
+  }
+
   .drawer-edge-toggle.left {
     left: min(85vw, 400px);
   }
