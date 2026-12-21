@@ -44,21 +44,33 @@ test.describe.serial('admin editor on a phone', () => {
     expect(overlap).toBe(false);
   });
 
-  test('the Active Users box stays compact, even after its title is dragged', async ({ page }) => {
+  test('the Active Users box fits its content, on load and after its title is dragged', async ({
+    page,
+  }) => {
     await loginAs(page, 'dev-admin');
     await page.goto(MAP);
     const panel = page.locator('.collaborative-indicator');
     await expect(panel).toBeVisible();
-    const loaded = await panel.boundingBox();
-    expect(loaded.height).toBeLessThan(260);
+    // Empty space below the content: box height minus the span of its children.
+    const slack = () =>
+      panel.evaluate((el) => {
+        const box = el.getBoundingClientRect();
+        const kids = [...el.children].map((k) => k.getBoundingClientRect());
+        const top = Math.min(...kids.map((k) => k.top));
+        const bottom = Math.max(...kids.map((k) => k.bottom));
+        return { height: box.height, content: bottom - top, slack: box.height - (bottom - top) };
+      });
+    const loaded = await slack();
+    expect(loaded.slack).toBeLessThan(24);
+
     const title = panel.locator('> *').first();
     const start = await title.boundingBox();
     await page.mouse.move(start.x + 5, start.y + 5);
     await page.mouse.down();
     await page.mouse.move(start.x + 8, start.y + 9);
     await page.mouse.up();
-    const box = await panel.boundingBox();
-    expect(box.height).toBeLessThan(260);
+    const dragged = await slack();
+    expect(dragged.slack).toBeLessThan(24);
   });
 
   test('two fingers pan and pinch-zoom the map; one finger leaves the map alone', async ({
