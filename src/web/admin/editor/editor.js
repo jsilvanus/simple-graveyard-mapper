@@ -108,6 +108,7 @@ import './rowModes.css';
 import {
   applyPreviewLineStyles,
   applyPreviewPresentation,
+  buildSectionNumberGroup,
   collectPreviewCategories,
   createPreviewState,
   PREVIEW_TEXTURES,
@@ -5137,6 +5138,25 @@ export function mountEditor(container, ctx) {
       }
       previewCanvas.layers.append(g);
     }
+    // Simple map: grave rows and grave lines hidden, section numbers shown inside each section.
+    const sectionNumbers = document.importNode(buildSectionNumberGroup(pubDoc), true);
+    sectionNumbers.style.display = 'none';
+    previewCanvas.layers.append(sectionNumbers);
+    const mapMode = el('select', { 'aria-label': t('previewMapMode') }, [
+      el('option', { value: 'full', text: t('previewMapFull') }),
+      el('option', { value: 'simple', text: t('previewMapSimple') }),
+    ]);
+    const visibilityChecks = {};
+    const applyMapMode = () => {
+      const simple = mapMode.value === 'simple';
+      if (previewState.graveLines) {
+        previewState.graveLines.visible = !simple;
+        if (visibilityChecks.graveLines) visibilityChecks.graveLines.checked = !simple;
+      }
+      sectionNumbers.style.display = simple ? 'inline' : 'none';
+      applyPresentation();
+    };
+    mapMode.addEventListener('change', applyMapMode);
     const lineOptions = ['solid', 'dashed', 'dotted'].map((value) =>
       el('option', { value, text: t(`lineStyle.${value}`) }),
     );
@@ -5241,6 +5261,7 @@ export function mountEditor(container, ctx) {
           applyPresentation();
         },
       });
+      visibilityChecks[category] = checkbox;
       return el('label', {}, [checkbox, categoryLabels[category] ?? category.slice(8)]);
     });
     const visibilityBox = el('details', { class: 'preview-visibility-box' }, [
@@ -5252,6 +5273,11 @@ export function mountEditor(container, ctx) {
       const output = parse(serialize(pubDoc));
       applyPreviewPresentation(output.documentElement, previewState);
       applyPreviewLineStyles(output.documentElement, sectionStyle.value, graveStyle.value);
+      if (mapMode.value === 'simple') {
+        output.documentElement.appendChild(
+          output.importNode(buildSectionNumberGroup(output), true),
+        );
+      }
       const blob = new Blob([serialize(output)], { type: 'image/svg+xml' });
       const link = document.createElement('a');
       link.href = URL.createObjectURL(blob);
@@ -5266,6 +5292,7 @@ export function mountEditor(container, ctx) {
     const dialog = el('dialog', {}, [
       el('h2', { text: t('previewTitle') }),
       el('div', { class: 'preview-line-controls' }, [
+        el('label', {}, [t('previewMapMode'), mapMode]),
         el('label', {}, [t('previewSectionLines'), sectionStyle]),
         el('label', {}, [t('previewGraveLines'), graveStyle]),
       ]),
