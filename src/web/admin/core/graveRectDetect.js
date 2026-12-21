@@ -383,19 +383,17 @@ export function straightenGray(gray, w, h, origin, u, v, outW, outH) {
   return out;
 }
 
-const LINE_DEVIATION_WEIGHT = 0.5;
+const LINE_GAP_WEIGHT = 2;
 const UNCLEAR_COST = 1.0;
 const MIN_DIVIDER_SHARE = 0.45;
-/** A divider further than this share of a grave width from the grid cannot be a line. Real rows are irregular by up to about half a grave, so the window is wide and the penalty does the work. */
-const MAX_DEVIATION = 0.6;
 
 /**
  * Choose the count-1 inner lines of one row from the divider candidates, all at once.
- * A dynamic program picks, for each line, either a candidate that comes after the previous
- * line or "unclear". A candidate scores its strength (the share of the height that is dark,
- * so digits and symbols score low) minus a penalty for moving away from an even grid. The grid
- * is refitted to the chosen lines and the choice is repeated, so one wrong pick cannot shift
- * the lines after it.
+ * A dynamic program chooses, for each line, a candidate or "unclear". A candidate scores its
+ * strength (the share of the height that is dark, so digits and symbols score low). Each gap
+ * between chosen lines is compared with the typical grave width, using the number of graves
+ * between them, so one wrong pick cannot shift every line after it. The start and end of the
+ * row are anchors. The typical width is refitted to the chosen lines and the choice repeated.
  *
  * @param {({ x: number, strength: number } | number)[]} dividers candidates along the row (0 at the start);
  *   a plain number counts as a full-strength divider
@@ -410,12 +408,11 @@ export function fitGraveRow(dividers, length, count) {
     .map((d) => (typeof d === 'number' ? { x: d, strength: 1 } : d))
     .filter((c) => c.strength >= MIN_DIVIDER_SHARE)
     .sort((p, q) => p.x - q.x);
-  let a = 0;
   let b = length / n;
-  let chosen = [];
+  let a = 0;
+  let chosen = new Array(n).fill(null);
   for (let pass = 0; pass < 3; pass++) {
-    const grid = (j) => a + b * j;
-    chosen = solveLines(cands, n, grid, b);
+    chosen = solveLines(cands, n, length, b);
     const pts = [];
     for (let j = 1; j < n; j++) if (chosen[j] != null) pts.push([j, chosen[j]]);
     if (pts.length >= 2) {
@@ -450,54 +447,57 @@ export function fitGraveRow(dividers, length, count) {
 }
 
 /**
- * Dynamic program over the candidates for lines 1..n-1 (see fitGraveRow).
- * State s means "candidates below index s are used"; a candidate k moves s to k+1.
+ * Dynamic program over the candidates for lines 1..n-1 (see fitGraveRow). best[j][k] is the best
+ * score of lines 1..j when line j sits on candidate k. Lines between two chosen lines are unclear and
+ * cost UNCLEAR_COST each. The gap from a chosen line to the next is compared with the number of
+ * graves between them, times the typical width b.
  * @returns {(number | null)[]} chosen position per line index j (null = unclear)
  */
-function solveLines(cands, n, grid, b) {
+function solveLines(cands, n, length, b) {
   const M = cands.length;
-  let dp = new Array(M + 1).fill(-Infinity);
-  dp[0] = 0;
-  const back = [];
+  const best = Array.from({ length: n }, () => new Array(M).fill(-Infinity));
+  const parent = Array.from({ length: n }, () => new Array(M).fill(null));
   for (let j = 1; j < n; j++) {
-    const nd = new Array(M + 1).fill(-Infinity);
-    const bk = new Array(M + 1).fill(null);
-    for (let s = 0; s <= M; s++) {
-      if (dp[s] === -Infinity) continue;
-      const v = dp[s] - UNCLEAR_COST;
-      if (v > nd[s]) {
-        nd[s] = v;
-        bk[s] = { prev: s, k: -1 };
-      }
-    }
-    let bestPrev = -Infinity;
-    let bestS = -1;
     for (let k = 0; k < M; k++) {
-      if (dp[k] > bestPrev) {
-        bestPrev = dp[k];
-        bestS = k;
+      const x = cands[k].x;
+      const startErr = x / b - j;
+      let v = cands[k].strength - LINE_GAP_WEIGHT * startErr * startErr - (j - 1) * UNCLEAR_COST;
+      let from = null;
+      for (let jp = 1; jp < j; jp++) {
+        for (let kp = 0; kp < M; kp++) {
+          if (best[jp][kp] === -Infinity || cands[kp].x >= x) continue;
+          const err = (x - cands[kp].x) / b - (j - jp);
+          const score =
+            best[jp][kp] +
+            cands[k].strength -
+            LINE_GAP_WEIGHT * err * err -
+            (j - jp - 1) * UNCLEAR_COST;
+          if (score > v) {
+            v = score;
+            from = { j: jp, k: kp };
+          }
+        }
       }
-      if (bestPrev === -Infinity) continue;
-      const dev = (cands[k].x - grid(j)) / b;
-      if (Math.abs(dev) > MAX_DEVIATION) continue;
-      const v = bestPrev + cands[k].strength - LINE_DEVIATION_WEIGHT * dev * dev;
-      if (v > nd[k + 1]) {
-        nd[k + 1] = v;
-        bk[k + 1] = { prev: bestS, k };
+      best[j][k] = v;
+      parent[j][k] = from;
+    }
+  }
+  let bestTotal = -(n - 1) * UNCLEAR_COST;
+  let end = null;
+  for (let j = 1; j < n; j++) {
+    for (let k = 0; k < M; k++) {
+      if (best[j][k] === -Infinity) continue;
+      const x = cands[k].x;
+      const endErr = (length - x) / b - (n - j);
+      const total = best[j][k] - LINE_GAP_WEIGHT * endErr * endErr - (n - 1 - j) * UNCLEAR_COST;
+      if (total > bestTotal) {
+        bestTotal = total;
+        end = { j, k };
       }
     }
-    back.push(bk);
-    dp = nd;
   }
   const chosen = new Array(n).fill(null);
-  let s = 0;
-  for (let st = 0; st <= M; st++) if (dp[st] > dp[s]) s = st;
-  for (let j = n - 1; j >= 1; j--) {
-    const info = back[j - 1][s];
-    if (!info) break;
-    if (info.k >= 0) chosen[j] = cands[info.k].x;
-    s = info.prev;
-  }
+  for (let st = end; st; st = parent[st.j][st.k]) chosen[st.j] = cands[st.k].x;
   return chosen;
 }
 
