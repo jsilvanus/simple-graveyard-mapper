@@ -31,6 +31,18 @@ import { convertToPolygonTypeCommand, convertToPolylineTypeCommand } from '../co
 import { serializeRoadProfile } from '../core/roadGeometry.js';
 import { moveAvailability, reorderPlan } from './photoOrder.js';
 import { walkElements } from '../../../shared/svg/xml.js';
+import {
+  browserStorage,
+  collectRowPieces,
+  findRangeOverlap,
+  hasRange,
+  rangeAttributes,
+  rangeFromCount,
+  rangeFromEnd,
+  readRowMode,
+  sortPieces,
+  writeRowMode,
+} from '../core/rowPieces.js';
 
 export function findLayerByName(doc, layerName) {
   const root = doc?.documentElement;
@@ -588,6 +600,111 @@ export function createRowFeaturePanels(deps) {
     ]);
   }
 
+  /**
+   * Advanced mode: one editable place range per polygon piece of the selected
+   * row (same section and line). Start + end and start + count stay in sync.
+   */
+  function piecesSection(node) {
+    const selectedId = node.getAttribute('id');
+    const section = node.getAttribute('data-section') ?? '';
+    const line = node.getAttribute('data-line') ?? '';
+    const loadPieces = () => collectRowPieces(deps.doc(), section, line);
+    const pieces = sortPieces(loadPieces());
+    return el('fieldset', { class: 'row-pieces' }, [
+      el('legend', { text: t('rowPiecesTitle') }),
+      el('p', { class: 'hint', text: t('rowPiecesHint') }),
+      ...pieces.map((piece, index) => pieceItem(piece, index + 1, selectedId, loadPieces)),
+    ]);
+  }
+
+  /** One piece's place range fields, with inline errors. */
+  function pieceItem(piece, number, selectedId, loadPieces) {
+    const count = piece.from != null && piece.to != null ? piece.to - piece.from + 1 : piece.count;
+    const field = (label, value) =>
+      el('input', {
+        type: 'number',
+        min: '1',
+        step: '1',
+        value: value ?? '',
+        disabled: canWrite ? undefined : '',
+        'aria-label': t(label),
+      });
+    const from = field('rowPlaceFrom', piece.from);
+    const end = field('rowPlaceTo', piece.to);
+    const countInput = field('rowPieceCount', count);
+    const msg = el('p', { class: 'error', role: 'alert' });
+    const initialOverlap = hasRange(piece) ? findRangeOverlap(loadPieces(), piece.id, piece) : null;
+    if (initialOverlap) {
+      const others = sortPieces(loadPieces());
+      msg.textContent = t('rowPieceErrorOverlap', {
+        n: others.findIndex((p) => p.id === initialOverlap.id) + 1,
+      });
+    }
+
+    // Keep the other field in step with the one being typed in.
+    // 'end' derives the count; 'from' and 'count' derive the end.
+    const sync = (changed) => {
+      const result =
+        changed === 'end'
+          ? rangeFromEnd(from.value, end.value)
+          : rangeFromCount(from.value, countInput.value);
+      if (result.error) {
+        msg.textContent = t(result.error);
+        return;
+      }
+      msg.textContent = '';
+      if (changed === 'end') countInput.value = String(result.count);
+      else end.value = String(result.to);
+    };
+
+    const commit = (changed) => {
+      const result =
+        changed === 'end'
+          ? rangeFromEnd(from.value, end.value)
+          : rangeFromCount(from.value, countInput.value);
+      if (result.error) {
+        msg.textContent = t(result.error);
+        return;
+      }
+      const all = sortPieces(loadPieces());
+      const overlap = findRangeOverlap(all, piece.id, result);
+      if (overlap) {
+        msg.textContent = t('rowPieceErrorOverlap', {
+          n: all.findIndex((p) => p.id === overlap.id) + 1,
+        });
+        return;
+      }
+      msg.textContent = '';
+      const unchanged =
+        piece.from === result.from && piece.to === result.to && piece.count === result.count;
+      if (unchanged) return;
+      try {
+        deps.commit(
+          setAttributesCommand(deps.doc(), piece.id, rangeAttributes(result), t('rowPiecesTitle')),
+        );
+        deps.afterChange({ selection: selectedId });
+      } catch (err) {
+        msg.textContent = err.message;
+      }
+    };
+
+    from.addEventListener('input', () => sync('from'));
+    countInput.addEventListener('input', () => sync('count'));
+    end.addEventListener('input', () => sync('end'));
+    from.addEventListener('change', () => commit('from'));
+    countInput.addEventListener('change', () => commit('count'));
+    end.addEventListener('change', () => commit('end'));
+
+    return el('div', { class: 'row-piece' + (piece.id === selectedId ? ' current' : '') }, [
+      el('h5', { text: t('rowPieceLabel', { n: number }) }),
+      el('label', {}, [t('rowPlaceFrom'), from]),
+      el('label', {}, [t('rowPlaceTo'), end]),
+      el('label', {}, [t('rowPieceCount'), countInput]),
+      ...(hasRange(piece) ? [] : [el('p', { class: 'hint', text: t('rowPieceNoRange') })]),
+      msg,
+    ]);
+  }
+
   /** Panel for a selected line row: section, line, side, count, flip, rotate, split, place range. */
   function rowPanel(node) {
     const id = node.getAttribute('id');
@@ -698,11 +815,33 @@ export function createRowFeaturePanels(deps) {
       ? el('div', { class: 'edge-conflict-warning', role: 'alert' }, [conflict])
       : el('div', { hidden: '' });
 
+    const mode = readRowMode(browserStorage());
+    const modeSwitch = el('fieldset', { class: 'row-mode-switch' }, [
+      el('legend', { text: t('rowModeTitle') }),
+      ...['simple', 'advanced'].map((value) =>
+        el('button', {
+          type: 'button',
+          class: mode === value ? 'primary' : undefined,
+          'aria-pressed': String(mode === value),
+          text: t(value === 'simple' ? 'rowModeSimple' : 'rowModeAdvanced'),
+          onclick: () => {
+            writeRowMode(browserStorage(), value);
+            deps.afterChange({ selection: id });
+          },
+        }),
+      ),
+    ]);
+
     const children = [
+      modeSwitch,
       el('label', {}, [t('rowSection'), secInput]),
       el('label', {}, [t('rowLine'), lineInput]),
-      el('label', {}, [t('rowCount'), count]),
-      el('p', { class: 'hint', text: t('rowsCountHint') }),
+      ...(mode === 'simple'
+        ? [
+            el('label', {}, [t('rowCount'), count]),
+            el('p', { class: 'hint', text: t('rowsCountHint') }),
+          ]
+        : []),
       el('hr'),
       el('h4', { text: t('rowSideConfiguration') }),
       el('label', { style: 'display: flex; align-items: center; gap: 0.5em;' }, [
@@ -736,6 +875,8 @@ export function createRowFeaturePanels(deps) {
         onclick: () => deps.commit(rotateRowEdgesCommand(deps.doc(), id)),
       }),
     ];
+
+    if (mode === 'advanced') children.push(piecesSection(node));
 
     const splitCount = el('input', {
       type: 'number',

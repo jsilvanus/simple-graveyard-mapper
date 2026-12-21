@@ -5,6 +5,11 @@
 import { mountMapView } from '../shared/mapView.js';
 import { mountSearch } from '../shared/search.js';
 import { bootLang, langSwitchElement } from '../shared/langSwitch.js';
+import { initTheme, themeToggleElement } from '../shared/theme.js';
+import { t } from '../shared/i18n/index.js';
+import '../shared/theme.css';
+
+initTheme();
 
 const host = document.getElementById('sigma-public');
 
@@ -13,6 +18,9 @@ if (host) {
   // The server resolved the language for this page (data-lang); the switch sits above the map.
   bootLang({ serverLang: host.dataset.lang });
   host.before(langSwitchElement(document));
+  host.before(
+    themeToggleElement(document, (choice) => `${t('theme.label')}: ${t(`theme.${choice}`)}`),
+  );
   const params = new URLSearchParams(window.location.search);
   const section = params.get('section');
   const line = params.get('line');

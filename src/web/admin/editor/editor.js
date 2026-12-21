@@ -97,6 +97,7 @@ import { createConflictResolver, showConflictResolver } from './mergeConflictRes
 import { createRowFeaturePanels, FEATURE_TOOL_KINDS } from './rowFeaturePanels.js';
 import { toScreen } from '../core/viewport.js';
 import { initializeDrawers, markPanelsAsDrawers } from './drawer.js';
+import './rowModes.css';
 import {
   applyPreviewLineStyles,
   applyPreviewPresentation,

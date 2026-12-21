@@ -8,7 +8,7 @@ export const MAP_VIEW_CSS = `
 :host, .sm-root {
   display: block;
   font: 16px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-  color: #1d1d1b;
+  color: var(--fg, #1d1d1b);
 }
 .sm-root { display: flex; flex-direction: column; gap: 0.5rem; }
 .sm-toolbar { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; }
@@ -16,9 +16,9 @@ export const MAP_VIEW_CSS = `
   min-height: 44px;
   min-width: 44px;
   padding: 0 0.75rem;
-  border: 1px solid #6b6b66;
+  border: 1px solid var(--muted, #6b6b66);
   border-radius: 6px;
-  background: #fff;
+  background: var(--panel, #fff);
   color: inherit;
   font: inherit;
 }
@@ -28,7 +28,7 @@ export const MAP_VIEW_CSS = `
 .sm-toolbar label.sm-select-label { display: inline-flex; align-items: center; gap: 0.35rem; }
 .sm-btn:focus-visible, .sm-select:focus-visible, .sm-layers input:focus-visible,
 .sm-viewport:focus-visible {
-  outline: 3px solid #1a5fb4;
+  outline: 3px solid var(--accent, #1a5fb4);
   outline-offset: 2px;
 }
 .sm-viewport {
@@ -90,7 +90,7 @@ export const MAP_VIEW_CSS = `
    Let the whole shape take the pointer, so a feature popup opens anywhere on it. */
 .sm-svg [data-feature] { pointer-events: all; cursor: pointer; }
 .sm-status { min-height: 1.5rem; font-size: 0.95rem; }
-.sm-status[data-tone="error"] { color: #8b1e12; }
+.sm-status[data-tone="error"] { color: var(--danger, #8b1e12); }
 .sm-grave-marker { fill: #b3261e; stroke: #ffffff; stroke-width: 0.2px; }
 .sm-grave-estimated { fill: #ffffff; stroke: #b3261e; stroke-width: 0.35px; stroke-dasharray: 0.8 0.5; }
 .sm-grave-label { fill: #1c1b1f; paint-order: stroke; stroke: #ffffff; stroke-width: 0.5px; }
@@ -98,17 +98,18 @@ export const MAP_VIEW_CSS = `
 .sm-search form { display: grid; gap: 0.5rem; }
 .sm-search label { display: grid; gap: 0.25rem; font-size: 0.9rem; }
 .sm-search input, .sm-search button { font: inherit; min-height: 2.5rem; padding: 0.4rem 0.7rem; }
+.sm-search input { color: inherit; background: var(--panel, #fff); border: 1px solid var(--muted, #6b6b66); border-radius: 6px; }
 .sm-search-actions { display: flex; gap: 0.5rem; flex-wrap: wrap; }
 .sm-search-results { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.35rem; }
 .sm-search-results button { width: 100%; text-align: left; }
-.sm-search-years { color: #5b5760; }
-.sm-card { border: 1px solid #c9c4d0; border-radius: 0.5rem; padding: 0.75rem; }
+.sm-search-years { color: var(--muted, #5b5760); }
+.sm-card { border: 1px solid var(--line, #c9c4d0); border-radius: 0.5rem; padding: 0.75rem; }
 .sm-card[hidden], .sm-search [hidden] { display: none; }
 .sm-card-lines { margin: 0; padding-left: 1.1rem; }
 .sm-card-actions { display: flex; gap: 0.5rem; flex-wrap: wrap; margin-top: 0.5rem; }
-.sm-tdm { font-size: 0.8rem; line-height: 1.4; color: #3f3b44; border-top: 1px solid #c9c4d0; padding-top: 0.5rem; }
+.sm-tdm { font-size: 0.8rem; line-height: 1.4; color: var(--muted, #3f3b44); border-top: 1px solid var(--line, #c9c4d0); padding-top: 0.5rem; }
 .sm-tdm p { margin: 0.25rem 0; }
-.sm-tdm a { color: #1a5fb4; }
+.sm-tdm a { color: var(--accent, #1a5fb4); }
 .sm-card-notice .sm-tdm { border-top: 0; padding-top: 0; margin-top: 0.5rem; }
 .sm-search-notice .sm-tdm { margin-top: 0.5rem; }
 @media (min-width: 40rem) {
