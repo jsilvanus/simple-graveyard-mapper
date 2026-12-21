@@ -43,4 +43,19 @@ test.describe.serial('admin editor on a phone', () => {
     const overlap = left.x < right.x + right.width && right.x < left.x + left.width;
     expect(overlap).toBe(false);
   });
+
+  test('the Active Users box stays compact, even after its title is dragged', async ({ page }) => {
+    await loginAs(page, 'dev-admin');
+    await page.goto(MAP);
+    const panel = page.locator('.collaborative-indicator');
+    await expect(panel).toBeVisible();
+    const title = panel.locator('> *').first();
+    const start = await title.boundingBox();
+    await page.mouse.move(start.x + 5, start.y + 5);
+    await page.mouse.down();
+    await page.mouse.move(start.x + 8, start.y + 9);
+    await page.mouse.up();
+    const box = await panel.boundingBox();
+    expect(box.height).toBeLessThan(260);
+  });
 });
