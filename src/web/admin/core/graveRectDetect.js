@@ -538,30 +538,37 @@ export function rowFrame(c) {
 }
 
 /**
- * Count the graves of one row from its divider candidates: the dividers inside the row, plus one.
- * Candidates close to either end are the outline, not dividers, and two candidates closer than
- * 40% of a typical grave width are one divider seen twice (the stronger is kept).
+ * Count the graves of one row from its divider candidates. Returns null unless the spacing is
+ * regular: every gap between neighbouring dividers (the row ends included) must be between 0.6
+ * and 1.5 times the median gap. A missing divider makes a double gap, so the count is then left
+ * to the user.
  *
  * @param {({ x: number, strength: number } | number)[]} dividers candidates along the row
  * @param {number} length row length on the same axis
- * @returns {number} graves in the row (at least 1)
+ * @returns {number | null} graves in the row, or null when the spacing is not regular
  */
-export function countGravesInRow(dividers, length) {
+export function estimateGraveCount(dividers, length) {
   const cands = dividers
     .map((d) => (typeof d === 'number' ? { x: d, strength: 1 } : d))
     .filter((c) => c.strength >= MIN_DIVIDER_SHARE)
     .sort((p, q) => p.x - q.x);
-  if (cands.length < 2) return 1;
-  const gaps = [];
-  for (let i = 1; i < cands.length; i++) gaps.push(cands[i].x - cands[i - 1].x);
-  const width = median(gaps);
-  const inner = cands.filter((c) => c.x > 0.4 * width && c.x < length - 0.4 * width);
+  if (cands.length < 2) return null;
+  const rough = [];
+  for (let i = 1; i < cands.length; i++) rough.push(cands[i].x - cands[i - 1].x);
+  const width0 = median(rough);
+  const inner = cands.filter((c) => c.x > 0.4 * width0 && c.x < length - 0.4 * width0);
   const merged = [];
   for (const c of inner) {
     const last = merged[merged.length - 1];
-    if (last && c.x - last.x < 0.4 * width) {
+    if (last && c.x - last.x < 0.4 * width0) {
       if (c.strength > last.strength) merged[merged.length - 1] = c;
     } else merged.push(c);
   }
-  return merged.length + 1;
+  const edges = [0, ...merged.map((c) => c.x), length];
+  const gaps = [];
+  for (let i = 1; i < edges.length; i++) gaps.push(edges[i] - edges[i - 1]);
+  const width = median(gaps);
+  if (!(width > 0)) return null;
+  if (!gaps.every((g) => g >= 0.6 * width && g <= 1.5 * width)) return null;
+  return Math.max(1, Math.round(length / width));
 }
