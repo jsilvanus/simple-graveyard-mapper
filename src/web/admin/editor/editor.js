@@ -26,7 +26,7 @@ import {
 } from '../core/backgroundInk.js';
 import { getPathPoints } from '../core/geometry.js';
 import {
-  countGravesInRow,
+  estimateGraveCount,
   dividerCandidates,
   fitGraveRow,
   rowFrame,
@@ -4559,7 +4559,7 @@ export function mountEditor(container, ctx) {
   async function estimateGravesForPoints(points) {
     const r = await rowCandidates(points);
     if (r.reason) return null;
-    return countGravesInRow(r.cands, r.frame.outW);
+    return estimateGraveCount(r.cands, r.frame.outW);
   }
 
   async function detectGravesForRow(rowId, points, count) {
