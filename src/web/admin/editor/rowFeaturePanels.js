@@ -175,6 +175,7 @@ export function createRowFeaturePanels(deps) {
       'aria-label': t('rowGravesPerRow'),
     });
     const msg = el('p', { class: 'error', role: 'alert' });
+    const estimateHint = el('p', { class: 'hint', role: 'status' });
 
     /** Save the row. When a grave count is set, the grave lines are then found on the map. */
     function submit() {
@@ -214,7 +215,10 @@ export function createRowFeaturePanels(deps) {
     // With no count typed yet, estimate it from the drawn corners; the user can still change it.
     if (!initialGraveCount && points?.length && deps.estimateGraves) {
       void deps.estimateGraves(points).then((n) => {
-        if (n && !gravesPerRow.value.trim()) gravesPerRow.value = String(n);
+        if (n && !gravesPerRow.value.trim()) {
+          gravesPerRow.value = String(n);
+          estimateHint.textContent = t('rowCountEstimated');
+        }
       });
     }
 
@@ -230,6 +234,7 @@ export function createRowFeaturePanels(deps) {
         el('label', {}, [t('rowSection'), section]),
         el('label', {}, [t('rowLine'), line]),
         el('label', {}, [t('rowGravesPerRow'), gravesPerRow]),
+        estimateHint,
         el('button', {
           type: 'submit',
           class: 'primary',

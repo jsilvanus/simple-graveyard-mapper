@@ -226,6 +226,7 @@ export const strings = {
   toolLine: 'Hautarivi',
   toolPair: 'Rivipari',
   rowDetectTooSmall: 'Suorakulmio on liian pieni. Piirrä suurempi.',
+  rowCountEstimated: 'Arvio rajoista. Tarkista määrä ennen tallennusta.',
   rowDetectButton: 'Tunnista haudat automaattisesti',
   rowDetectDone: 'Löytyi {n} haudan rajat. Säädä niitä kartalla tai peru.',
   rowDetectUncertain:
