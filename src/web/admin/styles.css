@@ -2734,3 +2734,13 @@ input[type='color']:disabled {
   border-radius: 50%;
   object-fit: cover;
 }
+
+/* Simple map section numbers: dark ink with a light halo, inverted in dark theme. */
+.preview-section-number {
+  fill: #1b1b1b;
+  stroke: #ffffff;
+}
+:root[data-theme='dark'] .preview-section-number {
+  fill: #f2f2ee;
+  stroke: #1b1b1b;
+}

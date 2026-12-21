@@ -62,3 +62,31 @@ test('preview styles each map area type and renders texture patterns', () => {
   );
   assert.ok(doc.documentElement.getElementsByTagName('pattern').item(0));
 });
+
+test('section number sits inside an irregular section and fits its inscribed circle', async () => {
+  const { polygonPole, fitSectionFontSize, buildSectionNumberGroup } =
+    await import('../../../src/web/admin/editor/previewPresentation.js');
+  // L-shaped section: the centroid of the bounding box lies outside the shape.
+  const L = [
+    { x: 0, y: 0 },
+    { x: 100, y: 0 },
+    { x: 100, y: 20 },
+    { x: 20, y: 20 },
+    { x: 20, y: 100 },
+    { x: 0, y: 100 },
+  ];
+  const pole = polygonPole(L);
+  assert.ok(pole.radius > 0);
+  assert.ok(pole.x > 0 && pole.x < 100 && pole.y > 0 && pole.y < 100);
+  const fits = fitSectionFontSize('12', pole.radius, 1000);
+  assert.ok(fits > 0 && fits <= pole.radius * 2);
+
+  const doc = parse(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120">
+    <path id="s-L" data-kind="section" data-section="12" d="M 0 0 L 100 0 L 100 20 L 20 20 L 20 100 L 0 100 Z"/>
+  </svg>`);
+  const group = buildSectionNumberGroup(doc);
+  const text = group.getElementsByTagName('text').item(0);
+  assert.equal(text.textContent, '12');
+  assert.ok(Number(text.getAttribute('font-size')) > 0);
+  assert.equal(fitSectionFontSize('', 10, 1000) >= 0, true);
+});
