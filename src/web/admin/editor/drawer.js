@@ -5,8 +5,13 @@
 import { t } from '../../shared/i18n/index.js';
 
 export function initializeDrawers({ editorBody, leftPanel, rightPanel, tenant, graveyardId }) {
-  let leftExpanded = true;
-  let rightExpanded = true;
+  // On narrow screens the drawers overlay the map, so they start closed and
+  // only one of them is open at a time.
+  const narrow =
+    typeof globalThis.matchMedia === 'function' &&
+    globalThis.matchMedia('(max-width: 768px)').matches;
+  let leftExpanded = !narrow;
+  let rightExpanded = !narrow;
   let activeRightTab = 'properties';
   let activeLeftTab = 'layers';
 
@@ -36,6 +41,10 @@ export function initializeDrawers({ editorBody, leftPanel, rightPanel, tenant, g
   function toggle(side) {
     if (side === 'left') leftExpanded = !leftExpanded;
     else rightExpanded = !rightExpanded;
+    if (narrow && leftExpanded && rightExpanded) {
+      if (side === 'left') rightExpanded = false;
+      else leftExpanded = false;
+    }
     update();
   }
 
