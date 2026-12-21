@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.19.2
+
+- **Preview**: a Simple map view hides grave rows and grave lines and shows each section's number inside its section. Full map stays the default. The saved preview SVG follows the selected view (#101).
+
 ## 0.1.1
 
 - **Preview**: a Simple map view hides grave rows and grave lines and shows each section's number inside its section. Full map stays the default. The saved preview SVG follows the selected view.
