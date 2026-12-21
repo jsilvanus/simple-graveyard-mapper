@@ -225,15 +225,15 @@ export const strings = {
   pickGraveyard: 'Välj begravningsplats',
   toolLine: 'Gravrad',
   toolPair: 'Radpar',
-  toolRowDetect: 'Radigenkänning',
-  toolRowDetectHint:
-    'Rita en rektangel runt en gravrad (två klick); de föreslagna gravarna visas för att behållas eller kasseras',
-  rowDetectSecond: 'Klicka på det motsatta hörnet av rektangeln runt raden.',
-  rowDetectHint:
-    'Hittade {n} föreslagna gravar. Klicka på en för att behålla den, eller kassera alla.',
-  rowDetectDiscard: 'Kassera förslag',
-  rowDetectNone: 'Inga gravar hittades i den rektangeln.',
   rowDetectTooSmall: 'Rektangeln är för liten. Rita en större.',
+  rowSaveAndDetect: 'Spara och identifiera gravar',
+  rowDetectNeedsImage: 'Kräver en bakgrundsbild.',
+  rowDetectNeedsCount: 'Ange antalet gravar först.',
+  rowDetectDone: 'Hittade {n} gravgränser. Justera dem på kartan eller ångra.',
+  rowDetectUncertain:
+    'Inga tydliga gränser för vissa gravar; de {n} gravarna är jämnt fördelade och behöver kontrolleras.',
+  rowDetectUndo: 'Ångra identifiering',
+  rowDetectGraves: 'Identifiera gravar',
   toolWand: 'Trollstav',
   toolGrave: 'Grav',
   toolFeature: 'Objekt',

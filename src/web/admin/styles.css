@@ -512,10 +512,29 @@ button.linkish {
   align-items: center;
   padding: 0.4em 0.8em;
   background: var(--warn);
-  color: #000;
+  color: var(--warn-ink);
 }
 .banner[hidden] {
   display: none;
+}
+/* Row detection messages float over the page, so they never push the map down. */
+.banner[data-float='true'] {
+  position: fixed;
+  left: 50%;
+  bottom: 12px;
+  transform: translateX(-50%);
+  z-index: 1000;
+  width: min(94vw, 560px);
+  border-radius: 8px;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.35);
+  flex-wrap: wrap;
+}
+.banner[data-float='true'] button {
+  color: #111;
+  background: #fff;
+  border: 1px solid #888;
+  border-radius: 6px;
+  padding: 0.3em 0.7em;
 }
 .multi-user-warning {
   display: flex;

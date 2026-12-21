@@ -16,6 +16,7 @@
   --on-accent: #ffffff;
   --danger: #a33;
   --warn: #8a6100;
+  --warn-ink: #fff;
   --ok: #15803d;
   --panel: #ffffff;
   --panel-alt: #eceff1;
@@ -30,6 +31,7 @@
   --on-accent: #0f1410;
   --danger: #e88;
   --warn: #e6b84d;
+  --warn-ink: #000;
   --ok: #6fd29a;
   --panel: #1e1f1c;
   --panel-alt: #2a2c28;
@@ -45,6 +47,7 @@
     --on-accent: #0f1410;
     --danger: #e88;
     --warn: #e6b84d;
+    --warn-ink: #000;
     --ok: #6fd29a;
     --panel: #1e1f1c;
     --panel-alt: #2a2c28;

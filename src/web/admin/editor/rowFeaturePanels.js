@@ -175,41 +175,65 @@ export function createRowFeaturePanels(deps) {
       'aria-label': t('rowGravesPerRow'),
     });
     const msg = el('p', { class: 'error', role: 'alert' });
+    const hint = el('p', { class: 'hint' });
+    const detectButton = el('button', {
+      type: 'button',
+      text: t('rowSaveAndDetect'),
+      onclick: () => submit(true),
+    });
+    /** Detection needs a background image and a grave count; the reason is shown. */
+    function refreshDetectButton() {
+      const count = Math.floor(Number(gravesPerRow.value));
+      let reason = '';
+      if (!deps.hasBackground?.()) reason = t('rowDetectNeedsImage');
+      else if (!Number.isInteger(count) || count < 1) reason = t('rowDetectNeedsCount');
+      detectButton.disabled = Boolean(reason);
+      hint.textContent = reason;
+    }
+    gravesPerRow.addEventListener('input', refreshDetectButton);
+
+    /** Saves the row; with detect, the grave lines are then found on the map. */
+    function submit(detect) {
+      const sec = section.value.trim();
+      const lineLabel = line.value.trim();
+      const graveVal = gravesPerRow.value.trim() ? Math.floor(Number(gravesPerRow.value)) : null;
+      if (!sec) return (msg.textContent = t('rowNeedsSection'));
+      if (!lineLabel) return (msg.textContent = t('rowNeedsNumber'));
+      try {
+        const num = allocateLineNumber(deps.doc(), sec, lineLabel);
+        const create = createRowCommand(deps.doc(), {
+          section: sec,
+          line: num,
+          lineLabel,
+          points,
+        });
+        deps.commit(create);
+        if (Number.isInteger(graveVal) && graveVal >= 1) {
+          deps.commit(
+            setAttributesCommand(
+              deps.doc(),
+              create.id,
+              { 'data-grave-count': String(graveVal) },
+              t('rowCount'),
+            ),
+          );
+        }
+        deps.afterChange({ selection: create.id, clearDraft: true });
+        if (detect && Number.isInteger(graveVal) && graveVal >= 1) {
+          void deps.detectGraves?.(create.id, points, graveVal);
+        }
+      } catch (err) {
+        msg.textContent = err.message;
+      }
+    }
+
+    refreshDetectButton();
     return el(
       'form',
       {
         onsubmit: (e) => {
           e.preventDefault();
-          const sec = section.value.trim();
-          const lineLabel = line.value.trim();
-          const graveVal = gravesPerRow.value.trim()
-            ? Math.floor(Number(gravesPerRow.value))
-            : null;
-          if (!sec) return (msg.textContent = t('rowNeedsSection'));
-          if (!lineLabel) return (msg.textContent = t('rowNeedsNumber'));
-          try {
-            const num = allocateLineNumber(deps.doc(), sec, lineLabel);
-            const create = createRowCommand(deps.doc(), {
-              section: sec,
-              line: num,
-              lineLabel,
-              points,
-            });
-            deps.commit(create);
-            if (Number.isInteger(graveVal) && graveVal >= 1) {
-              deps.commit(
-                setAttributesCommand(
-                  deps.doc(),
-                  create.id,
-                  { 'data-grave-count': String(graveVal) },
-                  t('rowCount'),
-                ),
-              );
-            }
-            deps.afterChange({ selection: create.id, clearDraft: true });
-          } catch (err) {
-            msg.textContent = err.message;
-          }
+          submit(false);
         },
       },
       [
@@ -221,6 +245,8 @@ export function createRowFeaturePanels(deps) {
           class: 'primary',
           text: t('rowAdd'),
         }),
+        detectButton,
+        hint,
         el('button', {
           type: 'button',
           text: t('cancel'),
