@@ -68,6 +68,7 @@ export function createCollaborativeIndicator(tenant, graveyardId) {
     panel.style.left = `${Math.max(0, Math.min(maxX, event.clientX - drag.x))}px`;
     panel.style.top = `${Math.max(0, Math.min(maxY, event.clientY - drag.y))}px`;
     panel.style.right = 'auto';
+    panel.style.bottom = 'auto';
   };
   const endDrag = () => {
     drag = null;

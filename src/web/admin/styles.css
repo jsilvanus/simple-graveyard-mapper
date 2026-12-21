@@ -872,7 +872,12 @@ ul.layers {
     top: auto;
     bottom: 2.6em;
     right: 0.4em;
+    left: auto;
+    height: auto;
     max-width: 150px;
+    max-height: 30vh;
+    overflow: auto;
+    padding: 0.3em 0.4em;
   }
 
   .panel.drawer-panel.collapsed {
