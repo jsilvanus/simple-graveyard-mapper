@@ -855,16 +855,24 @@ ul.layers {
     padding: 0.1em 0.4em;
   }
 
-  .editor-body {
-    grid-template-columns: 0 1fr 0;
+  /* The drawers are absolutely positioned overlays on phones, so they take no
+     grid cell. The stage must be the only column, or it lands in a 0px track. */
+  .editor-body,
+  .editor-body.left-collapsed,
+  .editor-body.right-collapsed,
+  .editor-body.left-collapsed.right-collapsed {
+    grid-template-columns: minmax(0, 1fr);
   }
 
-  .editor-body.left-expanded {
-    grid-template-columns: 100% 0 0;
+  .stage {
+    grid-column: 1;
   }
 
-  .editor-body.right-expanded {
-    grid-template-columns: 0 0 100%;
+  .collaborative-indicator {
+    top: auto;
+    bottom: 2.6em;
+    right: 0.4em;
+    max-width: 150px;
   }
 
   .panel.drawer-panel.collapsed {
@@ -896,7 +904,8 @@ ul.layers {
   }
 
   .toolbar {
-    max-height: none;
+    max-height: 32vh;
+    overflow-y: auto;
   }
 
   .toolbar.drawer-collapsed {
