@@ -226,9 +226,8 @@ export const strings = {
   toolLine: 'Gravrad',
   toolPair: 'Radpar',
   rowDetectTooSmall: 'Rektangeln är för liten. Rita en större.',
-  rowSaveAndDetect: 'Spara och identifiera gravar',
-  rowDetectNeedsImage: 'Kräver en bakgrundsbild.',
-  rowDetectNeedsCount: 'Ange antalet gravar först.',
+  rowCountEstimated: 'Uppskattat från hörnen. Kontrollera antalet innan du sparar.',
+  rowDetectButton: 'Identifiera gravar automatiskt',
   rowDetectDone: 'Hittade gränserna för {n} gravar. Justera dem på kartan eller ångra.',
   rowDetectUncertain:
     '{u} av {m} gränser är oklara och fördelades jämnt. Kontrollera dem på kartan.',

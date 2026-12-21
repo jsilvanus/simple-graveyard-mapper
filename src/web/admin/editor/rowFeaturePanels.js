@@ -175,25 +175,10 @@ export function createRowFeaturePanels(deps) {
       'aria-label': t('rowGravesPerRow'),
     });
     const msg = el('p', { class: 'error', role: 'alert' });
-    const hint = el('p', { class: 'hint' });
-    const detectButton = el('button', {
-      type: 'button',
-      text: t('rowSaveAndDetect'),
-      onclick: () => submit(true),
-    });
-    /** Detection needs a background image and a grave count; the reason is shown. */
-    function refreshDetectButton() {
-      const count = Math.floor(Number(gravesPerRow.value));
-      let reason = '';
-      if (!deps.hasBackground?.()) reason = t('rowDetectNeedsImage');
-      else if (!Number.isInteger(count) || count < 1) reason = t('rowDetectNeedsCount');
-      detectButton.disabled = Boolean(reason);
-      hint.textContent = reason;
-    }
-    gravesPerRow.addEventListener('input', refreshDetectButton);
+    const estimateHint = el('p', { class: 'hint', role: 'status' });
 
-    /** Saves the row; with detect, the grave lines are then found on the map. */
-    function submit(detect) {
+    /** Save the row. When a grave count is set, the grave lines are then found on the map. */
+    function submit() {
       const sec = section.value.trim();
       const lineLabel = line.value.trim();
       const graveVal = gravesPerRow.value.trim() ? Math.floor(Number(gravesPerRow.value)) : null;
@@ -219,7 +204,7 @@ export function createRowFeaturePanels(deps) {
           );
         }
         deps.afterChange({ selection: create.id, clearDraft: true });
-        if (detect && Number.isInteger(graveVal) && graveVal >= 1) {
+        if (Number.isInteger(graveVal) && graveVal >= 1) {
           void deps.detectGraves?.(create.id, points, graveVal);
         }
       } catch (err) {
@@ -227,26 +212,34 @@ export function createRowFeaturePanels(deps) {
       }
     }
 
-    refreshDetectButton();
+    // With no count typed yet, estimate it from the drawn corners; the user can still change it.
+    if (!initialGraveCount && points?.length && deps.estimateGraves) {
+      void deps.estimateGraves(points).then((n) => {
+        if (n && !gravesPerRow.value.trim()) {
+          gravesPerRow.value = String(n);
+          estimateHint.textContent = t('rowCountEstimated');
+        }
+      });
+    }
+
     return el(
       'form',
       {
         onsubmit: (e) => {
           e.preventDefault();
-          submit(false);
+          submit();
         },
       },
       [
         el('label', {}, [t('rowSection'), section]),
         el('label', {}, [t('rowLine'), line]),
         el('label', {}, [t('rowGravesPerRow'), gravesPerRow]),
+        estimateHint,
         el('button', {
           type: 'submit',
           class: 'primary',
           text: t('rowAdd'),
         }),
-        detectButton,
-        hint,
         el('button', {
           type: 'button',
           text: t('cancel'),
@@ -866,6 +859,32 @@ export function createRowFeaturePanels(deps) {
         ? [
             el('label', {}, [t('rowCount'), count]),
             el('p', { class: 'hint', text: t('rowsCountHint') }),
+            el('button', {
+              type: 'button',
+              text: t('rowDetectButton'),
+              disabled: canWrite && deps.hasBackground?.() ? undefined : '',
+              onclick: async () => {
+                // Empty count: estimate it from the corners, fill it in, then detect.
+                const pts = getPoints(node);
+                let n = Math.floor(Number(count.value));
+                if (!(n >= 1)) {
+                  n = (await deps.estimateGraves?.(pts)) ?? 0;
+                  if (n >= 1) {
+                    deps.commit(
+                      setAttributesCommand(
+                        deps.doc(),
+                        id,
+                        { 'data-grave-count': String(n) },
+                        t('rowCount'),
+                      ),
+                    );
+                    // Re-render the panel so the field shows the committed count.
+                    deps.afterChange({ selection: id });
+                  }
+                }
+                if (n >= 1) void deps.detectGraves?.(id, pts, n);
+              },
+            }),
           ]
         : []),
       el('hr'),

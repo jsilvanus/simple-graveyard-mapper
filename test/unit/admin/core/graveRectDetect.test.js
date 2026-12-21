@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   columnDividers,
+  countGravesInRow,
   detectCellsInRect,
   detectCellsByColumns,
   fitGraveRow,
@@ -127,4 +128,24 @@ test('columnDividers finds the dark columns of a synthetic row', () => {
   for (const x of [20, 60, 100]) for (let y = 0; y < h; y++) gray[y * w + x] = 0;
   const found = columnDividers(gray, w, h, { left: 0, top: 0, width: w, height: h });
   assert.deepEqual(found.map(Math.round), [20, 60, 100]);
+});
+
+test('countGravesInRow counts the dividers plus one', () => {
+  const dividers = [100, 200, 300, 400].map((x) => ({ x, strength: 0.9 }));
+  assert.equal(countGravesInRow(dividers, 500), 5);
+});
+
+test('countGravesInRow ignores outline candidates near the ends and one divider seen twice', () => {
+  const dividers = [
+    { x: 3, strength: 0.9 },
+    { x: 100, strength: 0.7 },
+    { x: 102, strength: 0.9 },
+    { x: 200, strength: 0.8 },
+    { x: 497, strength: 0.9 },
+  ];
+  assert.equal(countGravesInRow(dividers, 500), 3);
+});
+
+test('countGravesInRow returns one grave when no divider is clear', () => {
+  assert.equal(countGravesInRow([], 500), 1);
 });

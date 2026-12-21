@@ -77,11 +77,9 @@ async function drawAndDetect(page) {
   await click(0.05, 0.25);
   await page.getByRole('textbox', { name: 'Osasto', exact: true }).fill('A');
   await page.getByRole('textbox', { name: 'Rivin numero', exact: true }).fill('90');
-  const detect = page.getByRole('button', { name: 'Tallenna ja tunnista haudat', exact: true });
-  await expect(detect).toBeDisabled();
+  // One save button: a grave count makes the save also find the grave lines.
   await page.getByLabel('Hautoja per rivi (valinnainen)').fill(String(CELLS));
-  await expect(detect).toBeEnabled();
-  await detect.click();
+  await page.getByRole('button', { name: 'Lisää rivi', exact: true }).click();
   await expect(page.getByText(`Löytyi ${CELLS} haudan rajat`)).toBeVisible();
   await expect(page.locator(`.layers [data-grave-count="${CELLS}"]`)).toHaveCount(1);
 }
@@ -127,6 +125,30 @@ test.describe.serial('editor: save and detect graves from the row form', () => {
     await expect(page.getByText(`Löytyi ${CELLS} haudan rajat`)).toHaveCount(0);
     await expect(rowLocator(page)).toHaveCount(1);
     await expect(rowLocator(page)).not.toHaveAttribute('data-grave-widths', /./);
+  });
+
+  test('properties button counts and detects an existing row', async ({ page }) => {
+    await loginAs(page, 'dev-admin');
+    // The properties panel is docked on desktop; on a phone it is collapsed.
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await publishFixture(page);
+    await drawAndDetect(page);
+    await page.getByRole('button', { name: 'Peru tunnistus', exact: true }).click();
+    await expect(page.getByText(`Löytyi ${CELLS} haudan rajat`)).toHaveCount(0);
+
+    // Clear the count, then the button estimates it from the corners and finds the lines.
+    const count = page.getByLabel('Hautapaikkoja riviin', { exact: true });
+    await count.fill('');
+    await count.blur();
+    await page
+      .getByRole('button', { name: 'Tunnista haudat automaattisesti', exact: true })
+      .click();
+    await expect(page.getByText(`Löytyi ${CELLS} haudan rajat`)).toBeVisible();
+    await expect(count).toHaveValue(String(CELLS));
+    const row = page.locator('.layers #l-A-90-single');
+    expect(maxLineError(widthsOf(await row.getAttribute('data-grave-widths')))).toBeLessThanOrEqual(
+      2,
+    );
   });
 
   test('detected lines survive publish and reload', async ({ page }) => {
