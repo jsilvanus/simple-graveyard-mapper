@@ -1,8 +1,14 @@
+import { useState } from 'react';
 import { setLang, SUPPORTED, t } from '../../shared/i18n/index.js';
+import { getThemeChoice, nextThemeChoice, setThemeChoice } from '../../shared/theme.js';
 import { LANG_NAMES } from '../../shared/langSwitch.js';
 import { APP_VERSION } from '../version.js';
 
 export function Header({ me, lang, onLangChange, uiHidden, onUiToggle }) {
+  const [theme, setTheme] = useState(getThemeChoice);
+  const cycleTheme = () => setTheme(setThemeChoice(nextThemeChoice(theme)));
+  const themeLabel = `${t('theme.label')}: ${t(`theme.${theme}`)}`;
+
   const handleLang = (code) => {
     setLang(code);
     onLangChange(code);
@@ -25,6 +31,15 @@ export function Header({ me, lang, onLangChange, uiHidden, onUiToggle }) {
           <span>{me?.user?.name ?? ''}</span>
           {me?.platformAdmin && <span className="badge">{t('roles.platformAdmin')}</span>}
           <span className="spacer" />
+          <button
+            type="button"
+            className="theme-toggle"
+            onClick={cycleTheme}
+            aria-label={themeLabel}
+            title={themeLabel}
+          >
+            {themeLabel}
+          </button>
           <div className="lang-switch" role="group" aria-label="Language">
             {SUPPORTED.map((code) => (
               <button

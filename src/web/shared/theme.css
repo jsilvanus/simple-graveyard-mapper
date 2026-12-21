@@ -1,0 +1,71 @@
+/*
+ * Colour tokens for every Sigma page (admin, home, public map). The resolved theme is
+ * the data-theme attribute on <html>, set by src/web/shared/theme.js. Components read
+ * colours only through these variables, never through literal colours, so both themes
+ * stay readable. Light is the default; the media query covers the first moment before
+ * the script has run (choice "system").
+ */
+:root,
+:root[data-theme='light'] {
+  color-scheme: light;
+  --bg: #f7f7f4;
+  --fg: #1d1d1b;
+  --muted: #5d5d58;
+  --line: #cfcfc8;
+  --accent: #2b5d8a;
+  --on-accent: #ffffff;
+  --danger: #a33;
+  --warn: #8a6100;
+  --ok: #15803d;
+  --panel: #ffffff;
+  --panel-alt: #eceff1;
+}
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --bg: #161715;
+  --fg: #ecece6;
+  --muted: #a8a8a0;
+  --line: #3a3b37;
+  --accent: #7fb0e0;
+  --on-accent: #0f1410;
+  --danger: #e88;
+  --warn: #e6b84d;
+  --ok: #6fd29a;
+  --panel: #1e1f1c;
+  --panel-alt: #2a2c28;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme]) {
+    color-scheme: dark;
+    --bg: #161715;
+    --fg: #ecece6;
+    --muted: #a8a8a0;
+    --line: #3a3b37;
+    --accent: #7fb0e0;
+    --on-accent: #0f1410;
+    --danger: #e88;
+    --warn: #e6b84d;
+    --ok: #6fd29a;
+    --panel: #1e1f1c;
+    --panel-alt: #2a2c28;
+  }
+}
+/* Aliases used by older component rules; they follow the active theme. */
+:root {
+  --bg-primary: var(--panel);
+  --bg-secondary: var(--bg);
+  --bg-hover: var(--panel-alt);
+  --bg-alt: var(--panel-alt);
+  --fg-primary: var(--fg);
+  --fg-secondary: var(--muted);
+  --text: var(--fg);
+  --mute: var(--muted);
+  --accent-dark: color-mix(in srgb, var(--accent) 80%, #000);
+}
+html {
+  background: var(--bg);
+}
+body {
+  background: var(--bg);
+  color: var(--fg);
+}

@@ -2,11 +2,13 @@ import { useEffect, useState } from 'react';
 import { ApiError, requestJson } from '../shared/api.js';
 import { getLang, setLang, SUPPORTED, t } from '../shared/i18n/index.js';
 import { LANG_NAMES } from '../shared/langSwitch.js';
+import { getThemeChoice, nextThemeChoice, setThemeChoice } from '../shared/theme.js';
 
 const NAME_MIN = 3;
 
 export function App() {
   const [lang, setCurrentLang] = useState(() => getLang());
+  const [theme, setTheme] = useState(getThemeChoice);
   const [tenants, setTenants] = useState([]);
   const [loadingCatalog, setLoadingCatalog] = useState(true);
   const [catalogError, setCatalogError] = useState('');
@@ -125,6 +127,17 @@ export function App() {
         <div>
           <h1>{t('search.title')}</h1>
           <p className="home-subtitle">{t('home.subtitle')}</p>
+        </div>
+        <div className="lang-group">
+          <button
+            type="button"
+            className="theme-toggle"
+            onClick={() => setTheme(setThemeChoice(nextThemeChoice(theme)))}
+            aria-label={`${t('theme.label')}: ${t(`theme.${theme}`)}`}
+            title={`${t('theme.label')}: ${t(`theme.${theme}`)}`}
+          >
+            {`${t('theme.label')}: ${t(`theme.${theme}`)}`}
+          </button>
         </div>
         <div className="lang-group" role="group" aria-label="Language">
           {SUPPORTED.map((code) => (

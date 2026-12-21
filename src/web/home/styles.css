@@ -1,30 +1,8 @@
-:root {
-  --bg: #f7f7f4;
-  --fg: #1d1d1b;
-  --muted: #5d5d58;
-  --line: #d4d4cc;
-  --accent: #2b5d8a;
-  --panel: #ffffff;
-  --danger: #a33;
-}
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #161715;
-    --fg: #ecece6;
-    --muted: #a8a8a0;
-    --line: #3a3b37;
-    --accent: #7fb0e0;
-    --panel: #1e1f1c;
-    --danger: #e88;
-  }
-}
 * {
   box-sizing: border-box;
 }
 body {
   margin: 0;
-  background: var(--bg);
-  color: var(--fg);
   font:
     16px/1.5 system-ui,
     -apple-system,
@@ -113,7 +91,7 @@ body {
   border: 1px solid var(--accent);
   border-radius: 6px;
   background: var(--accent);
-  color: #fff;
+  color: var(--on-accent);
   font: inherit;
   font-weight: 500;
   cursor: pointer;
@@ -176,4 +154,13 @@ body {
 }
 .home-footer a {
   color: var(--muted);
+}
+.theme-toggle {
+  padding: 0.3rem 0.55rem;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--panel);
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
 }
