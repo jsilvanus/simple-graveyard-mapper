@@ -49,6 +49,8 @@ test.describe.serial('admin editor on a phone', () => {
     await page.goto(MAP);
     const panel = page.locator('.collaborative-indicator');
     await expect(panel).toBeVisible();
+    const loaded = await panel.boundingBox();
+    expect(loaded.height).toBeLessThan(260);
     const title = panel.locator('> *').first();
     const start = await title.boundingBox();
     await page.mouse.move(start.x + 5, start.y + 5);
@@ -59,7 +61,9 @@ test.describe.serial('admin editor on a phone', () => {
     expect(box.height).toBeLessThan(260);
   });
 
-  test('one finger pans the map and two fingers pinch-zoom it', async ({ page }) => {
+  test('two fingers pan and pinch-zoom the map; one finger leaves the map alone', async ({
+    page,
+  }) => {
     await loginAs(page, 'dev-admin');
     await page.goto(MAP);
     const canvas = page.locator('svg.canvas');
@@ -70,41 +74,61 @@ test.describe.serial('admin editor on a phone', () => {
         .match(/matrix\(([^)]+)\)/)[1]
         .split(/\s+/)
         .map(Number);
-    const box = await canvas.boundingBox();
     const cdp = await page.context().newCDPSession(page);
     const touch = (type, points) =>
       cdp.send('Input.dispatchTouchEvent', { type, touchPoints: points });
 
+    await canvas.scrollIntoViewIfNeeded();
+    let box = await canvas.boundingBox();
     const scrollBefore = await page.evaluate(() => [globalThis.scrollX, globalThis.scrollY]);
-    const before = await readTransform();
+    const start = await readTransform();
+
+    // One finger: the map must not move (taps and drags go to items).
     const x0 = box.x + 30;
     const y0 = box.y + 30;
     await touch('touchStart', [{ x: x0, y: y0, id: 1 }]);
     for (let i = 1; i <= 10; i++)
       await touch('touchMove', [{ x: x0 + i * 6, y: y0 + i * 4, id: 1 }]);
     await touch('touchEnd', []);
-    const afterPan = await readTransform();
-    expect(Math.abs(afterPan[4] - before[4])).toBeGreaterThan(20);
-    expect(await page.evaluate(() => [globalThis.scrollX, globalThis.scrollY])).toEqual(
-      scrollBefore,
-    );
+    expect(await readTransform()).toEqual(start);
 
-    await canvas.scrollIntoViewIfNeeded();
-    const box2 = await canvas.boundingBox();
-    const cx = box2.x + box2.width / 2;
-    const cy = box2.y + box2.height / 2;
+    // Two fingers moving together: pan, same zoom, no page scroll.
+    box = await canvas.boundingBox();
+    const cx = box.x + box.width / 2;
+    const cy = box.y + box.height / 2;
     await touch('touchStart', [
       { x: cx - 30, y: cy, id: 1 },
       { x: cx + 30, y: cy, id: 2 },
     ]);
     for (let i = 1; i <= 10; i++) {
       await touch('touchMove', [
-        { x: cx - 30 - i * 5, y: cy, id: 1 },
-        { x: cx + 30 + i * 5, y: cy, id: 2 },
+        { x: cx - 30 + i * 6, y: cy, id: 1 },
+        { x: cx + 30 + i * 6, y: cy, id: 2 },
       ]);
     }
     await touch('touchEnd', []);
-    const afterPinch = await readTransform();
-    expect(afterPinch[0]).toBeGreaterThan(afterPan[0] * 1.5);
+    const panned = await readTransform();
+    expect(Math.abs(panned[4] - start[4])).toBeGreaterThan(20);
+    expect(panned[0]).toBeCloseTo(start[0], 6);
+    expect(await page.evaluate(() => [globalThis.scrollX, globalThis.scrollY])).toEqual(
+      scrollBefore,
+    );
+
+    // Two fingers spreading apart: zoom in.
+    box = await canvas.boundingBox();
+    const nx = box.x + box.width / 2;
+    const ny = box.y + box.height / 2;
+    await touch('touchStart', [
+      { x: nx - 30, y: ny, id: 1 },
+      { x: nx + 30, y: ny, id: 2 },
+    ]);
+    for (let i = 1; i <= 10; i++) {
+      await touch('touchMove', [
+        { x: nx - 30 - i * 5, y: ny, id: 1 },
+        { x: nx + 30 + i * 5, y: ny, id: 2 },
+      ]);
+    }
+    await touch('touchEnd', []);
+    expect((await readTransform())[0]).toBeGreaterThan(panned[0] * 1.5);
   });
 });
