@@ -61,15 +61,32 @@ export function createCanvas(host, handlers = {}) {
     handlers.onViewChange?.(vp);
   }
 
+  /** Returns false while the SVG has no layout size yet (hidden, or not laid out). */
   function resize() {
     const r = rect();
-    if (r.width === 0 || r.height === 0) return;
+    if (r.width === 0 || r.height === 0) return false;
     vp = { ...vp, width: r.width, height: r.height };
+    return true;
   }
 
   const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(() => resize()) : null;
   observer?.observe(host);
-  resize();
+  observer?.observe(svg);
+  window.addEventListener('resize', () => resize());
+
+  // A first measurement can happen before the stage has a size (phones lay the
+  // drawers out as overlays). Retry each frame until it does, then redraw.
+  if (!resize()) {
+    let frames = 0;
+    const retry = () => {
+      if (resize()) {
+        applyTransform();
+        return;
+      }
+      if (++frames < 300) requestAnimationFrame(retry);
+    };
+    requestAnimationFrame(retry);
+  }
 
   svg.addEventListener('pointerdown', (e) => {
     const { sx, sy } = local(e);
