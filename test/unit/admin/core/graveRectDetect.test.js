@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { detectCellsInRect, detectCellsByColumns } from '../../../../src/web/admin/core/graveRectDetect.js';
+import { detectCellsInRect, detectCellsByColumns, regulariseRow } from '../../../../src/web/admin/core/graveRectDetect.js';
 
 // Synthetic row: 5 cells, 20x40 px, outlined, with a digit-like blob inside cell 3.
 function syntheticRow() {
@@ -32,4 +32,25 @@ test('column dividers split one row into cells, even with a gap in the outer edg
   for (let x = 12; x < 28; x++) g[50 * w + x] = 245;
   const boxes = detectCellsByColumns(g, w, h, { left: 5, top: 5, width: 120, height: 50 });
   assert.equal(boxes.length, 5);
+});
+
+test('regulariseRow merges a sliver into its neighbour', () => {
+  const cells = [
+    { x: 0, y: 0, w: 25, h: 40, area: 1000 },
+    { x: 26, y: 0, w: 4, h: 40, area: 160 },
+    { x: 31, y: 0, w: 25, h: 40, area: 1000 },
+  ];
+  const out = regulariseRow(cells);
+  assert.equal(out.length, 2);
+  assert.equal(out[0].w, 30);
+});
+
+test('regulariseRow reaches an expected count', () => {
+  const cells = [
+    { x: 0, y: 0, w: 25, h: 40, area: 1000 },
+    { x: 26, y: 0, w: 25, h: 40, area: 1000 },
+    { x: 52, y: 0, w: 50, h: 40, area: 2000 },
+  ];
+  assert.equal(regulariseRow(cells, 4).length, 4);
+  assert.equal(regulariseRow(cells, 3).length, 3);
 });

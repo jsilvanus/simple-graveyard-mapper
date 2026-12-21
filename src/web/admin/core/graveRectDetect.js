@@ -194,5 +194,85 @@ export function detectCellsByColumns(gray, w, h, rect, opts = {}) {
     if (cw < minCell || cw > maxCell) continue;
     out.push({ x: rect.left + x0, y: rect.top, w: cw, h: rect.height, area: cw * rect.height });
   }
-  return out;
+  return regulariseRow(out, opts.expectedCount);
+}
+
+/** Median of a non-empty number array. */
+function median(values) {
+  const v = values.slice().sort((a, b) => a - b);
+  const m = v.length >> 1;
+  return v.length % 2 ? v[m] : (v[m - 1] + v[m]) / 2;
+}
+
+/** Merge two neighbouring boxes into one (their shared divider is dropped). */
+function mergePair(a, b) {
+  const x = Math.min(a.x, b.x);
+  const w = Math.max(a.x + a.w, b.x + b.w) - x;
+  return { x, y: a.y, w, h: a.h, area: w * a.h };
+}
+
+/**
+ * Make one row's boxes agree with the typical grave width. Boxes much narrower
+ * than the median are merged into their narrower neighbour; with an expected
+ * count, the closest pairs are merged (too many) or the widest box is halved
+ * (too few). Boxes that stay far from the median are flagged, not hidden.
+ *
+ * @param {{ x: number, y: number, w: number, h: number, area: number }[]} cells
+ * @param {number} [expectedCount]
+ * @returns {{ x: number, y: number, w: number, h: number, area: number, flag?: string }[]}
+ */
+export function regulariseRow(cells, expectedCount) {
+  let row = cells.slice().sort((a, b) => a.x - b.x);
+  if (row.length === 0) return row;
+  let med = median(row.map((c) => c.w));
+
+  // 1. drop dividers that leave a sliver: merge a narrow box into its narrower neighbour
+  for (let changed = true; changed; ) {
+    changed = false;
+    for (let i = 0; i < row.length; i++) {
+      if (row[i].w >= 0.6 * med) continue;
+      const left = row[i - 1], right = row[i + 1];
+      const pick = [left, right].filter(Boolean).sort((p, q) => p.w - q.w)[0];
+      if (!pick) continue;
+      const other = pick === left ? i - 1 : i + 1;
+      const j = Math.min(i, other), k = Math.max(i, other);
+      const merged = mergePair(row[j], row[k]);
+      if (merged.w > 1.5 * med) continue;
+      row.splice(j, 2, merged);
+      changed = true;
+      break;
+    }
+  }
+
+  // 2. adjust to the expected count when the user gave one
+  if (expectedCount && expectedCount > 0) {
+    while (row.length > expectedCount) {
+      // merge the pair whose combined width is closest to the median
+      let best = -1, bestDev = Infinity;
+      for (let i = 0; i + 1 < row.length; i++) {
+        const dev = Math.abs(mergePair(row[i], row[i + 1]).w - med);
+        if (dev < bestDev) { bestDev = dev; best = i; }
+      }
+      row.splice(best, 2, mergePair(row[best], row[best + 1]));
+    }
+    while (row.length < expectedCount) {
+      // halve the widest box
+      let wi = 0;
+      for (let i = 1; i < row.length; i++) if (row[i].w > row[wi].w) wi = i;
+      const c = row[wi];
+      const hw = Math.floor(c.w / 2);
+      if (hw < 4) break;
+      const a = { x: c.x, y: c.y, w: hw, h: c.h, area: hw * c.h };
+      const b = { x: c.x + hw + 1, y: c.y, w: c.w - hw - 1, h: c.h, area: (c.w - hw - 1) * c.h };
+      row.splice(wi, 1, a, b);
+    }
+    med = median(row.map((c) => c.w));
+  }
+
+  // 3. flag boxes still far from the typical width
+  return row.map((c) => {
+    const ratio = c.w / med;
+    if (ratio < 0.6 || ratio > 1.5) return { ...c, flag: 'width' };
+    return c;
+  });
 }
