@@ -523,7 +523,7 @@ button.linkish {
   left: 50%;
   bottom: 12px;
   transform: translateX(-50%);
-  z-index: 1000;
+  z-index: 1100;
   width: min(94vw, 560px);
   border-radius: 8px;
   box-shadow: 0 4px 16px rgba(0, 0, 0, 0.35);
@@ -1910,6 +1910,7 @@ input[type='color']:disabled {
 /* Phones: the base rule above sets top, so this override must come after it. */
 @media (max-width: 800px) {
   .collaborative-indicator {
+    z-index: 50;
     top: auto;
     bottom: 2.6em;
     right: 0.4em;

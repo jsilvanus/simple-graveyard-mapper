@@ -25,7 +25,7 @@ import {
   rgbaToGray,
 } from '../core/backgroundInk.js';
 import { getPathPoints } from '../core/geometry.js';
-import { detectCellsByColumns } from '../core/graveRectDetect.js';
+import { columnDividers, fitGraveRow, rowFrame, straightenGray } from '../core/graveRectDetect.js';
 import {
   defaultCurve,
   formatRoadCenterline,
@@ -4487,18 +4487,19 @@ export function mountEditor(container, ctx) {
   }
 
   /**
-   * Detect the single grave lines of a saved row, using the known grave count.
-   * The row's box is sampled from the background and cut into graves at the
-   * dividers. The result is stored as data-grave-widths, so the map draws the lines
-   * and undo only restores the previous widths; the row itself is kept.
+   * Detect the grave lines of a saved row, using the known grave count. The row is
+   * straightened from its four corners, the dividers are found in that frame, and
+   * each inner line is fitted to the nearest divider. The lines are stored as widths
+   * relative to the drawn row, so they sit on the row the user drew. Lines with no
+   * clear divider are reported as unclear; the rest is kept as found.
    */
   async function detectGravesForRow(rowId, points, count) {
     const target = activeBgTarget();
     if (!target) return showBanner(t('wandNoRow'));
     const { item } = target;
     const scale = item.scale || 1;
-    const xs = points.map((p) => p.x),
-      ys = points.map((p) => p.y);
+    const xs = points.map((p) => p.x);
+    const ys = points.map((p) => p.y);
     const x0 = Math.min(...xs),
       x1 = Math.max(...xs);
     const y0 = Math.min(...ys),
@@ -4509,25 +4510,60 @@ export function mountEditor(container, ctx) {
     const centre = { x: (x0 + x1) / 2, y: (y0 + y1) / 2 };
     const patch = await samplePatchAsync(centre, Math.max(bgW, bgH) / 2 + 40);
     if (!patch) return showBanner(t('wandNoRow'));
-    const rect = {
-      left: Math.round((x0 - item.dx) / scale - patch.originBx),
-      top: Math.round((y0 - item.dy) / scale - patch.originBy),
-      width: Math.round(bgW),
-      height: Math.round(bgH),
-    };
-    const boxes = detectCellsByColumns(patch.gray, patch.w, patch.h, rect, {
-      expectedCount: count,
+    const toPatch = (p) => ({
+      x: (p.x - item.dx) / scale - patch.originBx,
+      y: (p.y - item.dy) / scale - patch.originBy,
     });
-    // A clear fit uses the detected widths; otherwise the row is split evenly and flagged.
-    const uncertain = boxes.length !== count;
-    const raw = uncertain ? Array.from({ length: count }, () => 1) : boxes.map((b) => b.w);
-    const total = raw.reduce((sum, w) => sum + w, 0);
-    const widths = raw.map((w) => (w / total).toFixed(2)).join(',');
+    const corners =
+      points.length === 4
+        ? points.map(toPatch)
+        : [
+            toPatch({ x: x0, y: y0 }),
+            toPatch({ x: x1, y: y0 }),
+            toPatch({ x: x1, y: y1 }),
+            toPatch({ x: x0, y: y1 }),
+          ];
+    const frame = rowFrame(corners);
+    if (!frame) return showBanner(t('rowDetectTooSmall'));
+    const straight = straightenGray(
+      patch.gray,
+      patch.w,
+      patch.h,
+      frame.start,
+      frame.u,
+      frame.v,
+      frame.outW,
+      frame.outH,
+    );
+    const dividers = columnDividers(straight, frame.outW, frame.outH, {
+      left: 0,
+      top: 0,
+      width: frame.outW,
+      height: frame.outH,
+    });
+    const fit = fitGraveRow(dividers, frame.outW, count);
+    // Edges run from the drawn start (0) to the drawn end (outW); lines stay in order.
+    const edges = [0];
+    for (const line of fit.lines) {
+      edges.push(Math.min(frame.outW - 1, Math.max(edges[edges.length - 1] + 1, line)));
+    }
+    edges.push(frame.outW);
+    const widths = edges.slice(1).map((e, i) => ((e - edges[i]) / frame.outW).toFixed(4));
     const before = resolve(doc, rowId)?.getAttribute('data-grave-widths') ?? null;
-    commit(setAttributesCommand(doc, rowId, { 'data-grave-widths': widths }, t('rowDetectGraves')));
+    commit(
+      setAttributesCommand(
+        doc,
+        rowId,
+        { 'data-grave-widths': widths.join(',') },
+        t('rowDetectGraves'),
+      ),
+    );
     state.selection = rowId;
+    const unclear = fit.unclear.length;
     showGraveDetectBanner(
-      uncertain ? t('rowDetectUncertain', { n: count }) : t('rowDetectDone', { n: count }),
+      unclear
+        ? t('rowDetectUncertain', { u: unclear, m: count - 1 })
+        : t('rowDetectDone', { n: count }),
       rowId,
       before,
     );

@@ -1,9 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  columnDividers,
   detectCellsInRect,
   detectCellsByColumns,
+  fitGraveRow,
   regulariseRow,
+  straightenGray,
 } from '../../../../src/web/admin/core/graveRectDetect.js';
 
 // Synthetic row: 5 cells, 20x40 px, outlined, with a digit-like blob inside cell 3.
@@ -75,4 +78,40 @@ test('regulariseRow reaches an expected count', () => {
   ];
   assert.equal(regulariseRow(cells, 4).length, 4);
   assert.equal(regulariseRow(cells, 3).length, 3);
+});
+
+test('fitGraveRow puts each inner line on its divider and keeps the count', () => {
+  // 20 graves, dividers 46 px apart, the first at 36 (the rectangle starts 10 px inside the outline)
+  const dividers = Array.from({ length: 19 }, (_, k) => 36 + 46 * k + 0.5);
+  const fit = fitGraveRow(dividers, 900, 20);
+  assert.equal(fit.lines.length, 19);
+  assert.deepEqual(fit.unclear, []);
+  fit.lines.forEach((x, k) => assert.ok(Math.abs(x - (36 + 46 * k + 0.5)) < 1, `line ${k + 1}`));
+});
+
+test('fitGraveRow flags a line with no divider as unclear and keeps the grid', () => {
+  const dividers = [36, 82, 128, 220, 266];
+  const fit = fitGraveRow(dividers, 400, 6);
+  assert.equal(fit.lines.length, 5);
+  assert.ok(fit.unclear.includes(5), 'the line with no divider nearby is unclear');
+  assert.equal(fit.unclear.length, 1);
+});
+
+test('straightenGray keeps a horizontal row as it is', () => {
+  const w = 40,
+    h = 20;
+  const gray = new Uint8Array(w * h).fill(200);
+  gray[5 * w + 10] = 0;
+  const out = straightenGray(gray, w, h, { x: 0, y: 0 }, { x: 1, y: 0 }, { x: 0, y: 1 }, 40, 20);
+  assert.equal(out[5 * 40 + 10], 0);
+  assert.equal(out[0], 200);
+});
+
+test('columnDividers finds the dark columns of a synthetic row', () => {
+  const w = 130,
+    h = 60;
+  const gray = new Uint8Array(w * h).fill(255);
+  for (const x of [20, 60, 100]) for (let y = 0; y < h; y++) gray[y * w + x] = 0;
+  const found = columnDividers(gray, w, h, { left: 0, top: 0, width: w, height: h });
+  assert.deepEqual(found.map(Math.round), [20, 60, 100]);
 });

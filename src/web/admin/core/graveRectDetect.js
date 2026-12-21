@@ -174,12 +174,14 @@ export function detectCellsInRect(gray, w, h, rect, opts = {}) {
  *   minCellWidth?: number, maxCellWidth?: number }} [opts]
  * @returns {{ x: number, y: number, w: number, h: number, area: number }[]}
  */
-export function detectCellsByColumns(gray, w, h, rect, opts = {}) {
+/**
+ * Vertical divider positions inside a rectangle, as x offsets from rect.left.
+ * A divider is a column that is dark over most of the rectangle's height.
+ */
+export function columnDividers(gray, w, h, rect, opts = {}) {
   const thr = opts.threshold ?? inkThresholdFor(gray, w, h);
   const minInk = opts.minInkSize ?? 30;
   const divFrac = opts.dividerFraction ?? 0.45;
-  const minCell = opts.minCellWidth ?? 8;
-  const maxCell = opts.maxCellWidth ?? Math.floor(rect.width / 2);
 
   const ink = new Uint8Array(w * h);
   for (let i = 0; i < w * h; i++) ink[i] = gray[i] < thr ? 1 : 0;
@@ -226,9 +228,14 @@ export function detectCellsByColumns(gray, w, h, rect, opts = {}) {
       run = -1;
     }
   }
-  // cells between consecutive dividers
-  // only cells bounded by two dividers: slivers at the rectangle edge are dropped
-  const edges = dividers;
+  return dividers;
+}
+
+export function detectCellsByColumns(gray, w, h, rect, opts = {}) {
+  const minCell = opts.minCellWidth ?? 8;
+  const maxCell = opts.maxCellWidth ?? Math.floor(rect.width / 2);
+  const edges = columnDividers(gray, w, h, rect, opts);
+  // cells between consecutive dividers; only cells bounded by two dividers are kept
   const out = [];
   for (let k = 0; k + 1 < edges.length; k++) {
     const x0 = Math.round(edges[k]) + 1,
@@ -324,4 +331,134 @@ export function regulariseRow(cells, expectedCount) {
     if (ratio < 0.6 || ratio > 1.5) return { ...c, flag: 'width' };
     return c;
   });
+}
+
+/**
+ * Sample a grey buffer along a straight grid. Column i runs along u from the
+ * origin, row j runs along v. Nearest-neighbour sampling; outside the source is white.
+ *
+ * @param {Uint8Array} gray
+ * @param {number} w
+ * @param {number} h
+ * @param {{ x: number, y: number }} origin
+ * @param {{ x: number, y: number }} u unit vector along the row
+ * @param {{ x: number, y: number }} v unit vector across the row
+ * @param {number} outW
+ * @param {number} outH
+ * @returns {Uint8Array}
+ */
+export function straightenGray(gray, w, h, origin, u, v, outW, outH) {
+  const out = new Uint8Array(outW * outH);
+  for (let j = 0; j < outH; j++) {
+    for (let i = 0; i < outW; i++) {
+      const x = Math.round(origin.x + i * u.x + j * v.x);
+      const y = Math.round(origin.y + i * u.y + j * v.y);
+      out[j * outW + i] = x >= 0 && y >= 0 && x < w && y < h ? gray[y * w + x] : 255;
+    }
+  }
+  return out;
+}
+
+/**
+ * Fit one row of `count` graves to the detected dividers. The count-1 inner
+ * lines sit on a straight grid. Each line snaps to the nearest divider when one
+ * is close enough, and the grid is refitted to the snapped lines. A line with no
+ * divider nearby stays on the grid and is reported as unclear. The outer edges
+ * come from the fitted grid, so they do not depend on the outline's exact position.
+ *
+ * @param {number[]} dividers divider positions along the row (0 at the row start)
+ * @param {number} length row length on the same axis
+ * @param {number} count graves in the row
+ * @returns {{ lines: number[], unclear: number[] }} the count-1 inner line positions on
+ *   the same axis (not yet clamped to the row), and the 1-based indices of the unclear
+ *   lines (line j lies before grave j+1)
+ */
+export function fitGraveRow(dividers, length, count) {
+  const n = Math.max(1, Math.floor(count));
+  let a = 0;
+  let b = length / n;
+  let matched = [];
+  for (let pass = 0; pass < 3; pass++) {
+    const tol = 0.35 * b;
+    matched = [];
+    for (let j = 1; j < n; j++) {
+      const pred = a + b * j;
+      let best = null;
+      let bestDist = Infinity;
+      for (const d of dividers) {
+        const dist = Math.abs(d - pred);
+        if (dist < bestDist) {
+          bestDist = dist;
+          best = d;
+        }
+      }
+      matched[j] = best !== null && bestDist <= tol ? best : null;
+    }
+    const pts = [];
+    for (let j = 1; j < n; j++) if (matched[j] != null) pts.push([j, matched[j]]);
+    if (pts.length >= 2) {
+      const m = pts.length;
+      let sx = 0,
+        sy = 0,
+        sxx = 0,
+        sxy = 0;
+      for (const [x, y] of pts) {
+        sx += x;
+        sy += y;
+        sxx += x * x;
+        sxy += x * y;
+      }
+      const denom = m * sxx - sx * sx;
+      if (denom !== 0) {
+        b = (m * sxy - sx * sy) / denom;
+        a = (sy - b * sx) / m;
+      }
+    }
+  }
+  const lines = [];
+  const unclear = [];
+  for (let j = 1; j < n; j++) {
+    if (matched[j] != null) lines.push(matched[j]);
+    else {
+      lines.push(a + b * j);
+      unclear.push(j);
+    }
+  }
+  return { lines, unclear };
+}
+
+/**
+ * Straight frame of a row from its four corners: u runs along the long sides,
+ * v across them. Returns the start corner, the two unit axes and the size in pixels.
+ */
+export function rowFrame(c) {
+  const dist = (p, q) => Math.hypot(q.x - p.x, q.y - p.y);
+  const longA = dist(c[0], c[1]) >= dist(c[1], c[2]);
+  const origin = longA ? c[0] : c[1];
+  const dir = longA ? c[1] : c[2];
+  const other = longA ? c[3] : c[0];
+  const len = dist(origin, dir);
+  if (len < 1) return null;
+  const u = { x: (dir.x - origin.x) / len, y: (dir.y - origin.y) / len };
+  let v = { x: -u.y, y: u.x };
+  if ((other.x - origin.x) * v.x + (other.y - origin.y) * v.y < 0) v = { x: -v.x, y: -v.y };
+  const proj = (p) => ({
+    u: (p.x - origin.x) * u.x + (p.y - origin.y) * u.y,
+    v: (p.x - origin.x) * v.x + (p.y - origin.y) * v.y,
+  });
+  const pr = c.map(proj);
+  const uMin = Math.min(...pr.map((q) => q.u));
+  const uMax = Math.max(...pr.map((q) => q.u));
+  const vMin = Math.min(...pr.map((q) => q.v));
+  const vMax = Math.max(...pr.map((q) => q.v));
+  const outW = Math.round(uMax - uMin);
+  const outH = Math.round(vMax - vMin);
+  if (outW < 8 || outH < 8) return null;
+  return {
+    start: { x: origin.x + uMin * u.x + vMin * v.x, y: origin.y + uMin * u.y + vMin * v.y },
+    u,
+    v,
+    outW,
+    outH,
+  };
 }

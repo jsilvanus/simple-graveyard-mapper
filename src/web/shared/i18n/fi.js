@@ -229,9 +229,9 @@ export const strings = {
   rowSaveAndDetect: 'Tallenna ja tunnista haudat',
   rowDetectNeedsImage: 'Tarvitaan taustakuva.',
   rowDetectNeedsCount: 'Anna ensin hautojen määrä.',
-  rowDetectDone: 'Löytyi {n} hautarajaa. Säädä niitä kartalla tai peru.',
+  rowDetectDone: 'Löytyi {n} haudan rajat. Säädä niitä kartalla tai peru.',
   rowDetectUncertain:
-    'Osalle haudoista ei löytynyt selvää rajaa; {n} hautaa on jaettu tasaisesti ja ne pitää tarkistaa.',
+    '{u} rajasta {m} oli epäselviä ja ne jaettiin tasaisesti. Tarkista ne kartalla.',
   rowDetectUndo: 'Peru tunnistus',
   rowDetectGraves: 'Tunnista haudat',
   toolWand: 'Taikasauva',

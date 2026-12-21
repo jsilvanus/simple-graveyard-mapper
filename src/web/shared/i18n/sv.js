@@ -229,9 +229,9 @@ export const strings = {
   rowSaveAndDetect: 'Spara och identifiera gravar',
   rowDetectNeedsImage: 'Kräver en bakgrundsbild.',
   rowDetectNeedsCount: 'Ange antalet gravar först.',
-  rowDetectDone: 'Hittade {n} gravgränser. Justera dem på kartan eller ångra.',
+  rowDetectDone: 'Hittade gränserna för {n} gravar. Justera dem på kartan eller ångra.',
   rowDetectUncertain:
-    'Inga tydliga gränser för vissa gravar; de {n} gravarna är jämnt fördelade och behöver kontrolleras.',
+    '{u} av {m} gränser är oklara och fördelades jämnt. Kontrollera dem på kartan.',
   rowDetectUndo: 'Ångra identifiering',
   rowDetectGraves: 'Identifiera gravar',
   toolWand: 'Trollstav',

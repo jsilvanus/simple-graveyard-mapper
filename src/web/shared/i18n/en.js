@@ -229,9 +229,9 @@ export const strings = {
   rowSaveAndDetect: 'Save and detect graves',
   rowDetectNeedsImage: 'Needs a background image.',
   rowDetectNeedsCount: 'Enter the number of graves first.',
-  rowDetectDone: 'Found {n} grave lines. Adjust them on the map, or undo.',
+  rowDetectDone: 'Found the divider lines for {n} graves. Adjust them on the map, or undo.',
   rowDetectUncertain:
-    'No clear line for some graves; the {n} graves are spaced evenly and need checking.',
+    '{u} of the {m} lines are unclear and were spaced evenly. Check them on the map.',
   rowDetectUndo: 'Undo detection',
   rowDetectGraves: 'Detect graves',
   toolWand: 'Magic wand',
