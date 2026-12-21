@@ -868,18 +868,6 @@ ul.layers {
     grid-column: 1;
   }
 
-  .collaborative-indicator {
-    top: auto;
-    bottom: 2.6em;
-    right: 0.4em;
-    left: auto;
-    height: auto;
-    max-width: 150px;
-    max-height: 30vh;
-    overflow: auto;
-    padding: 0.3em 0.4em;
-  }
-
   .panel.drawer-panel.collapsed {
     display: none;
   }
@@ -1888,7 +1876,7 @@ input[type='color']:disabled {
 /* Collaborative editing indicator styles */
 .collaborative-indicator {
   position: fixed;
-  top: 10px;
+  top: 58px;
   right: 10px;
   background: var(--panel);
   border: 1px solid var(--line);
@@ -1898,6 +1886,20 @@ input[type='color']:disabled {
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.15);
   z-index: 1000;
   font-size: 0.75em;
+}
+
+/* Phones: the base rule above sets top, so this override must come after it. */
+@media (max-width: 800px) {
+  .collaborative-indicator {
+    top: auto;
+    bottom: 2.6em;
+    right: 0.4em;
+    left: auto;
+    max-width: 150px;
+    max-height: 30vh;
+    overflow: auto;
+    padding: 0.3em 0.4em;
+  }
 }
 
 .collaborative-users-list {

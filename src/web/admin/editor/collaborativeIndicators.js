@@ -16,14 +16,10 @@ export function createCollaborativeIndicator(tenant, graveyardId) {
   const panel = document.createElement('div');
   panel.className = 'collaborative-indicator';
   panel.style.cssText = `
-    position: fixed;
-    top: 58px;
-    right: 10px;
     background: var(--panel);
     border: 1px solid var(--line);
     border-radius: 0.3em;
     padding: 0.5em;
-    max-width: 200px;
     box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1);
     z-index: 1000;
   `;

@@ -354,7 +354,6 @@ export function mountEditor(container, ctx) {
     onPointerMove: onMove,
     onPointerUp: onUp,
     onPointerCancel: onCancel,
-    canPanWithOneFinger: () => state.tool === 'select',
     onViewChange: () => {
       updateStatus();
       positionFloatingRowForm();

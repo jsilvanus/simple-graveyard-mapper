@@ -89,18 +89,12 @@ export function createCanvas(host, handlers = {}) {
     requestAnimationFrame(retry);
   }
 
-  // Touch gestures. Two fingers pinch-zoom and pan. One finger pans when it
-  // starts on empty map and moves, and only if the editor says the select tool
-  // is active, so drawing and tapping still work.
+  // Touch gestures: two fingers pinch-zoom and pan. One finger stays with the
+  // editor, so tapping and dragging items work as before.
   /** @type {Map<number, { x: number, y: number }>} */
   const touches = new Map();
   /** @type {null | { dist: number, mx: number, my: number, zoom: number, panX: number, panY: number }} */
   let pinch = null;
-  /** @type {null | { pointerId: number, x: number, y: number }} */
-  let pendingTouchPan = null;
-
-  const isEmptyMap = (target) =>
-    target === svg || (target instanceof Element && target.closest('.background-layer') !== null);
 
   svg.addEventListener('pointerdown', (e) => {
     const { sx, sy } = local(e);
@@ -108,7 +102,6 @@ export function createCanvas(host, handlers = {}) {
       touches.set(e.pointerId, { x: sx, y: sy });
       if (touches.size === 2) {
         // Second finger: stop any drawing or drag and start a pinch.
-        pendingTouchPan = null;
         panning = null;
         handlers.onPointerCancel?.(e);
         const [a, b] = [...touches.values()];
@@ -123,9 +116,6 @@ export function createCanvas(host, handlers = {}) {
         svg.setPointerCapture(e.pointerId);
         e.preventDefault();
         return;
-      }
-      if (touches.size === 1 && handlers.canPanWithOneFinger?.() && isEmptyMap(e.target)) {
-        pendingTouchPan = { pointerId: e.pointerId, x: sx, y: sy };
       }
     }
     const v = toVector(vp, sx, sy);
@@ -154,20 +144,6 @@ export function createCanvas(host, handlers = {}) {
         applyTransform();
         return;
       }
-      if (pendingTouchPan && pendingTouchPan.pointerId === e.pointerId) {
-        const moved = Math.hypot(sx - pendingTouchPan.x, sy - pendingTouchPan.y);
-        if (moved > 10) {
-          handlers.onPointerCancel?.(e);
-          panning = {
-            x: pendingTouchPan.x,
-            y: pendingTouchPan.y,
-            panX: vp.panX,
-            panY: vp.panY,
-            pointerId: e.pointerId,
-          };
-          pendingTouchPan = null;
-        }
-      }
     }
     if (panning && panning.pointerId === e.pointerId) {
       vp = panBy({ ...vp, panX: panning.panX, panY: panning.panY }, sx - panning.x, sy - panning.y);
@@ -185,7 +161,6 @@ export function createCanvas(host, handlers = {}) {
         if (touches.size < 2) pinch = null;
         return;
       }
-      if (pendingTouchPan?.pointerId === e.pointerId) pendingTouchPan = null;
     }
     if (panning && panning.pointerId === e.pointerId) {
       panning = null;
@@ -197,7 +172,6 @@ export function createCanvas(host, handlers = {}) {
   svg.addEventListener('pointercancel', (e) => {
     touches.delete(e.pointerId);
     pinch = null;
-    pendingTouchPan = null;
     panning = null;
     handlers.onPointerCancel?.(e);
   });
