@@ -145,7 +145,7 @@ export function detectCellsInRect(gray, w, h, rect, opts = {}) {
 export function detectCellsByColumns(gray, w, h, rect, opts = {}) {
   const thr = opts.threshold ?? inkThresholdFor(gray, w, h);
   const minInk = opts.minInkSize ?? 30;
-  const divFrac = opts.dividerFraction ?? 0.6;
+  const divFrac = opts.dividerFraction ?? 0.45;
   const minCell = opts.minCellWidth ?? 8;
   const maxCell = opts.maxCellWidth ?? Math.floor(rect.width / 2);
 
