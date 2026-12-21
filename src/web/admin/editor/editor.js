@@ -26,6 +26,12 @@ import {
 } from '../core/backgroundInk.js';
 import { getPathPoints } from '../core/geometry.js';
 import {
+  dividerCandidates,
+  fitGraveRow,
+  rowFrame,
+  straightenGray,
+} from '../core/graveRectDetect.js';
+import {
   defaultCurve,
   formatRoadCenterline,
   formatRoadSurfacePath,
@@ -285,6 +291,8 @@ export function mountEditor(container, ctx) {
 
   const panels = createRowFeaturePanels({
     doc: () => doc,
+    hasBackground: () => Boolean(activeBgTarget()),
+    detectGraves: (rowId, points, count) => detectGravesForRow(rowId, points, count),
     base,
     tool: () => state.tool,
     featureKind: () => state.featureKind,
@@ -4483,9 +4491,116 @@ export function mountEditor(container, ctx) {
     updateStatus();
   }
 
+  /**
+   * Detect the grave lines of a saved row, using the known grave count. The row is
+   * straightened from its four corners, the dividers are found in that frame, and
+   * each inner line is fitted to the nearest divider. The lines are stored as widths
+   * relative to the drawn row, so they sit on the row the user drew. Lines with no
+   * clear divider are reported as unclear; the rest is kept as found.
+   */
+  async function detectGravesForRow(rowId, points, count) {
+    const target = activeBgTarget();
+    if (!target) return showBanner(t('wandNoRow'));
+    const { item } = target;
+    const scale = item.scale || 1;
+    const xs = points.map((p) => p.x);
+    const ys = points.map((p) => p.y);
+    const x0 = Math.min(...xs),
+      x1 = Math.max(...xs);
+    const y0 = Math.min(...ys),
+      y1 = Math.max(...ys);
+    const bgW = (x1 - x0) / scale;
+    const bgH = (y1 - y0) / scale;
+    if (bgW < 8 || bgH < 8) return showBanner(t('rowDetectTooSmall'));
+    const centre = { x: (x0 + x1) / 2, y: (y0 + y1) / 2 };
+    const patch = await samplePatchAsync(centre, Math.max(bgW, bgH) / 2 + 40);
+    if (!patch) return showBanner(t('wandNoRow'));
+    const toPatch = (p) => ({
+      x: (p.x - item.dx) / scale - patch.originBx,
+      y: (p.y - item.dy) / scale - patch.originBy,
+    });
+    const corners =
+      points.length === 4
+        ? points.map(toPatch)
+        : [
+            toPatch({ x: x0, y: y0 }),
+            toPatch({ x: x1, y: y0 }),
+            toPatch({ x: x1, y: y1 }),
+            toPatch({ x: x0, y: y1 }),
+          ];
+    const frame = rowFrame(corners);
+    if (!frame) return showBanner(t('rowDetectTooSmall'));
+    const straight = straightenGray(
+      patch.gray,
+      patch.w,
+      patch.h,
+      frame.start,
+      frame.u,
+      frame.v,
+      frame.outW,
+      frame.outH,
+    );
+    const dividers = dividerCandidates(straight, frame.outW, frame.outH, {
+      left: 0,
+      top: 0,
+      width: frame.outW,
+      height: frame.outH,
+    });
+    const fit = fitGraveRow(dividers, frame.outW, count);
+    // Edges run from the drawn start (0) to the drawn end (outW); lines stay in order.
+    const edges = [0];
+    for (const line of fit.lines) {
+      edges.push(Math.min(frame.outW - 1, Math.max(edges[edges.length - 1] + 1, line)));
+    }
+    edges.push(frame.outW);
+    const widths = edges.slice(1).map((e, i) => ((e - edges[i]) / frame.outW).toFixed(4));
+    const before = resolve(doc, rowId)?.getAttribute('data-grave-widths') ?? null;
+    commit(
+      setAttributesCommand(
+        doc,
+        rowId,
+        { 'data-grave-widths': widths.join(',') },
+        t('rowDetectGraves'),
+      ),
+    );
+    state.selection = rowId;
+    const unclear = fit.unclear.length;
+    showGraveDetectBanner(
+      unclear
+        ? t('rowDetectUncertain', { u: unclear, m: count - 1 })
+        : t('rowDetectDone', { n: count }),
+      rowId,
+      before,
+    );
+    render();
+  }
+
+  /** Banner with undo: it removes the detected lines and keeps the row. */
+  function showGraveDetectBanner(text, rowId, before) {
+    banner.hidden = false;
+    banner.dataset.kind = 'message';
+    banner.dataset.float = 'true';
+    banner.replaceChildren(
+      el('span', { text }),
+      el('button', {
+        type: 'button',
+        text: t('rowDetectUndo'),
+        onclick: () => {
+          commit(
+            setAttributesCommand(doc, rowId, { 'data-grave-widths': before }, t('rowDetectGraves')),
+          );
+          hideBanner();
+          render();
+        },
+      }),
+      el('button', { type: 'button', text: '×', onclick: hideBanner }),
+    );
+  }
+
   function showBanner(text) {
     banner.hidden = false;
     banner.dataset.kind = 'message';
+    banner.dataset.float = '';
     banner.replaceChildren(
       el('span', { text }),
       el('button', { type: 'button', text: '×', onclick: hideBanner }),
@@ -4495,6 +4610,7 @@ export function mountEditor(container, ctx) {
     banner.hidden = true;
     banner.replaceChildren();
     banner.dataset.kind = '';
+    banner.dataset.float = '';
   }
 
   function showConflict() {
