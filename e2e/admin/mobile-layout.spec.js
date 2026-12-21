@@ -58,4 +58,53 @@ test.describe.serial('admin editor on a phone', () => {
     const box = await panel.boundingBox();
     expect(box.height).toBeLessThan(260);
   });
+
+  test('one finger pans the map and two fingers pinch-zoom it', async ({ page }) => {
+    await loginAs(page, 'dev-admin');
+    await page.goto(MAP);
+    const canvas = page.locator('svg.canvas');
+    await expect(canvas).toBeVisible();
+    const world = page.locator('svg.canvas g.world');
+    const readTransform = async () =>
+      (await world.getAttribute('transform'))
+        .match(/matrix\(([^)]+)\)/)[1]
+        .split(/\s+/)
+        .map(Number);
+    const box = await canvas.boundingBox();
+    const cdp = await page.context().newCDPSession(page);
+    const touch = (type, points) =>
+      cdp.send('Input.dispatchTouchEvent', { type, touchPoints: points });
+
+    const scrollBefore = await page.evaluate(() => [globalThis.scrollX, globalThis.scrollY]);
+    const before = await readTransform();
+    const x0 = box.x + 30;
+    const y0 = box.y + 30;
+    await touch('touchStart', [{ x: x0, y: y0, id: 1 }]);
+    for (let i = 1; i <= 10; i++)
+      await touch('touchMove', [{ x: x0 + i * 6, y: y0 + i * 4, id: 1 }]);
+    await touch('touchEnd', []);
+    const afterPan = await readTransform();
+    expect(Math.abs(afterPan[4] - before[4])).toBeGreaterThan(20);
+    expect(await page.evaluate(() => [globalThis.scrollX, globalThis.scrollY])).toEqual(
+      scrollBefore,
+    );
+
+    await canvas.scrollIntoViewIfNeeded();
+    const box2 = await canvas.boundingBox();
+    const cx = box2.x + box2.width / 2;
+    const cy = box2.y + box2.height / 2;
+    await touch('touchStart', [
+      { x: cx - 30, y: cy, id: 1 },
+      { x: cx + 30, y: cy, id: 2 },
+    ]);
+    for (let i = 1; i <= 10; i++) {
+      await touch('touchMove', [
+        { x: cx - 30 - i * 5, y: cy, id: 1 },
+        { x: cx + 30 + i * 5, y: cy, id: 2 },
+      ]);
+    }
+    await touch('touchEnd', []);
+    const afterPinch = await readTransform();
+    expect(afterPinch[0]).toBeGreaterThan(afterPan[0] * 1.5);
+  });
 });
