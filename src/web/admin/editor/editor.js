@@ -25,6 +25,7 @@ import {
   rgbaToGray,
 } from '../core/backgroundInk.js';
 import { getPathPoints } from '../core/geometry.js';
+import { detectCellsByColumns } from '../core/graveRectDetect.js';
 import {
   defaultCurve,
   formatRoadCenterline,
@@ -994,6 +995,26 @@ export function mountEditor(container, ctx) {
       mark.setAttribute('class', 'handle first');
       canvas.overlay.append(mark);
     }
+    if (state.rowSuggestions) {
+      for (const poly of state.rowSuggestions) {
+        const shape = document.createElementNS(NS, 'polygon');
+        shape.setAttribute('points', poly.map((p) => `${p.x},${p.y}`).join(' '));
+        shape.setAttribute('class', 'row-suggestion');
+        shape.setAttribute('fill', 'rgba(217, 119, 6, 0.18)');
+        shape.setAttribute('stroke', '#d97706');
+        shape.setAttribute('stroke-width', String(1.5 / z));
+        shape.setAttribute('stroke-dasharray', `${4 / z} ${3 / z}`);
+        canvas.overlay.append(shape);
+      }
+    }
+    if (state.rowDetectStart) {
+      const mark = document.createElementNS(NS, 'circle');
+      mark.setAttribute('cx', String(state.rowDetectStart.x));
+      mark.setAttribute('cy', String(state.rowDetectStart.y));
+      mark.setAttribute('r', String(4 / z));
+      mark.setAttribute('class', 'handle first');
+      canvas.overlay.append(mark);
+    }
     if (state.draft && state.draft.length > 0) {
       const isClosedPoly =
         state.draftClosed &&
@@ -1702,6 +1723,10 @@ export function mountEditor(container, ctx) {
     }
     if (state.tool === 'wand') {
       if (canWrite) void runMagicWand(v);
+      return;
+    }
+    if (state.tool === 'rowdetect') {
+      if (canWrite) handleRowDetectPoint(v);
       return;
     }
     if (state.tool === 'roadwand') {
@@ -3316,6 +3341,15 @@ export function mountEditor(container, ctx) {
           disabled: canWrite ? undefined : '',
           onclick: () => setTool('wand'),
         }),
+        el('button', {
+          type: 'button',
+          'data-tool': 'rowdetect',
+          'aria-pressed': String(state.tool === 'rowdetect'),
+          text: t('toolRowDetect'),
+          title: t('toolRowDetectHint'),
+          disabled: canWrite ? undefined : '',
+          onclick: () => setTool('rowdetect'),
+        }),
       ]),
       toolbarDropdown(t('toolRoad'), [
         ['roadwand', 'toolRoadWand'],
@@ -4481,6 +4515,117 @@ export function mountEditor(container, ctx) {
   function setStatus(text) {
     state.message = text;
     updateStatus();
+  }
+
+  /** Row detection: a rectangle is two clicks; suggestions appear as dashed boxes. */
+  function handleRowDetectPoint(v) {
+    if (state.rowSuggestions) {
+      const index = state.rowSuggestions.findIndex((poly) => pointInBox(v, poly));
+      if (index >= 0) acceptRowSuggestion(index);
+      return;
+    }
+    if (!state.rowDetectStart) {
+      state.rowDetectStart = { x: v.x, y: v.y };
+      showBanner(t('rowDetectSecond'));
+      render();
+      return;
+    }
+    const start = state.rowDetectStart;
+    state.rowDetectStart = null;
+    void runRowDetect(start, v);
+  }
+
+  function pointInBox(p, poly) {
+    const xs = poly.map((q) => q.x);
+    const ys = poly.map((q) => q.y);
+    return (
+      p.x >= Math.min(...xs) &&
+      p.x <= Math.max(...xs) &&
+      p.y >= Math.min(...ys) &&
+      p.y <= Math.max(...ys)
+    );
+  }
+
+  async function runRowDetect(a, b) {
+    const target = activeBgTarget();
+    if (!target) {
+      showBanner(t('wandNoRow'));
+      return;
+    }
+    const { item } = target;
+    const scale = item.scale || 1;
+    const x0 = Math.min(a.x, b.x),
+      x1 = Math.max(a.x, b.x);
+    const y0 = Math.min(a.y, b.y),
+      y1 = Math.max(a.y, b.y);
+    const bgW = (x1 - x0) / scale;
+    const bgH = (y1 - y0) / scale;
+    if (bgW < 8 || bgH < 8) {
+      showBanner(t('rowDetectTooSmall'));
+      return;
+    }
+    const centre = { x: (x0 + x1) / 2, y: (y0 + y1) / 2 };
+    const patch = await samplePatchAsync(centre, Math.max(bgW, bgH) / 2 + 40);
+    if (!patch) {
+      showBanner(t('wandNoRow'));
+      return;
+    }
+    const rect = {
+      left: Math.round((x0 - item.dx) / scale - patch.originBx),
+      top: Math.round((y0 - item.dy) / scale - patch.originBy),
+      width: Math.round(bgW),
+      height: Math.round(bgH),
+    };
+    const boxes = detectCellsByColumns(patch.gray, patch.w, patch.h, rect);
+    if (boxes.length === 0) {
+      state.rowSuggestions = null;
+      showBanner(t('rowDetectNone'));
+      render();
+      return;
+    }
+    state.rowSuggestions = boxes.map((box) => {
+      const sx0 = item.dx + (patch.originBx + box.x) * scale;
+      const sy0 = item.dy + (patch.originBy + box.y) * scale;
+      const sx1 = sx0 + box.w * scale;
+      const sy1 = sy0 + box.h * scale;
+      return [
+        { x: sx0, y: sy0 },
+        { x: sx1, y: sy0 },
+        { x: sx1, y: sy1 },
+        { x: sx0, y: sy1 },
+      ];
+    });
+    rowDetectBanner(t('rowDetectHint', { n: boxes.length }));
+    render();
+  }
+
+  function rowDetectBanner(text) {
+    banner.hidden = false;
+    banner.dataset.kind = 'message';
+    banner.replaceChildren(
+      el('span', { text }),
+      el('button', { type: 'button', text: t('rowDetectDiscard'), onclick: discardRowSuggestions }),
+      el('button', { type: 'button', text: '×', onclick: hideBanner }),
+    );
+  }
+
+  function discardRowSuggestions() {
+    state.rowSuggestions = null;
+    state.rowDetectStart = null;
+    hideBanner();
+    render();
+  }
+
+  /** Accepting one suggestion turns it into the ordinary row draft (same save form as the wand). */
+  function acceptRowSuggestion(index) {
+    const poly = state.rowSuggestions?.[index];
+    if (!poly) return;
+    state.rowSuggestions = null;
+    state.rowDetectStart = null;
+    hideBanner();
+    state.tool = 'wand';
+    state.draft = poly.map((p) => ({ x: p.x, y: p.y }));
+    closeDraft();
   }
 
   function showBanner(text) {

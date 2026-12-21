@@ -41,10 +41,22 @@ function labelBlobs(mask, w, h, value) {
       const i = stack[--sp];
       const x = i % w;
       const y = (i - x) / w;
-      if (x > 0 && mask[i - 1] === value && labels[i - 1] < 0) { labels[i - 1] = count; stack[sp++] = i - 1; }
-      if (x < w - 1 && mask[i + 1] === value && labels[i + 1] < 0) { labels[i + 1] = count; stack[sp++] = i + 1; }
-      if (y > 0 && mask[i - w] === value && labels[i - w] < 0) { labels[i - w] = count; stack[sp++] = i - w; }
-      if (y < h - 1 && mask[i + w] === value && labels[i + w] < 0) { labels[i + w] = count; stack[sp++] = i + w; }
+      if (x > 0 && mask[i - 1] === value && labels[i - 1] < 0) {
+        labels[i - 1] = count;
+        stack[sp++] = i - 1;
+      }
+      if (x < w - 1 && mask[i + 1] === value && labels[i + 1] < 0) {
+        labels[i + 1] = count;
+        stack[sp++] = i + 1;
+      }
+      if (y > 0 && mask[i - w] === value && labels[i - w] < 0) {
+        labels[i - w] = count;
+        stack[sp++] = i - w;
+      }
+      if (y < h - 1 && mask[i + w] === value && labels[i + w] < 0) {
+        labels[i + w] = count;
+        stack[sp++] = i + w;
+      }
     }
     count++;
   }
@@ -79,11 +91,18 @@ export function detectCellsInRect(gray, w, h, rect, opts = {}) {
 
   // 2. erase small ink blobs (digits, symbols) so they do not split cells
   const inkLab = labelBlobs(ink, w, h, 1);
-  const inkBox = Array.from({ length: inkLab.count }, () => ({ x0: Infinity, y0: Infinity, x1: -1, y1: -1 }));
+  const inkBox = Array.from({ length: inkLab.count }, () => ({
+    x0: Infinity,
+    y0: Infinity,
+    x1: -1,
+    y1: -1,
+  }));
   for (let i = 0; i < w * h; i++) {
     const l = inkLab.labels[i];
     if (l < 0) continue;
-    const x = i % w, y = (i - x) / w, b = inkBox[l];
+    const x = i % w,
+      y = (i - x) / w,
+      b = inkBox[l];
     if (x < b.x0) b.x0 = x;
     if (x > b.x1) b.x1 = x;
     if (y < b.y0) b.y0 = y;
@@ -101,11 +120,19 @@ export function detectCellsInRect(gray, w, h, rect, opts = {}) {
   const white = new Uint8Array(w * h);
   for (let i = 0; i < w * h; i++) white[i] = ink[i] ? 0 : 1;
   const { labels, count } = labelBlobs(white, w, h, 1);
-  const cells = Array.from({ length: count }, () => ({ x0: Infinity, y0: Infinity, x1: -1, y1: -1, area: 0 }));
+  const cells = Array.from({ length: count }, () => ({
+    x0: Infinity,
+    y0: Infinity,
+    x1: -1,
+    y1: -1,
+    area: 0,
+  }));
   for (let i = 0; i < w * h; i++) {
     const l = labels[i];
     if (l < 0) continue;
-    const x = i % w, y = (i - x) / w, c = cells[l];
+    const x = i % w,
+      y = (i - x) / w,
+      c = cells[l];
     c.area++;
     if (x < c.x0) c.x0 = x;
     if (x > c.x1) c.x1 = x;
@@ -114,13 +141,18 @@ export function detectCellsInRect(gray, w, h, rect, opts = {}) {
   }
 
   // 4. keep cell-sized, elongated, fully inside the rectangle
-  const rx0 = rect.left, ry0 = rect.top, rx1 = rect.left + rect.width - 1, ry1 = rect.top + rect.height - 1;
+  const rx0 = rect.left,
+    ry0 = rect.top,
+    rx1 = rect.left + rect.width - 1,
+    ry1 = rect.top + rect.height - 1;
   const out = [];
   for (const c of cells) {
     if (c.area < minArea || c.area > maxArea) continue;
-    if (c.x0 <= margin || c.y0 <= margin || c.x1 >= w - 1 - margin || c.y1 >= h - 1 - margin) continue;
+    if (c.x0 <= margin || c.y0 <= margin || c.x1 >= w - 1 - margin || c.y1 >= h - 1 - margin)
+      continue;
     if (c.x0 < rx0 || c.y0 < ry0 || c.x1 > rx1 || c.y1 > ry1) continue;
-    const bw = c.x1 - c.x0 + 1, bh = c.y1 - c.y0 + 1;
+    const bw = c.x1 - c.x0 + 1,
+      bh = c.y1 - c.y0 + 1;
     const aspect = Math.max(bw, bh) / Math.max(1, Math.min(bw, bh));
     if (aspect < minAspect) continue;
     out.push({ x: c.x0, y: c.y0, w: bw, h: bh, area: c.area });
@@ -152,11 +184,18 @@ export function detectCellsByColumns(gray, w, h, rect, opts = {}) {
   const ink = new Uint8Array(w * h);
   for (let i = 0; i < w * h; i++) ink[i] = gray[i] < thr ? 1 : 0;
   const inkLab = labelBlobs(ink, w, h, 1);
-  const inkBox = Array.from({ length: inkLab.count }, () => ({ x0: Infinity, y0: Infinity, x1: -1, y1: -1 }));
+  const inkBox = Array.from({ length: inkLab.count }, () => ({
+    x0: Infinity,
+    y0: Infinity,
+    x1: -1,
+    y1: -1,
+  }));
   for (let i = 0; i < w * h; i++) {
     const l = inkLab.labels[i];
     if (l < 0) continue;
-    const x = i % w, y = (i - x) / w, b = inkBox[l];
+    const x = i % w,
+      y = (i - x) / w,
+      b = inkBox[l];
     if (x < b.x0) b.x0 = x;
     if (x > b.x1) b.x1 = x;
     if (y < b.y0) b.y0 = y;
@@ -182,14 +221,18 @@ export function detectCellsByColumns(gray, w, h, rect, opts = {}) {
   for (let dx = 0; dx <= rect.width; dx++) {
     const on = dx < rect.width && colDark[dx] >= divFrac;
     if (on && run < 0) run = dx;
-    if (!on && run >= 0) { dividers.push((run + dx - 1) / 2); run = -1; }
+    if (!on && run >= 0) {
+      dividers.push((run + dx - 1) / 2);
+      run = -1;
+    }
   }
   // cells between consecutive dividers
   // only cells bounded by two dividers: slivers at the rectangle edge are dropped
   const edges = dividers;
   const out = [];
   for (let k = 0; k + 1 < edges.length; k++) {
-    const x0 = Math.round(edges[k]) + 1, x1 = Math.round(edges[k + 1]) - 1;
+    const x0 = Math.round(edges[k]) + 1,
+      x1 = Math.round(edges[k + 1]) - 1;
     const cw = x1 - x0 + 1;
     if (cw < minCell || cw > maxCell) continue;
     out.push({ x: rect.left + x0, y: rect.top, w: cw, h: rect.height, area: cw * rect.height });
@@ -227,15 +270,17 @@ export function regulariseRow(cells, expectedCount) {
   let med = median(row.map((c) => c.w));
 
   // 1. drop dividers that leave a sliver: merge a narrow box into its narrower neighbour
-  for (let changed = true; changed; ) {
+  for (let changed = true; changed;) {
     changed = false;
     for (let i = 0; i < row.length; i++) {
       if (row[i].w >= 0.6 * med) continue;
-      const left = row[i - 1], right = row[i + 1];
+      const left = row[i - 1],
+        right = row[i + 1];
       const pick = [left, right].filter(Boolean).sort((p, q) => p.w - q.w)[0];
       if (!pick) continue;
       const other = pick === left ? i - 1 : i + 1;
-      const j = Math.min(i, other), k = Math.max(i, other);
+      const j = Math.min(i, other),
+        k = Math.max(i, other);
       const merged = mergePair(row[j], row[k]);
       if (merged.w > 1.5 * med) continue;
       row.splice(j, 2, merged);
@@ -248,10 +293,14 @@ export function regulariseRow(cells, expectedCount) {
   if (expectedCount && expectedCount > 0) {
     while (row.length > expectedCount) {
       // merge the pair whose combined width is closest to the median
-      let best = -1, bestDev = Infinity;
+      let best = -1,
+        bestDev = Infinity;
       for (let i = 0; i + 1 < row.length; i++) {
         const dev = Math.abs(mergePair(row[i], row[i + 1]).w - med);
-        if (dev < bestDev) { bestDev = dev; best = i; }
+        if (dev < bestDev) {
+          bestDev = dev;
+          best = i;
+        }
       }
       row.splice(best, 2, mergePair(row[best], row[best + 1]));
     }
