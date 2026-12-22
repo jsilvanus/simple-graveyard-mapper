@@ -18,6 +18,7 @@
  *   // result.svg is the reconstructed SVG with all edits applied
  */
 
+import { ensureLayer } from '../../shared/svg/layers.js';
 import { DOMParser, XMLSerializer } from '@xmldom/xmldom';
 
 /**
@@ -199,15 +200,10 @@ function applyCreate(doc, elementId, elementType, newGeometry, newAttributes) {
   else if (elementId.startsWith('g-')) layerName = 'graves';
 
   if (layerName) {
-    for (let i = 0; i < doc.documentElement.childNodes.length; i++) {
-      const layer = doc.documentElement.childNodes[i];
-      if (layer.nodeType === 1 && layer.getAttribute('data-layer') === layerName) {
-        layer.appendChild(elem);
-        return true;
-      }
-    }
+    // A missing layer is created, so a new shape never lands directly under <svg>.
+    ensureLayer(doc, layerName).appendChild(elem);
+    return true;
   }
-
   doc.documentElement.appendChild(elem);
   return true;
 }

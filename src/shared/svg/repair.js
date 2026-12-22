@@ -1,5 +1,6 @@
 import { numberTokens } from './numbers.js';
-import { DRAWN_ELEMENTS } from './schema.js';
+import { DRAWN_ELEMENTS, KIND_LAYER } from './schema.js';
+import { ensureLayer } from './layers.js';
 import { planGroupTransform } from './transform.js';
 import { attr, walkElements } from './xml.js';
 
@@ -47,6 +48,22 @@ export function repairDocument(doc) {
       from: id,
       id: next,
       message: `Duplicate id "${id}" renamed to "${next}"; the first shape keeps "${id}".`,
+    });
+  }
+
+  // Roads and pathways sitting directly under <svg> (an older replay appended
+  // them there when their layer was missing) go into their own layer. Other
+  // stray shapes are left as errors for the person to look at.
+  for (const el of all) {
+    if (el.parentNode !== root || !DRAWN_ELEMENTS.includes(el.nodeName)) continue;
+    const kind = attr(el, 'data-kind');
+    if (kind !== 'road' && kind !== 'pathway') continue;
+    const layer = ensureLayer(doc, KIND_LAYER[kind]);
+    layer.appendChild(el);
+    changes.push({
+      rule: 2,
+      id: attr(el, 'id') ?? undefined,
+      message: `${kind === 'road' ? 'Road' : 'Pathway'} moved from outside any layer into "${KIND_LAYER[kind]}".`,
     });
   }
 
