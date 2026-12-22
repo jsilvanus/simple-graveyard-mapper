@@ -4519,6 +4519,21 @@ export function mountEditor(container, ctx) {
     status.textContent = `x ${state.pointer.x.toFixed(2)} · y ${state.pointer.y.toFixed(2)} · ${t('zoomLabel')} ${Math.round(vp.zoom * 100)} %${distanceInfo} · ${saveState}${state.message ? ' · ' + state.message : ''}`;
     if (autosave?.status === 'conflict') showConflict();
     else if (banner.dataset.kind === 'conflict') hideBanner();
+    if (autosave?.status === 'error') showSaveError();
+    else if (banner.dataset.kind === 'save-error') hideBanner();
+  }
+
+  /**
+   * A warning that stays until a save succeeds: the map is not on the server yet.
+   * There is no close button, so it cannot be dismissed while changes are unsaved.
+   */
+  function showSaveError() {
+    const text = saveErrorText(autosave.lastError);
+    if (banner.dataset.kind === 'save-error' && banner.textContent === text) return;
+    banner.hidden = false;
+    banner.dataset.kind = 'save-error';
+    banner.dataset.float = '';
+    banner.replaceChildren(el('span', { text, role: 'alert' }));
   }
 
   function setStatus(text) {
@@ -5478,6 +5493,14 @@ export function mountEditor(container, ctx) {
   const keyup = (e) => onKeyUp(e);
   window.addEventListener('keydown', keydown, { signal: ctx.signal });
   window.addEventListener('keyup', keyup, { signal: ctx.signal });
+  // Back online: send the changes that failed to save while the connection was down.
+  window.addEventListener(
+    'online',
+    () => {
+      if (autosave?.hasUnsaved) void autosave.flushNow();
+    },
+    { signal: ctx.signal },
+  );
   // Closing or reloading the tab with changes the server has not got yet.
   window.addEventListener(
     'beforeunload',
