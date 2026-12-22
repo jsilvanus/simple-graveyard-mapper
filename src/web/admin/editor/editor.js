@@ -508,16 +508,19 @@ export function mountEditor(container, ctx) {
    * history is cleared).
    */
   function mergeOthersInPlace(acknowledgedSvg, remoteSvg) {
+    // Taken before the merge, so a failed merge can give back this editor's unsaved edits.
+    const before = serialize(doc);
     try {
       const result = mergeOthersIntoDocument(doc, { acknowledgedSvg, remoteSvg });
       if (result.conflicts.length > 0) return { status: 'conflict', remoteIds: [] };
       return { status: 'merged', remoteIds: result.remoteIds };
     } catch (err) {
       console.error('Merging other editors\u2019 changes failed:', err);
-      doc = parse(remoteSvg);
-      ensureRoadLayer();
+      doc = parse(before);
       history.clear();
-      return { status: 'replaced', remoteIds: [] };
+      render();
+      renderPanels();
+      return { status: 'conflict', remoteIds: [] };
     }
   }
 
@@ -546,7 +549,7 @@ export function mountEditor(container, ctx) {
             state.workingBaseSvg = nextSvg;
           } else {
             state.workingBaseSvg = res.svg;
-            if (result.status === 'replaced' || result.remoteIds.length > 0) {
+            if (result.remoteIds.length > 0) {
               ensureRoadLayer();
               render();
               renderPanels();
@@ -4839,10 +4842,10 @@ export function mountEditor(container, ctx) {
       }
       render();
       renderPanels();
+      // Highlight the drawn element, not the document node: only the canvas copy has
+      // the dataset and styles that the highlight uses.
       for (const id of result.remoteIds) {
-        const element = [...walkElements(doc.documentElement)].find(
-          (candidate) => candidate.getAttribute('id') === id,
-        );
+        const element = document.querySelector(`svg.canvas [id="${CSS.escape(id)}"]`);
         highlightUserElement(element, data.updated_by);
       }
     } catch (err) {

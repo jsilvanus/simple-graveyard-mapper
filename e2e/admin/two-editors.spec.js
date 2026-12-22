@@ -162,4 +162,47 @@ test.describe('two editors on one map', () => {
     await contextA.close();
     await contextB.close();
   });
+  test('a section saved by another editor while this editor has unsaved work survives two saves', async ({
+    browser,
+  }) => {
+    const contextA = await browser.newContext({ locale: 'fi-FI' });
+    const contextB = await browser.newContext({ locale: 'fi-FI' });
+    const pageA = await contextA.newPage();
+    const pageB = await contextB.newPage();
+    await loginAs(pageA, 'dev-admin');
+    await loginAs(pageB, 'dev-mapper');
+    await pageA.goto(MAP);
+    await pageB.goto(MAP);
+    await expect(pageA.locator('.layers [id="s-A"]')).toHaveCount(1);
+    await expect(pageB.locator('.layers [id="s-A"]')).toHaveCount(1);
+
+    // B draws Y, which is not saved yet when A's section Z is saved through the API.
+    await drawSection(pageB, 'Y', [0.6, 0.1, 0.8, 0.3]);
+    const current = await (await pageA.request.get(WORKING)).json();
+    const withZ = current.svg.replace(
+      /(<g[^>]*data-layer="sections"[^>]*>)/,
+      '$1<polygon id="s-Z" data-kind="section" data-section="Z" points="600,600 700,600 700,700 600,700"/>',
+    );
+    const put = await pageA.request.put(WORKING, {
+      headers: HEADERS,
+      data: { svg: withZ, base_svg: current.svg, lock_version: current.lock_version },
+    });
+    expect(put.status()).toBe(200);
+
+    // B's next save brings Z in, and the save after it must not delete Z.
+    await expectSaved(pageB, ['Y']);
+    await drawSection(pageB, 'X', [0.1, 0.6, 0.3, 0.8]);
+    await expectSaved(pageB, ['Z', 'Y', 'X']);
+
+    for (const page of [pageA, pageB]) {
+      await page.reload();
+      await expect(page.locator('svg.canvas')).toBeVisible();
+      for (const name of ['Z', 'Y', 'X']) {
+        await expect(page.locator(`.layers [id="s-${name}"]`)).toHaveCount(1);
+      }
+      await expect.poll(async () => (await workingSvg(page)).includes('id="bg"')).toBe(true);
+    }
+    await contextA.close();
+    await contextB.close();
+  });
 });

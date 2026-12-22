@@ -1,9 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { diff, parse } from '../../src/shared/svg/index.js';
+import { diff, parse, serialize } from '../../src/shared/svg/index.js';
 import { walkElements } from '../../src/shared/svg/xml.js';
 import {
-  mergeAfterSave,
+  mergeOthersIntoDocument,
   mergeRemoteMap,
   serverMapDecision,
 } from '../../src/web/admin/editor/collaborationSync.js';
@@ -15,6 +15,27 @@ const row = (n, points = '10,10 40,10 40,20 10,20', start = 0) =>
   `<polygon id="l-A-${n}" data-kind="line" data-section="A" data-line="${n}" data-side="single" data-start="${start}" data-end="2" data-grave-count="3" points="${points}"/>`;
 const map = (rows, withBackground = true) =>
   `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" data-sigma-schema="1">${withBackground ? BG : ''}${SECTION}<g data-layer="lines" data-visible-default="true" data-sort="2">${rows.join('')}</g><g data-layer="graves" data-visible-default="false" data-sort="3"/></svg>`;
+
+/**
+ * What the editor does after its own save returns, over the in-place merge the editor uses:
+ * no others' changes keeps the local document; a merge that conflicts keeps it with the base
+ * at the sent map; otherwise others' changes are merged into it and the returned map is the base.
+ */
+function mergeAfterSave({ sentSvg, localSvg, returnedSvg }) {
+  const others = diff(parse(sentSvg), parse(returnedSvg));
+  if (others.added.length === 0 && others.removed.length === 0 && others.changed.length === 0) {
+    return { svg: localSvg, baseSvg: returnedSvg, changed: false };
+  }
+  const local = parse(localSvg);
+  const result = mergeOthersIntoDocument(local, {
+    acknowledgedSvg: sentSvg,
+    remoteSvg: returnedSvg,
+  });
+  if (result.conflicts.length > 0) {
+    return { svg: localSvg, baseSvg: sentSvg, changed: false };
+  }
+  return { svg: serialize(local), baseSvg: returnedSvg, changed: true };
+}
 
 const elements = (svg) => [...walkElements(parse(svg).documentElement)];
 const ids = (svg) =>
@@ -173,4 +194,17 @@ test('L10 an older answer is ignored, and a newer one waits for a save or a gest
     'wait-gesture',
   );
   assert.equal(serverMapDecision({ ...base, serverLock: 6, localLock: 5 }), 'apply');
+});
+
+// L12 (unit): A deletes row 1 while B adds row 2 to the same layer. The root element has no id;
+// its text (whitespace between rows) changes on both sides, which must not count as a conflict.
+test('L12 a row deleted here and a row added there merge without a conflict', () => {
+  const acknowledged = map([row(1)]);
+  const local = map([]);
+  const remote = map([row(1), row(2, '60,10 90,10 90,20 60,20')]);
+  const result = mergeOthersIntoDocument(parse(local), {
+    acknowledgedSvg: acknowledged,
+    remoteSvg: remote,
+  });
+  assert.deepEqual(result.conflicts, []);
 });

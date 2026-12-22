@@ -77,9 +77,11 @@ export function findSyncConflicts(acknowledged, local, remote) {
   const structuralLocalIds = new Set();
   const structuralRemoteIds = new Set();
   for (const [id, acknowledgedElement] of acknowledgedById) {
+    if (!id) continue;
     const localElement = localById.get(id);
     const remoteElement = remoteById.get(id);
     if (localElement && remoteElement) {
+      const leaf = ![acknowledgedElement, localElement, remoteElement].some(hasChildElements);
       if (
         parentKey(localElement) !== parentKey(acknowledgedElement) ||
         parentKey(remoteElement) !== parentKey(acknowledgedElement)
@@ -91,10 +93,10 @@ export function findSyncConflicts(acknowledged, local, remote) {
           structuralRemoteIds.add(id);
         }
       }
-      if (localElement.textContent !== acknowledgedElement.textContent) {
+      if (leaf && localElement.textContent !== acknowledgedElement.textContent) {
         structuralLocalIds.add(id);
       }
-      if (remoteElement.textContent !== acknowledgedElement.textContent) {
+      if (leaf && remoteElement.textContent !== acknowledgedElement.textContent) {
         structuralRemoteIds.add(id);
       }
       if (
@@ -249,38 +251,6 @@ export function mergeRemoteMap(input) {
     return { svg: input.localSvg, conflicts: result.conflicts, remoteIds: [] };
   }
   return { svg: serialize(local), conflicts: [], remoteIds: result.remoteIds };
-}
-
-/**
- * What the editor keeps after its own save returns. The server's returned map holds
- * this editor's sent changes plus anything others saved since. When others saved
- * nothing, the local document stays as it is. Otherwise the others' changes are
- * merged into the local document. When that can't be done safely, the local
- * document is kept and the base stays at the sent map, so the next save is checked
- * by the server again. The returned map is never the base for a document that was
- * not merged.
- *
- * @param {{ sentSvg: string, localSvg: string, returnedSvg: string }} input
- * @returns {{ svg: string, baseSvg: string, changed: boolean }}
- */
-export function mergeAfterSave({ sentSvg, localSvg, returnedSvg }) {
-  const others = diff(parse(sentSvg), parse(returnedSvg));
-  if (others.added.length === 0 && others.removed.length === 0 && others.changed.length === 0) {
-    return { svg: localSvg, baseSvg: returnedSvg, changed: false };
-  }
-  try {
-    const result = mergeRemoteMap({
-      acknowledgedSvg: sentSvg,
-      localSvg,
-      remoteSvg: returnedSvg,
-    });
-    if (result.conflicts.length === 0) {
-      return { svg: result.svg, baseSvg: returnedSvg, changed: true };
-    }
-  } catch (err) {
-    console.error('Merging after save failed:', err);
-  }
-  return { svg: localSvg, baseSvg: sentSvg, changed: false };
 }
 
 /**
