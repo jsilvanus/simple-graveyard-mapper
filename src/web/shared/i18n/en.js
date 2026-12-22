@@ -793,6 +793,7 @@ export const strings = {
   selectFile: 'No file selected',
   chooseFile: 'Choose File',
   selectSigmaFile: 'Select a .sigma file to import',
+  importConfirmReplace: 'Importing replaces the working draft of this map with the file. Continue?',
   uploadingFile: 'Uploading file...',
   importFile: 'Import',
   importComplete: 'Import complete!',
