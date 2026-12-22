@@ -34,6 +34,7 @@ import {
   straightenGray,
 } from '../core/graveRectDetect.js';
 import { findRowCorners } from '../core/cornerFinder.js';
+import { gravesWidthsFromLines } from '../core/graveWidths.js';
 import {
   defaultCurve,
   formatRoadCenterline,
@@ -4702,16 +4703,7 @@ export function mountEditor(container, ctx) {
     if (r.reason) return showBanner(t(r.reason));
     const { frame, cands: dividers } = r;
     const fit = fitGraveRow(dividers, frame.outW, count);
-    // Edges run from the drawn start (0) to the drawn end (outW); lines stay in order.
-    const edges = [0];
-    for (const line of fit.lines) {
-      edges.push(Math.min(frame.outW - 1, Math.max(edges[edges.length - 1] + 1, line)));
-    }
-    edges.push(frame.outW);
-    // Same unit as manual widths: the mean width is 2.1 (see DEFAULT_GRAVE_WIDTH).
-    const widths = edges
-      .slice(1)
-      .map((e, i) => (((e - edges[i]) / frame.outW) * count * 2.1).toFixed(4));
+    const widths = gravesWidthsFromLines(fit.lines, frame.outW, count);
     const before = resolve(doc, rowId)?.getAttribute('data-grave-widths') ?? null;
     commit(
       setAttributesCommand(

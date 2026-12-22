@@ -115,18 +115,18 @@ function insertCommand(doc, { layer, tag, attrs, label }) {
  * @param {any} doc
  * @param {{ section: string, line: number, lineLabel?: string, points: { x: number, y: number }[] }} row
  */
-export function createRowCommand(doc, { section, line, lineLabel = '', points }) {
+export function createRowCommand(doc, { section, line, lineLabel = '', points, id = null }) {
   if (!section) throw new Error('section is required');
   if (!Number.isInteger(line) || line < 1) throw new Error('line must be a positive whole number');
   if (points.length < 3) throw new Error('a row needs at least 3 points');
   const { start, end } = rowEndEdges(points);
-  const id = uniqueId(doc, `l-${section}-${line}-single`);
+  const rowId = id ?? uniqueId(doc, `l-${section}-${line}-single`);
   const command = insertCommand(doc, {
     layer: 'lines',
     tag: 'polygon',
     label: 'Lisää rivi',
     attrs: {
-      id,
+      id: rowId,
       'data-kind': 'line',
       'data-section': section,
       'data-line': String(line),
@@ -140,7 +140,7 @@ export function createRowCommand(doc, { section, line, lineLabel = '', points })
       points: formatPoints(points),
     },
   });
-  return { ...command, id };
+  return { ...command, id: rowId };
 }
 
 /**
