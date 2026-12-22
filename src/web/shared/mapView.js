@@ -703,6 +703,14 @@ export async function mountMapView(container, options) {
     state.pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
     svg.classList.add('sm-dragging');
   });
+  // Middle-button drag pans the map. Browsers start autoscroll on a middle
+  // mousedown, which cancels the pointer stream, so suppress that default here.
+  svg.addEventListener('mousedown', (event) => {
+    if (event.button === 1) event.preventDefault();
+  });
+  svg.addEventListener('auxclick', (event) => {
+    if (event.button === 1) event.preventDefault();
+  });
   svg.addEventListener('pointermove', (event) => {
     const previous = state.pointers.get(event.pointerId);
     if (!previous) return;
