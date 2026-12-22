@@ -100,7 +100,7 @@ import {
 import { calculateCascadingUpdates } from '../core/rowCascadeOps.js';
 import { createCanvas, parseForCanvas } from './canvas.js';
 import { createCollaborativeIndicator, highlightUserElement } from './collaborativeIndicators.js';
-import { mergeRemoteMap } from './collaborationSync.js';
+import { mergeAfterSave, mergeRemoteMap } from './collaborationSync.js';
 import { createUserProfile } from '../userProfile.js';
 import { createSpatialSelection } from './spatialSelection.js';
 import { createExportDialog } from './exportDialog.js';
@@ -497,19 +497,50 @@ export function mountEditor(container, ctx) {
     await initializeSpatialSelection();
   }
 
+  // True while a save request is in flight. A sync that arrives meanwhile waits for it.
+  let saveInFlight = false;
+  let syncAfterSave = false;
+
   async function saveWorking(lockVersion) {
     const baseSvg = state.workingBaseSvg ?? serialize(doc);
     const nextSvg = serialize(doc);
-    const res = await api(`${base}map/working`, {
-      method: 'PUT',
-      body: { svg: nextSvg, lock_version: lockVersion, base_svg: baseSvg },
-      // No abort signal: a save started just before leaving the editor must
-      // still reach the server.
-    });
-    state.validation = res.validation ?? { errors: [], warnings: [] };
-    if (typeof res.svg === 'string') state.workingBaseSvg = res.svg;
-    renderValidation();
-    return res;
+    saveInFlight = true;
+    try {
+      const res = await api(`${base}map/working`, {
+        method: 'PUT',
+        body: { svg: nextSvg, lock_version: lockVersion, base_svg: baseSvg },
+        // No abort signal: a save started just before leaving the editor must
+        // still reach the server.
+      });
+      state.validation = res.validation ?? { errors: [], warnings: [] };
+      if (typeof res.svg === 'string') {
+        // Merge what others saved into the document as it is now, so that it
+        // holds their rows. Without this, the next save would delete them.
+        const merged = mergeAfterSave({
+          sentSvg: nextSvg,
+          localSvg: serialize(doc),
+          returnedSvg: res.svg,
+        });
+        // A drag or drawing gesture keeps the document; the base then stays at the
+        // sent map, and the next save goes through the server's merge.
+        const applied = merged.changed && !state.drag;
+        if (applied) {
+          doc = parse(merged.svg);
+          ensureRoadLayer();
+          render();
+          renderPanels();
+        }
+        state.workingBaseSvg = merged.changed && !applied ? nextSvg : merged.baseSvg;
+      }
+      renderValidation();
+      return res;
+    } finally {
+      saveInFlight = false;
+      if (syncAfterSave) {
+        syncAfterSave = false;
+        void syncFromServer();
+      }
+    }
   }
 
   async function saveDraftSnapshot(note = '') {
@@ -4756,7 +4787,16 @@ export function mountEditor(container, ctx) {
     try {
       const data = await api(`${base}map/working`, { signal: ctx.signal });
       if (expectedLock !== null && data.lock_version < expectedLock) return;
-      if (data.lock_version === autosave?.lockVersion) return;
+      // An answer that is not newer than this editor's version is old (it may have
+      // been sent before a save of ours), so it is ignored.
+      if (autosave && data.lock_version <= autosave.lockVersion) return;
+      // Wait for a save in flight, or for a gesture to end: the periodic check
+      // asks again, so nothing is lost.
+      if (saveInFlight) {
+        syncAfterSave = true;
+        return;
+      }
+      if (state.drag) return;
 
       const acknowledgedSvg = state.workingBaseSvg ?? serialize(doc);
       const localSvg = serialize(doc);

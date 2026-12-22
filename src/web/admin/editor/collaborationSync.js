@@ -136,6 +136,16 @@ export function findSyncConflicts(acknowledged, local, remote) {
   return { conflicts, remoteIds };
 }
 
+/** The document's xmldom has no append, remove or querySelector: these helpers use the DOM calls it does have. */
+function removeElement(element) {
+  element?.parentNode?.removeChild(element);
+}
+
+function hasChildElements(element) {
+  for (const child of element.childNodes ?? []) if (child.nodeType === 1) return true;
+  return false;
+}
+
 function localParentForRemoteParent(local, remoteParent) {
   if (!remoteParent) return local.documentElement;
   const id = remoteParent.getAttribute?.('id');
@@ -146,11 +156,10 @@ function localParentForRemoteParent(local, remoteParent) {
       if (element.getAttribute?.('data-layer') === dataLayer) return element;
     }
   }
-  return (
-    local.querySelector(remoteParent.tagName) ??
-    local.querySelector(remoteParent.nodeName) ??
-    local.documentElement
-  );
+  for (const element of walkElements(local.documentElement)) {
+    if (element.tagName === remoteParent.tagName) return element;
+  }
+  return local.documentElement;
 }
 
 /**
@@ -170,8 +179,7 @@ export function mergeRemoteMap(input) {
   }
 
   for (const change of acknowledgedChanges.removed) {
-    const element = findById(local, change.id);
-    element?.remove();
+    removeElement(findById(local, change.id));
   }
 
   for (const change of acknowledgedChanges.changed) {
@@ -192,7 +200,14 @@ export function mergeRemoteMap(input) {
     const remoteElement = findById(remote, id);
     if (!localElement || !remoteElement) continue;
 
-    if (remoteElement.textContent !== acknowledgedElement.textContent) {
+    // Text is only copied for leaf elements: setting textContent on an element with
+    // children would replace the children.
+    if (
+      remoteElement.textContent !== acknowledgedElement.textContent &&
+      !hasChildElements(remoteElement) &&
+      !hasChildElements(acknowledgedElement) &&
+      !hasChildElements(localElement)
+    ) {
       localElement.textContent = remoteElement.textContent;
     }
 
@@ -201,7 +216,8 @@ export function mergeRemoteMap(input) {
       if (remoteParent) {
         const parent = localParentForRemoteParent(local, remoteParent);
         if (parent && localElement.parentNode !== parent) {
-          parent.append(localElement);
+          removeElement(localElement);
+          parent.appendChild(localElement);
         }
       }
     }
@@ -212,7 +228,7 @@ export function mergeRemoteMap(input) {
     const remoteElement = findById(remote, change.id);
     if (!remoteElement) continue;
     const parent = localParentForRemoteParent(local, remoteElement.parentElement);
-    parent.append(local.importNode(remoteElement, true));
+    parent.appendChild(local.importNode(remoteElement, true));
   }
 
   return {
@@ -220,4 +236,36 @@ export function mergeRemoteMap(input) {
     conflicts: [],
     remoteIds: [...remoteIds].sort(),
   };
+}
+
+/**
+ * What the editor keeps after its own save returns. The server's returned map holds
+ * this editor's sent changes plus anything others saved since. When others saved
+ * nothing, the local document stays as it is. Otherwise the others' changes are
+ * merged into the local document. When that can't be done safely, the local
+ * document is kept and the base stays at the sent map, so the next save is checked
+ * by the server again. The returned map is never the base for a document that was
+ * not merged.
+ *
+ * @param {{ sentSvg: string, localSvg: string, returnedSvg: string }} input
+ * @returns {{ svg: string, baseSvg: string, changed: boolean }}
+ */
+export function mergeAfterSave({ sentSvg, localSvg, returnedSvg }) {
+  const others = diff(parse(sentSvg), parse(returnedSvg));
+  if (others.added.length === 0 && others.removed.length === 0 && others.changed.length === 0) {
+    return { svg: localSvg, baseSvg: returnedSvg, changed: false };
+  }
+  try {
+    const result = mergeRemoteMap({
+      acknowledgedSvg: sentSvg,
+      localSvg,
+      remoteSvg: returnedSvg,
+    });
+    if (result.conflicts.length === 0) {
+      return { svg: result.svg, baseSvg: returnedSvg, changed: true };
+    }
+  } catch (err) {
+    console.error('Merging after save failed:', err);
+  }
+  return { svg: localSvg, baseSvg: sentSvg, changed: false };
 }
