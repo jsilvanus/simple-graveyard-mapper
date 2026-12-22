@@ -482,7 +482,8 @@ export const strings = {
   saved: 'Sparad',
   saving: 'Sparar…',
   unsaved: 'Osparad',
-  saveError: 'Sparandet misslyckades. Ett nytt försök görs vid nästa ändring.',
+  saveError:
+    'Ännu inte sparat: den senaste ändringen nådde inte servern. Håll fönstret öppet; ett nytt försök görs automatiskt.',
   conflictTitle: 'Någon annan har sparat kartan.',
   conflictReload: 'Ladda om (förkasta dina ändringar)',
   conflictKeep: 'Behåll dina ändringar',
