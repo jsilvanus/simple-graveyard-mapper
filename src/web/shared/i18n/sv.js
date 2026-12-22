@@ -252,6 +252,7 @@ export const strings = {
   toolPair: 'Radpar',
   rowDetectTooSmall: 'Rektangeln är för liten. Rita en större.',
   rowCountEstimated: 'Uppskattat från hörnen. Kontrollera antalet innan du sparar.',
+  wandCornerLow: 'Hörnuppskattningen är osäker. Kontrollera hörnen innan du sparar.',
   rowDetectButton: 'Identifiera gravar automatiskt',
   rowDetectDone: 'Hittade gränserna för {n} gravar. Justera dem på kartan eller ångra.',
   rowDetectUncertain:
