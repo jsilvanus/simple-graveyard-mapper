@@ -973,6 +973,9 @@ export const strings = {
   aiErrorCode_bad_output: 'vastauksen muoto ei kelvannut',
   aiErrorCode_write: 'tulosten tallennus epäonnistui',
   aiErrorCode_internal: 'palvelimen sisäinen virhe',
+  aiErrorCode_background_missing: 'karttakuvan tiedosto puuttuu',
+  aiBackgroundMissing:
+    'Karttakuvan tiedosto puuttuu palvelimelta, joten ajoa ei voitu lukea loppuun. Ilmoita kartan tiedostoista vastaavalle.',
   aiPickSameBackground: 'Valitse aktiiviseksi taustakuva, josta ajo tehtiin.',
   aiRecomputing: 'Taustakuva on siirretty. Ehdotukset luetaan uudelleen, eikä mitään lisätty.',
   aiRereading: 'Luetaan viivoja uudelleen…',

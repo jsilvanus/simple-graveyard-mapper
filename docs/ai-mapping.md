@@ -74,6 +74,10 @@ each outer piece's far end, so it follows the lean of both; three pieces join to
 The join's count is unknown (`graves` is null).
 
 - `auth` or `rejected` from the provider stops the run as `failed`.
+- A map image whose file is not in storage (a tile the crop meets has no stored file)
+  stops the run as `failed` with `background_missing`. No request is sent for that crop
+  and no cost is booked; rows from the crops before are kept. The editor shows a message
+  that the map image file is missing.
 - Other errors and model refusals or truncations skip that crop. If every crop is
   skipped, the run is `failed` with the last code.
 - A run that is not updated for 10 minutes (the process stopped) is set to
@@ -109,6 +113,9 @@ connector. The admin gets one text and gives it to the agent.
    the run's status, one crop image (PNG), the known rows that meet the crop, and
    its answer (`PUT .../crops/:n`). The answer is checked as for a server run.
    A blank crop is answered by the server with `204` and no rows.
+   When a map image of the crop is missing from storage the server answers `409` with
+   `details.code` `background_missing`. The crop is not recorded and the run stays open:
+   the agent stops and tells the person, who can cancel the run.
 3. When every crop has an answer the run is `done` and the suggestions are shown for
    review. The agent never changes the map. The key stays valid until it expires, so a
    lost reply to the last answer can be checked: `GET` the run says `finished: true`,

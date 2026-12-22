@@ -973,6 +973,9 @@ export const strings = {
   aiErrorCode_bad_output: 'svaret hade fel format',
   aiErrorCode_write: 'resultaten kunde inte sparas',
   aiErrorCode_internal: 'ett internt serverfel',
+  aiErrorCode_background_missing: 'kartbildens fil saknas',
+  aiBackgroundMissing:
+    'En kartbildsfil saknas på servern, så körningen kunde inte läsas färdigt. Meddela den som sköter kartfilerna.',
   aiPickSameBackground: 'Välj som aktiv bakgrundsbild den som körningen gjordes från.',
   aiRecomputing: 'Bakgrundsbilden har flyttats. Förslagen läses om och inget har lagts till.',
   aiRereading: 'Läser raderna igen…',

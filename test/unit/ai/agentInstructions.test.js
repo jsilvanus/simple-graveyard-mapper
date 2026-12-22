@@ -156,6 +156,20 @@ describe('agent instructions', () => {
     assert.ok(/never commit the folder/i.test(text));
   });
 
+  it('makes the status line end with a newline, and says what a 409 means: stop, tell the person', () => {
+    assert.ok(text.includes("-w '%{http_code}\\n'"), 'the -w format ends with \\n');
+    assert.match(flat, /Status 409 means the map image of this crop is missing/);
+    assert.match(
+      flat,
+      /If call 2 answers 409 \(the map image is missing from the server\), stop at once/,
+    );
+    assert.match(flat, /Do not answer the other crops/);
+  });
+
+  it('asks the summary to say so when every crop was blank', () => {
+    assert.match(flat, /If every crop was blank/);
+  });
+
   it('gives no name from a plan, and stays in English', () => {
     assert.ok(/Never copy a person's name/.test(text));
     assert.ok(!/[äöå]/i.test(text));

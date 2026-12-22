@@ -57,6 +57,7 @@ const RUN_ERROR_CODES = [
   'write',
   'internal',
   'agent_expired',
+  'background_missing',
 ];
 
 const bounds = (points) => ({
@@ -1093,7 +1094,11 @@ export function createAiMapping(deps) {
     if (finished.status === 'failed') {
       rememberRun(null);
       view = 'area';
-      setMessage(t('aiRunFailed', { code: runErrorText(finished.error_code) }));
+      setMessage(
+        finished.error_code === 'background_missing'
+          ? t('aiBackgroundMissing')
+          : t('aiRunFailed', { code: runErrorText(finished.error_code) }),
+      );
       return;
     }
     await loadResults(finished);

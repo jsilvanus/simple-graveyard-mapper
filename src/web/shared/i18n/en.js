@@ -972,6 +972,9 @@ export const strings = {
   aiErrorCode_bad_output: 'the answer was not in the expected form',
   aiErrorCode_write: 'the results could not be saved',
   aiErrorCode_internal: 'an internal server error',
+  aiErrorCode_background_missing: 'a map image file is missing',
+  aiBackgroundMissing:
+    'A map image file is missing on the server, so the run could not be read to the end. Tell whoever keeps the map files.',
   aiPickSameBackground: 'Choose the background image the run was made from as the active one.',
   aiRecomputing:
     'The background image has moved. The suggestions are read again and nothing was added.',

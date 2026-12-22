@@ -15,6 +15,11 @@ const KEY_IN_TEXT = /sgm_[A-Za-z0-9_-]{43}/;
 const UNAUTHORIZED = 'The key is not valid for this run';
 const DAY_MS = 24 * 60 * 60 * 1000;
 
+/** SHA-256 of a text, as the 64 hex digits the assets table asks for. */
+function sha256Of(text) {
+  return createHash('sha256').update(text).digest('hex');
+}
+
 /** A greyscale PNG of w x h: all black (not blank) or all white (blank). */
 async function greyPng(w, h, value) {
   return sharp(Buffer.alloc(w * h, value), { raw: { width: w, height: h, channels: 1 } })
@@ -83,6 +88,20 @@ describe('AI mapping by an agent', () => {
        VALUES ($1, $2, 'background', $3, 'image/png', $4, $5, $6, $7, 'tester')
        RETURNING id`,
       [tenant.tenant.id, graveyard.id, key, buffer.length, sha, w, h],
+    );
+    return rows[0].id;
+  }
+
+  /** An asset row for a background whose file is not in storage. @returns {Promise<string>} */
+  async function addMissingBackground(graveyardSlug, width, height) {
+    const graveyard = tenant.graveyards.find((g) => g.slug === graveyardSlug);
+    const key = `${tenant.tenant.id}/${graveyard.id}/missing-${randomUUID()}`;
+    const { rows } = await owner.query(
+      `INSERT INTO assets (tenant_id, graveyard_id, kind, storage_key, mime, bytes, sha256,
+                           width, height, created_by)
+       VALUES ($1, $2, 'background', $3, 'image/png', 1, $4, $5, $6, 'tester')
+       RETURNING id`,
+      [tenant.tenant.id, graveyard.id, key, sha256Of(randomUUID()), width, height],
     );
     return rows[0].id;
   }
@@ -556,6 +575,38 @@ describe('AI mapping by an agent', () => {
     });
   });
 
+  describe('a map image missing from storage', () => {
+    it('answers the crop with 409 background_missing, records nothing, and lets the run be cancelled', async () => {
+      const missing = await addMissingBackground('north', 300, 300);
+      const created = await createAgentRun(area(missing, { x: 0, y: 0, width: 300, height: 300 }));
+      runs.missing = created;
+      const res = await agent('GET', `${agentPath(created.run.id)}/crops/0`, { key: created.key });
+      assert.equal(res.status, 409, res.text ?? '');
+      assert.equal(res.body.details.code, 'background_missing');
+      assert.equal(res.body.error.includes('missing'), true);
+      assert.equal(JSON.stringify(res.body).includes('/'), false, 'no storage key in the reply');
+      assert.equal(res.type, 'application/json; charset=utf-8');
+
+      const progress = await agent('GET', agentPath(created.run.id), { key: created.key });
+      assert.equal(progress.body.crops_done, 0, 'the crop is not recorded');
+      assert.equal(progress.body.finished, false);
+      assert.equal((await adminRun(created.run.id)).status, 'running');
+
+      const again = await agent('GET', `${agentPath(created.run.id)}/crops/0`, {
+        key: created.key,
+      });
+      assert.equal(again.status, 409, 'asking again gives the same answer');
+
+      const cancelled = await admin(
+        'POST',
+        `${base()}/runs/${created.run.id}/cancel`,
+        cookies.mapper,
+      );
+      assert.equal(cancelled.status, 200);
+      assert.equal(cancelled.body.run.status, 'cancelled');
+    });
+  });
+
   describe('keys', () => {
     it('gives the same 401 for every wrong key, header, run, tenant and graveyard', async () => {
       const created = await createAgentRun({ ...area(assets.wide, WIDE) });
@@ -738,6 +789,15 @@ describe('AI mapping by an agent', () => {
         aiReader: { readRows: async () => ({ rows: [], usage: {} }) },
         logger: createLogger('info', sink),
       });
+      // The log app has its own asset folder: give it the wide background, so its crops are read.
+      const { rows: wide } = await owner.query('SELECT storage_key FROM assets WHERE id = $1', [
+        assets.wide,
+      ]);
+      await createStorage(logApp.config.storage).put(
+        wide[0].storage_key,
+        await greyPng(3000, 300, 0),
+        'image/png',
+      );
       gatedApp = await startApp({ env: { GATE_PASSWORD: 'gate-test-password-123' } });
       limitApp = await startApp();
     });

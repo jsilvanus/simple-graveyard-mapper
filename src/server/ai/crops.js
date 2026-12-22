@@ -128,7 +128,7 @@ export function createTileCache({ maxBytes = TILE_CACHE_BYTES } = {}) {
 /**
  * Reads the tiles of a background the graveyard owns. Tiles are returned in the
  * image's own pixels, with the storage key of their file. A tile whose asset is
- * gone keeps a null key and is drawn white.
+ * gone keeps a null key; renderCrop refuses a crop that such a tile meets.
  *
  * @param {import('pg').PoolClient} client transaction with tenant context set
  * @param {{ graveyardId: string, source: { kind: 'tileset' | 'asset', id: string } }} input
@@ -178,6 +178,21 @@ export async function loadSource(client, { graveyardId, source }) {
   };
 }
 
+/** The code of the error a crop raises when a map image it needs is not in storage. */
+export const BACKGROUND_MISSING = 'background_missing';
+
+/**
+ * A crop meets a tile whose image file is missing, so the crop cannot be read as it is.
+ * Carries no storage key and no path: the message is safe to show and to log.
+ */
+export class BackgroundMissingError extends Error {
+  constructor() {
+    super('The map image file is missing from storage');
+    this.name = 'BackgroundMissingError';
+    this.code = BACKGROUND_MISSING;
+  }
+}
+
 /**
  * Decodes one tile to greyscale at the size the manifest gives it.
  *
@@ -195,7 +210,10 @@ async function decodeTile(body, size) {
 
 /**
  * Draws one crop as a greyscale PNG. Only tiles that meet the crop are read;
- * where no tile is, the crop is white. The PNG has no metadata.
+ * where no tile is in the manifest, the crop is white. A tile that meets the crop
+ * but has no stored file (no key, or the file is not in storage) throws a
+ * BackgroundMissingError: a crop drawn with a hole in it would count as blank.
+ * The PNG has no metadata.
  *
  * @param {{
  *   source: Awaited<ReturnType<typeof loadSource>>,
@@ -204,24 +222,25 @@ async function decodeTile(body, size) {
  *   tiles?: ReturnType<typeof createTileCache>,
  * }} input
  * @returns {Promise<{ png: Buffer, gray: Buffer, width: number, height: number, blank: boolean }>}
+ * @throws {BackgroundMissingError} when a tile the crop meets has no stored file
  */
 export async function renderCrop({ source, crop, storage, tiles = createTileCache() }) {
   const { width, height } = crop;
   const gray = Buffer.alloc(width * height, 255);
 
   for (const tile of source.tiles) {
-    if (!tile.storageKey) continue;
     const left = Math.max(crop.x, tile.x);
     const top = Math.max(crop.y, tile.y);
     const right = Math.min(crop.x + width, tile.x + tile.width);
     const bottom = Math.min(crop.y + height, tile.y + tile.height);
     if (left >= right || top >= bottom) continue;
+    if (!tile.storageKey) throw new BackgroundMissingError();
 
     const cacheKey = `${tile.storageKey}:${tile.width}x${tile.height}`;
     let decoded = tiles.get(cacheKey);
     if (!decoded) {
       const stored = await storage.get(tile.storageKey);
-      if (!stored) continue;
+      if (!stored) throw new BackgroundMissingError();
       decoded = await decodeTile(stored.body, { width: tile.width, height: tile.height });
       tiles.set(cacheKey, decoded);
     }

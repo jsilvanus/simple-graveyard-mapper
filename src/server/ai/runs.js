@@ -9,7 +9,14 @@ import { record } from '../audit/audit.js';
 import { withPlatformAdmin } from '../auth/db.js';
 import { withTenant } from '../db/withTenant.js';
 import { HttpError } from '../middleware/errors.js';
-import { createTileCache, imageTokens, loadSource, planCrops, renderCrop } from './crops.js';
+import {
+  BACKGROUND_MISSING,
+  createTileCache,
+  imageTokens,
+  loadSource,
+  planCrops,
+  renderCrop,
+} from './crops.js';
 import { AiReaderError } from './claude.js';
 import { mergeCropResults } from './merge.js';
 import { costOf } from './prices.js';
@@ -366,7 +373,13 @@ export function createRunner({ pool, storage, reader, logger }) {
         let rendered;
         try {
           rendered = await renderCrop({ source, crop, storage, tiles });
-        } catch {
+        } catch (err) {
+          // A map image is missing from storage: the run stops, and nothing is sent or booked for it.
+          if (err?.code === BACKGROUND_MISSING) {
+            stop ??= { status: 'failed', errorCode: BACKGROUND_MISSING };
+            controller.abort();
+            return;
+          }
           lastCode = 'render';
           await save(null);
           continue;

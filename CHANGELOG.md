@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.28.0
+
+- **Agent reading, C5 (a missing map image is not a blank crop)**: when a map image of an area is not in storage, the crop is no longer drawn white and recorded as blank, which could finish a whole run with no rows. The agent's crop request answers `409` with `background_missing`; the crop is not recorded, the run stays open, and the agent stops and tells the person, who can cancel the run. An API run ends as `failed` with `background_missing`, sends nothing for that crop and books no cost. The editor says that the map image file is missing (fi, sv, en). An area with no tile at all in the map still reads as white. The agent text says what to do on a 409, and that a run in which every crop was blank is unusual and should be said in the summary.
+
 ## 0.27.0
 
 - **Agent reading, C4 (after a trial with a real agent)**: the instructions for Claude Code or another agent now skip a known row when its outline overlaps a known one by more than about half, or when it lies on the same strip with the same label nearby, and name a clearly misplaced known outline in the summary. Cut-off rows report only the visible part, with at least two whole cells and four sides; a row whose end line lies on the image edge is not cut off. A label is null when it is not printed in that image; a Roman label from I to XXXIX with an optional letter is accepted (one definition for the server and the editor). The first end of a leaning row (up to 45 degrees) is left or right. The merge keeps the label of a sighting when the winner has none. The agent gets a short Pillow script that draws the corners and enlarges the row ends; its files go with the scratch folder. The API prompt keeps version 2, with the shared rules changed.

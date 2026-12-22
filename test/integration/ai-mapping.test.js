@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { after, before, describe, it } from 'node:test';
 import sharp from 'sharp';
 import { createStorage } from '../../src/server/storage/index.js';
@@ -118,6 +118,25 @@ describe('AI mapping API', () => {
        VALUES ($1, $2, 'background', $3, 'image/png', $4, $5, $6, $7, 'tester')
        RETURNING id`,
       [tenant.tenant.id, north.id, key, buffer.length, sha, width, height],
+    );
+    return rows[0].id;
+  }
+
+  /** An asset row for a background whose file is not in storage. @returns {Promise<string>} asset id */
+  async function addMissingBackground(width, height) {
+    const { rows } = await owner.query(
+      `INSERT INTO assets (tenant_id, graveyard_id, kind, storage_key, mime, bytes, sha256,
+                           width, height, created_by)
+       VALUES ($1, $2, 'background', $3, 'image/png', 1, $4, $5, $6, 'tester')
+       RETURNING id`,
+      [
+        tenant.tenant.id,
+        north.id,
+        `${tenant.tenant.id}/${north.id}/missing-${randomUUID()}`,
+        createHash('sha256').update(randomUUID()).digest('hex'),
+        width,
+        height,
+      ],
     );
     return rows[0].id;
   }
@@ -453,6 +472,18 @@ describe('AI mapping API', () => {
       assert.equal(run.status, 'failed');
       assert.equal(run.error_code, 'unavailable');
       reader.state = { ...reader.state, error: null };
+    });
+
+    it('fails the run with background_missing when a map image file is gone, and sends nothing for it', async () => {
+      const missing = await addMissingBackground(300, 300);
+      const before = reader.calls;
+      const res = await call('POST', `${base()}/runs`, cookies.mapper, area(missing));
+      assert.equal(res.status, 201);
+      const run = await waitForRun(res.body.run.id);
+      assert.equal(run.status, 'failed');
+      assert.equal(run.error_code, 'background_missing');
+      assert.equal(run.cost_usd, 0);
+      assert.equal(reader.calls, before, 'no request to the model for the crop');
     });
 
     it('stops at an authentication error', async () => {

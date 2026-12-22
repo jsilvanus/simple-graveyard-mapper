@@ -6,7 +6,7 @@
 import express, { Router } from 'express';
 import { rateLimit } from '../middleware/rateLimit.js';
 import { HttpError } from '../middleware/errors.js';
-import { loadSource, renderCrop } from '../ai/crops.js';
+import { BACKGROUND_MISSING, BackgroundMissingError, loadSource, renderCrop } from '../ai/crops.js';
 import { bearerKey, knownRowsForCrop, progressOf } from '../ai/agent.js';
 import { answerSchema, checkRows } from '../ai/prompt.js';
 import { storeCropAnswer, withAgentRun } from '../ai/agentRuns.js';
@@ -76,8 +76,21 @@ export function createAgentRouter({ pool, storage }) {
         });
         return { n, crop, source };
       });
-      // Rendering reads stored tiles, so it runs outside any transaction.
-      const rendered = await renderCrop({ source: picked.source, crop: picked.crop, storage });
+      // Rendering reads stored tiles, so it runs outside any transaction. A crop whose map
+      // image is missing is not recorded: the run stays open, and the agent stops and says so.
+      let rendered;
+      try {
+        rendered = await renderCrop({ source: picked.source, crop: picked.crop, storage });
+      } catch (err) {
+        if (err instanceof BackgroundMissingError) {
+          throw new HttpError(
+            409,
+            'The map image of this crop is missing from storage. Stop, and tell the person.',
+            { details: { code: BACKGROUND_MISSING } },
+          );
+        }
+        throw err;
+      }
       if (rendered.blank) {
         // A blank crop is answered with no rows, under its own locked write.
         await withAgentRun(pool, { ...addressOf(req), lock: true }, (client, ctx) =>
