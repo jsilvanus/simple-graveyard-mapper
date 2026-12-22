@@ -1,5 +1,5 @@
 /**
- * "AI-kartoitus": the parish's switch for the AI grave-mapping tool, and what the
+ * "Tekoälykartoitus": the parish's switch for the AI grave-mapping tool, and what the
  * tool does with the map images. The tool itself (choosing an area, running it)
  * is on the map page; this page only turns it on or off.
  */

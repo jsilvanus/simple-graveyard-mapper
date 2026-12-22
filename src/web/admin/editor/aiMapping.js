@@ -32,8 +32,27 @@ const MIN_AREA_BG_PX = 100;
 const DRAG_SLOP_MOUSE = 6;
 const DRAG_SLOP_TOUCH = 12;
 const SVG_NS = 'http://www.w3.org/2000/svg';
+/** Error codes a finished run can carry. Anything else is read as `unavailable`. */
+const RUN_ERROR_CODES = [
+  'auth',
+  'rate_limited',
+  'rejected',
+  'unavailable',
+  'interrupted',
+  'render',
+  'refusal',
+  'truncated',
+  'bad_output',
+  'write',
+  'internal',
+];
 
-/** @param {string} tag @param {Record<string, any>} [attrs] @param {any[]} [children] */
+/**
+ * Element helper. Events go in `on: { click }`; a function given as an attribute is an error,
+ * so a handler can never end up as text in the markup.
+ *
+ * @param {string} tag @param {Record<string, any>} [attrs] @param {any[]} [children]
+ */
 function h(tag, attrs = {}, children = []) {
   const node = document.createElement(tag);
   for (const [k, v] of Object.entries(attrs)) {
@@ -43,6 +62,7 @@ function h(tag, attrs = {}, children = []) {
       for (const [ev, fn] of Object.entries(v)) node.addEventListener(ev, fn);
     } else if (k === 'value') node.value = String(v);
     else if (k === 'checked') node.checked = Boolean(v);
+    else if (typeof v === 'function') throw new Error(`use on: { ... } for ${k}`);
     else if (v === true) node.setAttribute(k, '');
     else node.setAttribute(k, String(v));
   }
@@ -57,6 +77,28 @@ const bounds = (points) => ({
   y1: Math.max(...points.map((p) => p.y)),
 });
 
+/** The background item as the server knows it: a tileset or an asset. */
+function sourceOf(item) {
+  return item.tileset ? { kind: 'tileset', id: item.tileset } : { kind: 'asset', id: item.asset };
+}
+
+/** Whether a finished or running run was made from this background item. */
+function sourceMatches(run, item) {
+  const src = run?.source;
+  if (!src || !item) return false;
+  const want = sourceOf(item);
+  return src.kind === want.kind && String(src.id) === String(want.id);
+}
+
+/** Position of a background item on the map: the part that changes what the corners mean. */
+function geoOf(item) {
+  return { dx: item.dx ?? 0, dy: item.dy ?? 0, scale: item.scale || 1 };
+}
+
+function sameGeo(a, b) {
+  return a.dx === b.dx && a.dy === b.dy && a.scale === b.scale;
+}
+
 /**
  * The AI mapping controller for one open editor.
  *
@@ -69,12 +111,11 @@ const bounds = (points) => ({
  *   tool: () => string,
  *   setTool: (tool: string) => void,
  *   activeTarget: () => ({ item: any, dims: { w: number, h: number } } | null),
- *   samplePatchAsync: (v: {x:number,y:number}, half: number) => Promise<any>,
+ *   samplePatchAsync: (v: {x:number,y:number}, halfBgPx: number) => Promise<any>,
  *   rowCandidates: (points: {x:number,y:number}[]) => Promise<any>,
  *   commit: (command: any) => void,
  *   requestRender: () => void,
  *   zoom: () => number,
- *   touch: () => boolean,
  * }} deps
  */
 export function createAiMapping(deps) {
@@ -87,7 +128,7 @@ export function createAiMapping(deps) {
     'data-tool': 'ai-mapping',
     text: t('aiMapButton'),
     hidden: true,
-    onclick: () => openPanel(),
+    on: { click: () => openPanel() },
   });
   const panel = h('section', {
     class: 'ai-panel',
@@ -105,9 +146,10 @@ export function createAiMapping(deps) {
   /** The chosen area in map coordinates. */
   let area = null;
   let estimate = null;
+  /** The run this tab is following: the server's run object, with its `source`. */
   let run = null;
-  /** Background item the run was made for, to notice that it was moved or removed. */
-  let runBg = null;
+  /** A run another person started on this map. Shown only when the panel is opened. */
+  let otherRunId = null;
   let items = [];
   let selectedId = null;
   let message = '';
@@ -120,10 +162,6 @@ export function createAiMapping(deps) {
   let processing = { done: 0, total: 0 };
 
   const bgTarget = () => deps.activeTarget();
-
-  function sourceOf(item) {
-    return item.tileset ? { kind: 'tileset', id: item.tileset } : { kind: 'asset', id: item.asset };
-  }
 
   /** Map rectangle -> background pixels of the active item, whole pixels inside the image. */
   function bgRect(rect, target) {
@@ -150,18 +188,6 @@ export function createAiMapping(deps) {
     return out;
   }
 
-  function sameBackground(target) {
-    if (!runBg) return true;
-    if (!target) return false;
-    const { item } = target;
-    return (
-      item.id === runBg.id &&
-      (item.dx ?? 0) === runBg.dx &&
-      (item.dy ?? 0) === runBg.dy &&
-      (item.scale || 1) === runBg.scale
-    );
-  }
-
   function stopPolling() {
     if (pollTimer) clearTimeout(pollTimer);
     pollTimer = null;
@@ -173,21 +199,52 @@ export function createAiMapping(deps) {
     pollTimer = setTimeout(() => void pollRun(), delay);
   }
 
-  function rememberRun(id) {
+  /**
+   * Remembers the run of this tab, with the section it was made for, so a reload or "Lataa
+   * edellinen ehdotus" finds both again.
+   */
+  function rememberRun(id, sectionLabel = null) {
     try {
-      if (id) sessionStorage.setItem(storageKey, id);
+      if (id) sessionStorage.setItem(storageKey, JSON.stringify({ id, section: sectionLabel }));
       else sessionStorage.removeItem(storageKey);
     } catch {
       // Private mode or storage off: the run can still be found through active_run_id.
     }
   }
 
+  /** @returns {{ id: string, section: string | null } | null} */
   function rememberedRun() {
     try {
-      return sessionStorage.getItem(storageKey);
+      const raw = sessionStorage.getItem(storageKey);
+      if (!raw) return null;
+      let saved;
+      try {
+        saved = JSON.parse(raw);
+      } catch {
+        saved = { id: raw, section: null };
+      }
+      if (typeof saved?.id !== 'string') return null;
+      return { id: saved.id, section: saved.section ?? null };
     } catch {
       return null;
     }
+  }
+
+  /**
+   * Follows a run on the server. `mine` runs are remembered in this tab; a run another person
+   * started is followed only after the panel is opened, and is not remembered.
+   */
+  function adoptRun(id, savedSection, mine) {
+    run = { id, status: 'running', crops_done: 0, crops_total: 0, cost_usd: 0 };
+    section = savedSection ?? section;
+    otherRunId = null;
+    items = [];
+    selectedId = null;
+    onMapCount = 0;
+    pollDelay = POLL_MS;
+    view = 'running';
+    if (mine) rememberRun(id, section);
+    schedulePoll(POLL_MS);
   }
 
   // ---- availability ---------------------------------------------------------------
@@ -199,14 +256,21 @@ export function createAiMapping(deps) {
       available = Boolean(res.available);
       enabled = Boolean(res.enabled);
       button.hidden = !(available && enabled);
-      if (res.active_run_id && (!run || run.id !== res.active_run_id)) {
-        run = { id: res.active_run_id, status: 'running', crops_done: 0, crops_total: 0 };
-        rememberRun(run.id);
-        runBg = null;
-        view = 'running';
+      const active = res.active_run_id ?? null;
+      if (!active) {
+        otherRunId = null;
+        return;
+      }
+      if (run?.id === active) return;
+      const saved = rememberedRun();
+      if (saved && saved.id === active) {
+        // This tab started the run (before a reload): the panel opens on its running view.
+        adoptRun(active, saved.section, true);
         open = true;
         renderPanel();
-        schedulePoll(POLL_MS);
+      } else {
+        // Someone else's run: the panel stays closed until somebody opens it.
+        otherRunId = active;
       }
     } catch (err) {
       if (err?.name === 'AbortError') return;
@@ -219,9 +283,10 @@ export function createAiMapping(deps) {
 
   function openPanel() {
     open = true;
-    if (!run && items.length === 0 && rememberedRun()) view = 'area';
-    if (run && run.status === 'running') view = 'running';
+    if (!run && otherRunId) adoptRun(otherRunId, null, false);
+    else if (run?.status === 'running') view = 'running';
     else if (items.length > 0) view = 'results';
+    else if (view === 'results' || view === 'running') view = 'area';
     renderPanel();
   }
 
@@ -235,20 +300,28 @@ export function createAiMapping(deps) {
     renderPanel();
   }
 
+  /**
+   * Rebuilds the panel. The focus (by its data-focus-key) and the scroll position are put back,
+   * so a re-render does not drop the person's place.
+   */
   function renderPanel() {
     panel.hidden = !open;
     panel.dataset.view = view;
     if (!open) return;
+    const active = document.activeElement;
+    const focusKey = panel.contains(active) ? active.getAttribute('data-focus-key') : null;
+    const scroll = panel.scrollTop;
     const body = [
       h('div', { class: 'ai-panel-head' }, [
         h('h2', { text: t('aiTitle') }),
         h('button', {
           type: 'button',
           class: 'ai-close',
+          'data-focus-key': 'close',
           'aria-label': t('aiClose'),
           title: t('aiClose'),
           text: '×',
-          onclick: closePanel,
+          on: { click: closePanel },
         }),
       ]),
     ];
@@ -259,6 +332,11 @@ export function createAiMapping(deps) {
     else body.push(...resultsView());
     if (message) body.push(h('p', { class: 'ai-message', role: 'status', text: message }));
     panel.replaceChildren(...body);
+    panel.scrollTop = scroll;
+    if (focusKey) {
+      const node = panel.querySelector(`[data-focus-key="${CSS.escape(focusKey)}"]`);
+      if (node && !node.disabled) node.focus({ preventScroll: true });
+    }
     deps.requestRender();
   }
 
@@ -269,6 +347,7 @@ export function createAiMapping(deps) {
       'select',
       {
         id: 'ai-section',
+        'data-focus-key': 'section-pick',
         'aria-label': t('aiSectionLabel'),
         on: {
           change: (e) => {
@@ -294,13 +373,16 @@ export function createAiMapping(deps) {
       select,
       h('button', {
         type: 'button',
+        'data-focus-key': 'draw-area',
         text: t('aiDrawArea'),
-        onclick: () => {
-          section = null;
-          area = null;
-          deps.setTool('aiarea');
-          message = t('aiDrawAreaHint');
-          renderPanel();
+        on: {
+          click: () => {
+            section = null;
+            area = null;
+            deps.setTool('aiarea');
+            message = t('aiDrawAreaHint');
+            renderPanel();
+          },
         },
       }),
       area
@@ -312,17 +394,19 @@ export function createAiMapping(deps) {
       h('button', {
         type: 'button',
         class: 'ai-primary',
+        'data-focus-key': 'estimate',
         text: t('aiEstimate'),
         disabled: !area || !target || undefined,
-        onclick: () => void estimateArea(),
+        on: { click: () => void estimateArea() },
       }),
     );
     if (rememberedRun() && items.length === 0) {
       out.push(
         h('button', {
           type: 'button',
+          'data-focus-key': 'load-previous',
           text: t('aiLoadPrevious'),
-          onclick: () => void loadPrevious(),
+          on: { click: () => void loadPrevious() },
         }),
       );
     }
@@ -331,7 +415,7 @@ export function createAiMapping(deps) {
 
   function estimateView() {
     const e = estimate;
-    const reasonKey = e.allowed ? null : `aiNotAllowed_${e.reason}`;
+    const reasonKey = e.allowed ? null : `aiNotAllowed_${e.reason ?? 'run_limit'}`;
     return [
       h('dl', { class: 'ai-estimate' }, [
         h('dt', { text: t('aiEstimateCropsLabel') }),
@@ -351,18 +435,22 @@ export function createAiMapping(deps) {
         h('button', {
           type: 'button',
           class: 'ai-primary',
+          'data-focus-key': 'start',
           text: t('aiStart'),
           disabled: !e.allowed || undefined,
-          onclick: () => void startRun(),
+          on: { click: () => void startRun() },
         }),
         h('button', {
           type: 'button',
+          'data-focus-key': 'estimate-cancel',
           text: t('aiCancelEstimate'),
-          onclick: () => {
-            estimate = null;
-            view = 'area';
-            message = '';
-            renderPanel();
+          on: {
+            click: () => {
+              estimate = null;
+              view = 'area';
+              message = '';
+              renderPanel();
+            },
           },
         }),
       ]),
@@ -378,8 +466,9 @@ export function createAiMapping(deps) {
       h('p', { class: 'ai-notice', text: t('aiRunLeaveNotice') }),
       h('button', {
         type: 'button',
+        'data-focus-key': 'cancel-run',
         text: t('aiRunCancel'),
-        onclick: () => void cancelRun(),
+        on: { click: () => void cancelRun() },
       }),
     ];
   }
@@ -393,68 +482,106 @@ export function createAiMapping(deps) {
     ];
   }
 
-  function resultsView() {
+  function clearCount() {
+    return items.filter((it) => it.reasons.length === 0 && it.section && !it.measuring).length;
+  }
+
+  function summaryText() {
     const checkCount = items.filter((it) => it.reasons.length > 0).length;
-    const clear = items.filter((it) => it.reasons.length === 0 && it.section).length;
+    return t('aiResultsSummary', { n: items.length, check: checkCount, onMap: onMapCount });
+  }
+
+  function resultsView() {
     const sections = sectionList();
-    const out = [
-      h('p', {
-        class: 'ai-summary',
-        text: t('aiResultsSummary', {
-          n: items.length,
-          check: checkCount,
-          onMap: onMapCount,
-        }),
-      }),
-    ];
+    const out = [h('p', { class: 'ai-summary', text: summaryText() })];
     if (items.length === 0) out.push(h('p', { text: t('aiResultsEmpty') }));
     out.push(
       h('div', { class: 'ai-actions' }, [
         h('button', {
           type: 'button',
           class: 'ai-primary',
-          text: t('aiAcceptClear', { n: clear }),
-          disabled: clear === 0 || !deps.canWrite || undefined,
-          onclick: () => acceptClear(),
+          'data-focus-key': 'accept-clear',
+          text: t('aiAcceptClear', { n: clearCount() }),
+          disabled: clearCount() === 0 || !deps.canWrite || undefined,
+          on: { click: () => acceptClear() },
         }),
         h('button', {
           type: 'button',
+          'data-focus-key': 'new-area',
           text: t('aiNewArea'),
-          onclick: () => {
-            view = 'area';
-            message = '';
-            renderPanel();
+          on: {
+            click: () => {
+              view = 'area';
+              message = '';
+              renderPanel();
+            },
           },
         }),
       ]),
     );
-    const list = h(
-      'ol',
-      { class: 'ai-list', 'aria-label': t('aiListLabel') },
-      items.map((it, index) => itemView(it, index, sections)),
+    out.push(
+      h(
+        'ol',
+        { class: 'ai-list', 'aria-label': t('aiListLabel') },
+        items.map((it) => itemView(it, sections)),
+      ),
     );
-    out.push(list);
     return out;
   }
 
-  function itemView(it, index, sections) {
+  function titleView(it) {
+    const index = items.indexOf(it);
+    const check = it.reasons.length > 0;
+    return h(
+      'button',
+      {
+        type: 'button',
+        class: 'ai-item-title',
+        'data-focus-key': `title:${it.id}`,
+        'aria-pressed': String(it.id === selectedId),
+        on: { click: () => select(it.id) },
+      },
+      [
+        h('strong', { text: t('aiRowTitle', { n: it.label || String(index + 1) }) }),
+        check
+          ? h('span', { class: 'ai-check-mark', text: `! ${t('aiCheckBadge')}` })
+          : h('span', { class: 'ai-ok-mark', text: t('aiOkBadge') }),
+      ],
+    );
+  }
+
+  function reasonsView(it) {
+    if (it.reasons.length === 0) return null;
+    return h(
+      'ul',
+      { class: 'ai-reasons' },
+      it.reasons.map((r) => h('li', { text: t(`aiReason_${r}`) })),
+    );
+  }
+
+  function rereadingView(it) {
+    if (!it.measuring) return null;
+    return h('p', { class: 'ai-notice ai-rereading', role: 'status', text: t('aiRereading') });
+  }
+
+  function itemView(it, sections) {
     const selected = it.id === selectedId;
-    const reasons = it.reasons.map((r) => h('li', { text: t(`aiReason_${r}`) }));
     return h(
       'li',
       {
         class: `ai-item ${it.reasons.length ? 'is-check' : 'is-ok'}${selected ? ' is-selected' : ''}`,
         'data-ai-item': it.id,
         'aria-current': selected ? 'true' : undefined,
-        on: { click: () => select(it.id) },
+        on: {
+          // Clicks on the fields and buttons do their own work; only the rest selects the row.
+          click: (e) => {
+            if (e.target.closest?.('input, select, button, label')) return;
+            select(it.id);
+          },
+        },
       },
       [
-        h('div', { class: 'ai-item-title' }, [
-          h('strong', { text: t('aiRowTitle', { n: it.label || String(index + 1) }) }),
-          it.reasons.length
-            ? h('span', { class: 'ai-check-mark', text: `! ${t('aiCheckBadge')}` })
-            : h('span', { class: 'ai-ok-mark', text: t('aiOkBadge') }),
-        ]),
+        titleView(it),
         h('label', { class: 'ai-field' }, [
           h('span', { text: t('aiCountLabel') }),
           h('input', {
@@ -462,13 +589,15 @@ export function createAiMapping(deps) {
             min: '1',
             max: '200',
             inputmode: 'numeric',
+            'data-focus-key': `count:${it.id}`,
             value: it.count ?? '',
             on: {
               change: (e) => {
                 const n = Number(e.target.value);
                 it.userCount = Number.isInteger(n) && n >= 1 && n <= 200 ? n : null;
-                recount(it);
-                renderPanel();
+                refreshReasons();
+                // Shows the count in use: the typed one, or the read one when the typed one is not valid.
+                e.target.value = String(it.count ?? '');
               },
             },
           }),
@@ -478,11 +607,11 @@ export function createAiMapping(deps) {
           h(
             'select',
             {
+              'data-focus-key': `section:${it.id}`,
               on: {
                 change: (e) => {
                   it.section = e.target.value || null;
-                  recount(it);
-                  renderPanel();
+                  refreshReasons();
                 },
               },
             },
@@ -494,13 +623,15 @@ export function createAiMapping(deps) {
             ],
           ),
         ]),
-        reasons.length ? h('ul', { class: 'ai-reasons' }, reasons) : null,
+        rereadingView(it),
+        reasonsView(it),
         h('div', { class: 'ai-actions' }, [
           h('button', {
             type: 'button',
             class: 'ai-primary',
+            'data-focus-key': `accept:${it.id}`,
             text: t('aiAccept'),
-            disabled: !deps.canWrite || undefined,
+            disabled: !deps.canWrite || it.measuring || undefined,
             on: {
               click: (e) => {
                 e.stopPropagation();
@@ -510,6 +641,7 @@ export function createAiMapping(deps) {
           }),
           h('button', {
             type: 'button',
+            'data-focus-key': `adjust:${it.id}`,
             text: it.adjusting ? t('aiAdjustDone') : t('aiAdjust'),
             'aria-pressed': String(Boolean(it.adjusting)),
             on: {
@@ -523,12 +655,14 @@ export function createAiMapping(deps) {
           }),
           h('button', {
             type: 'button',
+            'data-focus-key': `reject:${it.id}`,
             text: t('aiReject'),
             on: {
               click: (e) => {
                 e.stopPropagation();
                 items = items.filter((x) => x !== it);
                 if (selectedId === it.id) selectedId = null;
+                refreshReasons();
                 renderPanel();
               },
             },
@@ -538,11 +672,61 @@ export function createAiMapping(deps) {
     );
   }
 
+  /**
+   * Updates the selected row in place: classes only, so the list is not rebuilt and the focus
+   * in it stays where it is.
+   */
   function select(id) {
     selectedId = id;
-    renderPanel();
+    markSelected();
     const node = panel.querySelector(`[data-ai-item="${CSS.escape(String(id))}"]`);
     node?.scrollIntoView?.({ block: 'nearest' });
+    deps.requestRender();
+  }
+
+  function markSelected() {
+    for (const li of panel.querySelectorAll('[data-ai-item]')) {
+      const on = li.getAttribute('data-ai-item') === String(selectedId);
+      li.classList.toggle('is-selected', on);
+      if (on) li.setAttribute('aria-current', 'true');
+      else li.removeAttribute('aria-current');
+      li.querySelector('.ai-item-title')?.setAttribute('aria-pressed', String(on));
+    }
+  }
+
+  /**
+   * After a count or section change: review every suggestion again and update the list in place
+   * (the item being typed in keeps its focus).
+   */
+  function refreshReasons() {
+    for (const it of items) recount(it);
+    if (!panel.querySelector('.ai-summary')) return renderPanel();
+    panel.querySelector('.ai-summary').textContent = summaryText();
+    const accept = panel.querySelector('[data-focus-key="accept-clear"]');
+    if (accept) {
+      accept.textContent = t('aiAcceptClear', { n: clearCount() });
+      accept.disabled = clearCount() === 0 || !deps.canWrite;
+    }
+    for (const it of items) patchItem(it);
+    deps.requestRender();
+  }
+
+  /** Replaces the title, reasons and re-reading note of one item; its fields are not touched. */
+  function patchItem(it) {
+    const li = panel.querySelector(`[data-ai-item="${CSS.escape(String(it.id))}"]`);
+    if (!li) return;
+    const check = it.reasons.length > 0;
+    li.classList.toggle('is-check', check);
+    li.classList.toggle('is-ok', !check);
+    li.querySelector('.ai-item-title')?.replaceWith(titleView(it));
+    li.querySelector('.ai-reasons')?.remove();
+    li.querySelector('.ai-rereading')?.remove();
+    const before = li.querySelector('.ai-actions');
+    const extra = [rereadingView(it), reasonsView(it)].filter(Boolean);
+    if (before) before.before(...extra);
+    const accept = li.querySelector(`[data-focus-key="accept:${CSS.escape(String(it.id))}"]`);
+    if (accept) accept.disabled = !deps.canWrite || it.measuring || undefined;
+    markSelected();
   }
 
   // ---- estimate and run -----------------------------------------------------------
@@ -578,19 +762,15 @@ export function createAiMapping(deps) {
   async function startRun() {
     const current = currentRect();
     if (current.error || !estimate) return setMessage(t(current.error ?? 'aiAreaNone'));
+    const source = sourceOf(current.target.item);
     try {
       const res = await api(`${apiBase}/runs`, {
         method: 'POST',
-        body: {
-          source: sourceOf(current.target.item),
-          rect: current.rect,
-          confirmed_usd: estimate.estimated_usd,
-        },
+        body: { source, rect: current.rect, confirmed_usd: estimate.estimated_usd },
         signal: deps.signal,
       });
-      run = res.run;
-      runBg = bgSnapshot(current.target.item);
-      rememberRun(run.id);
+      run = { ...res.run, source: res.run.source ?? source };
+      rememberRun(run.id, section);
       items = [];
       selectedId = null;
       onMapCount = 0;
@@ -604,7 +784,13 @@ export function createAiMapping(deps) {
       if (err instanceof ApiError && err.status === 409) {
         // Either a run is already active or the estimate changed; the server state tells which.
         await refresh();
-        if (!run || run.status !== 'running') {
+        if (run?.status === 'running') {
+          view = 'running';
+          setMessage(t('aiRunAlreadyRunning'));
+        } else if (otherRunId) {
+          adoptRun(otherRunId, null, false);
+          setMessage(t('aiRunAlreadyRunning'));
+        } else {
           view = 'area';
           estimate = null;
           setMessage(t('aiEstimateChanged'));
@@ -615,15 +801,6 @@ export function createAiMapping(deps) {
     }
   }
 
-  function bgSnapshot(item) {
-    return {
-      id: item.id ?? item.asset ?? item.tileset,
-      dx: item.dx ?? 0,
-      dy: item.dy ?? 0,
-      scale: item.scale || 1,
-    };
-  }
-
   async function cancelRun() {
     if (!run) return;
     try {
@@ -631,7 +808,7 @@ export function createAiMapping(deps) {
         method: 'POST',
         signal: deps.signal,
       });
-      run = res.run ?? { ...run, status: 'cancelled' };
+      run = { ...(res.run ?? { ...run, status: 'cancelled' }), source: run.source };
     } catch (err) {
       setMessage(errorText(err));
       return;
@@ -641,61 +818,63 @@ export function createAiMapping(deps) {
 
   async function pollRun() {
     if (!run || destroyed) return;
+    const id = run.id;
     try {
-      const res = await api(`${apiBase}/runs/${encodeURIComponent(run.id)}`, {
+      const res = await api(`${apiBase}/runs/${encodeURIComponent(id)}`, {
         signal: deps.signal,
       });
-      run = res.run;
+      if (destroyed || run?.id !== id) return;
+      run = { ...res.run, source: res.run.source ?? run.source };
       pollDelay = POLL_MS;
       if (run.status === 'running') {
-        if (!sameBackground(bgTarget())) {
-          await stopForBackgroundChange();
-          return;
-        }
+        // The picture may be moved while a run goes on: the results are checked when they load.
         renderPanel();
         schedulePoll(POLL_MS);
         return;
       }
       stopPolling();
-      rememberRun(run.id);
-      if (run.status === 'failed') {
-        view = 'area';
+      await showFinished(run);
+    } catch (err) {
+      if (err?.name === 'AbortError' || destroyed) return;
+      if (err instanceof ApiError && err.status === 404) {
+        run = null;
         rememberRun(null);
-        setMessage(t('aiRunFailed', { code: t(`aiErrorCode_${run.error_code ?? 'unavailable'}`) }));
+        stopPolling();
+        view = 'area';
+        setMessage(errorText(err));
         return;
       }
-      await loadResults(run);
-    } catch (err) {
-      if (err?.name === 'AbortError') return;
       pollDelay = Math.min(POLL_MAX_MS, pollDelay * 2);
       schedulePoll(pollDelay);
     }
   }
 
-  async function stopForBackgroundChange() {
-    stopPolling();
-    view = 'area';
-    setMessage(t('aiBgChanged'));
-    if (run) {
-      // The server keeps its run; the suggestions of it are not shown for another image.
-      run = null;
+  /** A run that has ended: its error, or its suggestions read in the browser. */
+  async function showFinished(finished) {
+    if (finished.status === 'failed') {
       rememberRun(null);
+      view = 'area';
+      setMessage(t('aiRunFailed', { code: runErrorText(finished.error_code) }));
+      return;
     }
+    await loadResults(finished);
   }
 
   async function loadPrevious() {
-    const id = rememberedRun();
-    if (!id) return;
+    const saved = rememberedRun();
+    if (!saved) return;
     try {
-      const res = await api(`${apiBase}/runs/${encodeURIComponent(id)}`, { signal: deps.signal });
+      const res = await api(`${apiBase}/runs/${encodeURIComponent(saved.id)}`, {
+        signal: deps.signal,
+      });
       run = res.run;
+      section = saved.section;
       if (run.status === 'running') {
-        view = 'running';
+        adoptRun(run.id, saved.section, true);
         renderPanel();
-        schedulePoll(POLL_MS);
         return;
       }
-      await loadResults(run);
+      await showFinished(run);
     } catch (err) {
       rememberRun(null);
       setMessage(errorText(err));
@@ -704,11 +883,17 @@ export function createAiMapping(deps) {
 
   // ---- results ----------------------------------------------------------------------
 
-  /** Reads each suggestion in the browser, one at a time, so the page stays usable. */
+  /**
+   * Reads each suggestion in the browser, one at a time, so the page stays usable. The results
+   * belong to the background the run was made for; another one gives a message and no list.
+   */
   async function loadResults(finished) {
     const target = bgTarget();
-    if (!target || !sameBackground(target)) {
-      await stopForBackgroundChange();
+    if (!target || !sourceMatches(finished, target.item)) {
+      items = [];
+      selectedId = null;
+      view = 'area';
+      setMessage(t('aiPickSameBackground'));
       return;
     }
     const list = finished.suggestions ?? [];
@@ -721,11 +906,14 @@ export function createAiMapping(deps) {
     for (let i = 0; i < list.length; i++) {
       if (destroyed) return;
       const current = bgTarget();
-      if (!sameBackground(current)) {
-        await stopForBackgroundChange();
+      if (!current || !sourceMatches(finished, current.item)) {
+        items = [];
+        selectedId = null;
+        view = 'area';
+        setMessage(t('aiPickSameBackground'));
         return;
       }
-      const item = await analyse(list[i], current.item, chosen);
+      const item = await analyse(list[i], current, chosen);
       if (item === 'onMap') onMapCount += 1;
       else if (item) out.push(item);
       processing = { done: i + 1, total: list.length };
@@ -733,10 +921,12 @@ export function createAiMapping(deps) {
       await new Promise((resolve) => setTimeout(resolve, 0));
     }
     items = keepFewerReasons(out);
+    for (const it of items) recount(it);
     selectedId = null;
     view = 'results';
-    message = finished.status === 'cancelled' ? t('aiRunCancelledNote') : '';
-    if (finished.status === 'stopped') message = t('aiRunStoppedNote');
+    if (finished.status === 'cancelled') message = t('aiRunCancelledNote');
+    else if (finished.status === 'stopped') message = t('aiRunStoppedNote');
+    else message = '';
     renderPanel();
   }
 
@@ -745,42 +935,43 @@ export function createAiMapping(deps) {
    * box), start from the first grave, the divider count, and the reasons to check it.
    * Returns null when it falls outside the chosen section, or 'onMap' when it is already a row.
    */
-  async function analyse(s, item, chosen) {
+  async function analyse(s, target, chosen) {
+    const item = target.item;
     const scale = item.scale || 1;
-    const rectMap = {
+    const aiRect = {
       x0: item.dx + s.rect.x0 * scale,
       y0: item.dy + s.rect.y0 * scale,
       x1: item.dx + s.rect.x1 * scale,
       y1: item.dy + s.rect.y1 * scale,
     };
     const angle = Number(s.angle_deg) || 0;
-    const rough = roughQuad(rectMap, angle);
-    const centre = { x: (rectMap.x0 + rectMap.x1) / 2, y: (rectMap.y0 + rectMap.y1) / 2 };
-    if (chosen && !pointInPolygon(centre, chosen.points)) {
-      return null;
-    }
+    const rough = roughQuad(aiRect, angle);
+    const centre = { x: (aiRect.x0 + aiRect.x1) / 2, y: (aiRect.y0 + aiRect.y1) / 2 };
+    if (chosen && !pointInPolygon(centre, chosen.points)) return null;
+
     let corners = rough;
     let confident = false;
-    const halfBg = Math.min(
-      MAX_PATCH_HALF_BG_PX,
-      Math.max(rectMap.x1 - rectMap.x0, rectMap.y1 - rectMap.y0) / scale / 2 + 40,
-    );
-    const patch = await deps.samplePatchAsync(centre, halfBg);
-    if (patch) {
-      const toPatch = (p) => ({
-        x: (p.x - item.dx) / scale - patch.originBx,
-        y: (p.y - item.dy) / scale - patch.originBy,
-      });
-      const toMap = (p) => ({
-        x: item.dx + (patch.originBx + p.x) * scale,
-        y: item.dy + (patch.originBy + p.y) * scale,
-      });
-      const found = findRowCorners(
-        { data: patch.gray, width: patch.w, height: patch.h },
-        rough.map(toPatch),
-      );
-      corners = found.corners.map(toMap);
-      confident = Boolean(found.confident);
+    // Half of the patch needed to see the whole row, in background pixels.
+    const halfBg = Math.max(aiRect.x1 - aiRect.x0, aiRect.y1 - aiRect.y0) / scale / 2 + 40;
+    // A row longer than the largest patch keeps the rough box, and its corners stay uncertain.
+    if (halfBg <= MAX_PATCH_HALF_BG_PX) {
+      const patch = await deps.samplePatchAsync(centre, halfBg);
+      if (patch) {
+        const toPatch = (p) => ({
+          x: (p.x - item.dx) / scale - patch.originBx,
+          y: (p.y - item.dy) / scale - patch.originBy,
+        });
+        const toMap = (p) => ({
+          x: item.dx + (patch.originBx + p.x) * scale,
+          y: item.dy + (patch.originBy + p.y) * scale,
+        });
+        const found = findRowCorners(
+          { data: patch.gray, width: patch.w, height: patch.h },
+          rough.map(toPatch),
+        );
+        corners = found.corners.map(toMap);
+        confident = Boolean(found.confident);
+      }
     }
     const oriented = startAtFirstGrave(corners, s.first_grave, angle);
     const doc = deps.doc();
@@ -791,11 +982,13 @@ export function createAiMapping(deps) {
       suggestion: s,
       angle,
       firstGrave: s.first_grave,
-      rectMap: bounds(oriented.corners),
+      aiRect,
+      geo: geoOf(item),
       corners: oriented.corners,
       startKnown: oriented.known,
       cornerConfident: confident,
-      aiCount: s.graves ?? null,
+      adjusted: false,
+      measuring: false,
       userCount: null,
       section: sectionAt(doc, centre) ?? chosen?.label ?? null,
       label: s.label ?? '',
@@ -813,54 +1006,68 @@ export function createAiMapping(deps) {
 
   /** Divider count and widths of the item's corners, then its review. */
   async function measure(it) {
-    const rc = await deps.rowCandidates(it.corners);
-    if (rc.reason) {
-      it.cands = null;
-      it.dividerCount = null;
-    } else {
-      it.cands = rc.cands;
-      it.outW = rc.frame.outW;
-      it.dividerCount = estimateGraveCount(rc.cands, rc.frame.outW);
+    it.measuring = true;
+    try {
+      const rc = await deps.rowCandidates(it.corners);
+      if (rc.reason) {
+        it.cands = null;
+        it.dividerCount = null;
+      } else {
+        it.cands = rc.cands;
+        it.outW = rc.frame.outW;
+        it.dividerCount = estimateGraveCount(rc.cands, rc.frame.outW);
+      }
+    } finally {
+      it.measuring = false;
     }
     recount(it);
   }
 
-  /** Review reasons and count for an item, from its current state. */
+  /**
+   * Review reasons, count and widths of an item. The reasons always come from the server's
+   * numbers and the divider count; a count typed by the user only sets the count and the widths.
+   */
   function recount(it) {
     const review = reviewSuggestion({
-      suggestion: {
-        ...it.suggestion,
-        graves: it.userCount ?? it.aiCount,
-        rect: it.rectMap,
-      },
-      corners: it.corners,
+      suggestion: { ...it.suggestion, rect: it.aiRect },
+      // Until the corners are adjusted by hand, they are compared with the server's rectangle.
+      corners: it.adjusted ? null : it.corners,
       cornerConfident: it.cornerConfident,
       dividerCount: it.dividerCount,
       labelTaken: labelTaken(it),
       hasSection: Boolean(it.section),
       startKnown: it.startKnown,
     });
-    it.count = review.count;
     it.reasons = review.reasons;
+    it.count = it.userCount ?? review.count;
     it.widths =
       it.count && it.cands
         ? gravesWidthsFromLines(fitGraveRow(it.cands, it.outW, it.count).lines, it.outW, it.count)
         : [];
   }
 
+  /**
+   * A label is taken when the section already has a row with that label, or with the row number
+   * the label starts with (the number allocateLineNumber gives a new row). Two suggestions with
+   * the same label and section also take it from each other.
+   */
   function labelTaken(it) {
+    const label = String(it.label ?? '').trim();
+    if (!label || !it.section) return false;
     const doc = deps.doc();
-    if (!doc || !it.label || !it.section) return false;
-    for (const node of walkElements(doc.documentElement)) {
-      if (
-        node.getAttribute('data-kind') === 'line' &&
-        node.getAttribute('data-section') === it.section &&
-        node.getAttribute('data-line-label') === it.label
-      ) {
-        return true;
+    const wanted = /^([1-9]\d*)/.exec(label)?.[1] ?? null;
+    if (doc) {
+      for (const node of walkElements(doc.documentElement)) {
+        if (node.getAttribute('data-kind') !== 'line') continue;
+        if (node.getAttribute('data-section') !== it.section) continue;
+        if (node.getAttribute('data-line-label') === label) return true;
+        if (wanted && node.getAttribute('data-line') === wanted) return true;
       }
     }
-    return false;
+    return items.some(
+      (other) =>
+        other !== it && other.section === it.section && String(other.label ?? '').trim() === label,
+    );
   }
 
   function rowOf(it) {
@@ -882,30 +1089,59 @@ export function createAiMapping(deps) {
     return false;
   }
 
+  /**
+   * Before anything is accepted, the background must still be the one the run was made for, and
+   * its position must be the one the items were read at. Otherwise nothing is accepted: the
+   * results are read again, or the list is cleared with a message.
+   */
+  function stillSameBackground(list) {
+    const target = bgTarget();
+    if (!target || !sourceMatches(run, target.item)) {
+      items = [];
+      selectedId = null;
+      view = 'area';
+      setMessage(t('aiPickSameBackground'));
+      return false;
+    }
+    const geo = geoOf(target.item);
+    if (list.some((it) => !sameGeo(it.geo, geo))) {
+      setMessage(t('aiRecomputing'));
+      void loadResults(run);
+      return false;
+    }
+    return true;
+  }
+
   function accept(it) {
-    if (!deps.canWrite) return;
+    if (!deps.canWrite || it.measuring) return;
     if (!it.section) return setMessage(t('aiNeedSection'));
+    if (!stillSameBackground([it])) return;
     if (!stillFree(it)) {
       selectedId = null;
+      refreshReasons();
       return setMessage(t('aiOnMapSkipped'));
     }
     deps.commit(createSuggestedRowsCommand(deps.doc(), [rowOf(it)]));
     items = items.filter((x) => x !== it);
     if (selectedId === it.id) selectedId = null;
+    for (const other of items) recount(other);
     message = t('aiAccepted', { n: 1 });
     renderPanel();
   }
 
   function acceptClear() {
     if (!deps.canWrite) return;
-    const clear = items.filter((it) => it.reasons.length === 0 && it.section);
+    const clear = items.filter((it) => it.reasons.length === 0 && it.section && !it.measuring);
+    if (!stillSameBackground(clear)) return;
     const free = clear.filter((it) => stillFree(it));
     const skipped = clear.length - free.length;
     if (free.length === 0) {
+      for (const it of items) recount(it);
       return setMessage(skipped ? t('aiOnMapSkipped') : t('aiNothingToAccept'));
     }
     deps.commit(createSuggestedRowsCommand(deps.doc(), free.map(rowOf)));
     items = items.filter((it) => !free.includes(it));
+    for (const it of items) recount(it);
     message = t('aiAcceptedMany', { n: free.length, skipped });
     renderPanel();
   }
@@ -1041,7 +1277,6 @@ export function createAiMapping(deps) {
       const it = items.find((x) => x.id === handleDrag.id);
       if (it) {
         it.corners[handleDrag.index] = { x: v.x, y: v.y };
-        it.rectMap = bounds(it.corners);
         deps.requestRender();
       }
       return true;
@@ -1088,13 +1323,14 @@ export function createAiMapping(deps) {
     if (tool !== 'aiarea') areaGesture = null;
   }
 
-  /** After a drag the orientation and the count are read again. */
+  /** After a drag the orientation and the count are read again; accept waits for that. */
   async function finishAdjust(it) {
     const o = startAtFirstGrave(it.corners, it.firstGrave, it.angle);
     it.corners = o.corners;
     it.startKnown = o.known;
     it.cornerConfident = true;
-    it.rectMap = bounds(it.corners);
+    it.adjusted = true;
+    renderPanel();
     await measure(it);
     renderPanel();
   }
@@ -1150,6 +1386,11 @@ function normalise(a, b) {
 
 function fmt(n) {
   return Number(n ?? 0).toFixed(2);
+}
+
+/** The text for a failed run's error code. Unknown codes read as `unavailable`. */
+function runErrorText(code) {
+  return t(`aiErrorCode_${RUN_ERROR_CODES.includes(code) ? code : 'unavailable'}`);
 }
 
 /** The message for a failed API call. Only the code, never the server's text. */

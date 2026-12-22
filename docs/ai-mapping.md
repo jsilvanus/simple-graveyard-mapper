@@ -24,7 +24,7 @@ shown, and the mapper decides what to keep.
 | Right `map` on the graveyard       | `403`                              |
 | Server key `ANTHROPIC_API_KEY`     | `503`, "not set up on this server" |
 
-The switch is a parish setting (admin page "AI-kartoitus", or `PATCH
+The switch is a parish setting (admin page "Tekoälykartoitus", or `PATCH
 /t/:tenant/settings`). It is not part of the public TDM notice.
 
 ## Costs and limits

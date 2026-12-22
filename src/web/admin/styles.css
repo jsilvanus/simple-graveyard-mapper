@@ -2893,10 +2893,15 @@ input[type='color']:disabled {
   pointer-events: none;
 }
 @media (max-width: 600px) {
+  /* Docked to the bottom of the map, so the picture in the middle stays visible. */
   .ai-panel {
+    top: auto;
+    bottom: 0.5em;
     left: 0.5em;
     right: 0.5em;
     width: auto;
-    max-height: 50%;
+    max-height: 42%;
+    /* Above the collaboration indicator (z-index 50 on phones), which would cover the list. */
+    z-index: 51;
   }
 }

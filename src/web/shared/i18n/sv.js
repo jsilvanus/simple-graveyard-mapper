@@ -901,7 +901,7 @@ export const strings = {
   aiAccepted: 'Tillagt på kartan: {n}. Du kan ångra detta.',
   aiAcceptedMany:
     'Tillagt på kartan: {n}. Redan på kartan, hoppade över: {skipped}. Du kan ångra detta.',
-  aiNothingToAccept: 'Inga kontrollerade förslag att godkänna.',
+  aiNothingToAccept: 'Det finns inga förslag utan anmärkning.',
   aiRunCancelledNote: 'Körningen avbröts. Visar de förslag som hann läsas.',
   aiRunStoppedNote: 'Körningen stoppades vid gränsen. Visar de förslag som hann läsas.',
   aiEstimateChanged: 'Kostnaden har ändrats. Kontrollera den och starta igen.',
@@ -911,8 +911,6 @@ export const strings = {
   aiErrorCode_rejected: 'tjänsten avvisade begäran',
   aiErrorCode_unavailable: 'tjänsten svarade inte',
   aiErrorCode_interrupted: 'körningen avbröts',
-  aiBgChanged:
-    'Bakgrundsbilden har flyttats eller tagits bort. Körningen stoppades och inga förslag visas.',
   aiNotSetUp: 'AI-tjänsten har inte aktiverats på servern.',
   aiNotEnabled: 'AI-förslag är inte aktiverade för denna begravningsplats.',
   aiRunGone: 'Körningen finns inte längre.',
@@ -939,4 +937,14 @@ export const strings = {
   'aiMapping.admin.save': 'Spara',
   'aiMapping.admin.saved': 'Sparat.',
   'aiMapping.admin.failed': 'Det gick inte att spara.',
+  aiErrorCode_render: 'bilden kunde inte förberedas',
+  aiErrorCode_refusal: 'tjänsten vägrade läsa bilden',
+  aiErrorCode_truncated: 'svaret avbröts',
+  aiErrorCode_bad_output: 'svaret hade fel format',
+  aiErrorCode_write: 'resultaten kunde inte sparas',
+  aiErrorCode_internal: 'ett internt serverfel',
+  aiPickSameBackground: 'Välj som aktiv bakgrundsbild den som körningen gjordes från.',
+  aiRecomputing: 'Bakgrundsbilden har flyttats. Förslagen läses om och inget har lagts till.',
+  aiRereading: 'Läser raderna igen…',
+  aiRunAlreadyRunning: 'En AI-körning pågår redan på den här kartan.',
 };

@@ -16,6 +16,8 @@ const FIXTURE_BG = '00000000-0000-4000-8000-000000000001';
 const CELLS = 20;
 const SHOTS = '/tmp/ai-shots';
 const RUN_ID = '11111111-1111-4111-8111-111111111111';
+/** The asset id of the fixture background, set by publishFixture; the fake run is made from it. */
+let assetId = null;
 
 /** A synthetic grave row (as in row-detect.spec.js): outer lines, dividers, a dark mark per cell. */
 async function rowImage() {
@@ -51,12 +53,18 @@ async function publishFixture(page, lines = '') {
   });
   expect(upload.status()).toBe(201);
   const { asset } = await upload.json();
+  assetId = asset.id;
   const svg = fixtureMapSvg()
     .replace(`data-asset="${FIXTURE_BG}"`, `data-asset="${asset.id}"`)
     .replace('data-visible-default="false"', 'data-visible-default="true"')
     .replace('data-opacity="0.6"', 'data-opacity="1"')
     .replace('data-scale="1"', 'data-scale="0.2"')
-    .replace(/<g data-layer="lines"[\s\S]*?<\/g>/, linesGroup(lines));
+    .replace(/<g data-layer="lines"[\s\S]*?<\/g>/, linesGroup(lines))
+    // The fixture's grave points name the row that is removed here: they go too.
+    .replace(
+      /<g data-layer="graves"[\s\S]*?<\/g>/,
+      '<g data-layer="graves" data-name="Graves" data-visible-default="false" data-sort="2"></g>',
+    );
   await publishMap(page.request, { svg, note: 'ai mapping e2e' });
   return asset.id;
 }
@@ -130,10 +138,7 @@ async function fakeAi(page, state) {
     if (req.method() === 'POST' && path === `${AI}/runs`) {
       seen.runs.push(req.postDataJSON());
       state.running = true;
-      return json(
-        { run: runOf({ status: 'running', crops_done: 0, crops_total: 1 }) },
-        201,
-      );
+      return json({ run: runOf({ status: 'running', crops_done: 0, crops_total: 1 }) }, 201);
     }
     if (req.method() === 'GET' && path === `${AI}/runs/${RUN_ID}`) {
       return json({ run: runOf(state.run) });
@@ -156,7 +161,7 @@ function runOf(extra) {
     estimated_usd: 0.14,
     cost_usd: 0.12,
     error_code: null,
-    source: { kind: 'asset', id: null },
+    source: { kind: 'asset', id: assetId },
     rect: { x: 0, y: 0, width: 1000, height: 300 },
     suggestions: [GOOD, DOUBTFUL],
     created_at: '2026-12-22T10:00:00Z',
@@ -193,6 +198,7 @@ async function runToResults(page) {
   await drawArea(page);
   await page.getByRole('button', { name: 'Laske arvio', exact: true }).click();
   await expect(page.getByText('Lähetettäviä kuvia')).toBeVisible();
+  await shot(page, `estimate-${page.viewportSize().width}`);
   await page.getByRole('button', { name: 'Käynnistä', exact: true }).click();
   await expect(page.getByRole('list', { name: 'Ehdotetut rivit' })).toBeVisible();
 }
@@ -222,7 +228,9 @@ test.describe.serial('editor: AI row suggestions', () => {
     await fakeAi(page, { enabled: false, running: false, run: null });
     await page.goto(MAP);
     await expect(page.locator('svg.canvas')).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Ehdota rivejä tekoälyllä', exact: true })).toHaveCount(0);
+    await expect(
+      page.getByRole('button', { name: 'Ehdota rivejä tekoälyllä', exact: true }),
+    ).toHaveCount(0);
   });
 
   test('estimate, start, suggestions; nothing is in the saved map before accepting', async ({
@@ -273,7 +281,8 @@ test.describe.serial('editor: AI row suggestions', () => {
     await expect(items(page)).toHaveCount(1);
     await expect(rowsOnMap(page)).toHaveCount(before + 1);
 
-    await page.getByRole('button', { name: 'Kumoa', exact: true }).click();
+    // Undo by keyboard, as the other editor specs do (the toolbar is partly covered by the collaboration indicator).
+    await page.keyboard.press('Control+z');
     await expect(row).toHaveCount(0);
   });
 
@@ -285,8 +294,8 @@ test.describe.serial('editor: AI row suggestions', () => {
     await page.waitForSelector('[data-role="bg"]');
     await runToResults(page);
 
-    const accept = page.getByRole('button', { name: /Hyväksy tarkistamattomat kaikki/ });
-    await expect(accept).toHaveText('Hyväksy tarkistamattomat kaikki (1)');
+    const accept = page.getByRole('button', { name: /Hyväksy kaikki, joissa ei ole huomautuksia/ });
+    await expect(accept).toHaveText('Hyväksy kaikki, joissa ei ole huomautuksia (1)');
     await accept.click();
     await expect(page.locator('.layers #l-A-90-single')).toHaveCount(1);
     // The marked suggestion is still waiting in the list.
@@ -312,7 +321,11 @@ test.describe.serial('editor: AI row suggestions', () => {
   test('reloading during a run finds the run again', async ({ page }) => {
     await loginAs(page, 'dev-admin');
     await publishFixture(page);
-    const state = { enabled: true, running: false, run: runOf({ status: 'running', crops_done: 0, crops_total: 1 }) };
+    const state = {
+      enabled: true,
+      running: false,
+      run: runOf({ status: 'running', crops_done: 0, crops_total: 1 }),
+    };
     await fakeAi(page, state);
     await page.goto(MAP);
     await page.waitForSelector('[data-role="bg"]');
@@ -332,6 +345,42 @@ test.describe.serial('editor: AI row suggestions', () => {
     state.run = runOf({ status: 'done', crops_done: 1, crops_total: 1 });
     state.running = false;
     await expect(items(page)).toHaveCount(2, { timeout: 15_000 });
+  });
+
+  test('clicking the count field keeps focus; the typed count is used', async ({ page }) => {
+    await loginAs(page, 'dev-admin');
+    await publishFixture(page);
+    await fakeAi(page, { enabled: true, running: false, run: runOf({}) });
+    await page.goto(MAP);
+    await page.waitForSelector('[data-role="bg"]');
+    await runToResults(page);
+
+    const count = items(page).nth(0).locator('input[type="number"]');
+    await count.click();
+    await expect(count).toBeFocused();
+    await count.fill('12');
+    await count.press('Tab');
+    await expect(count).toHaveValue('12');
+    // Still the same row in the list, and the rest of the list kept its place.
+    await expect(items(page)).toHaveCount(2);
+  });
+
+  test('a run someone else started does not open the panel', async ({ page }) => {
+    await loginAs(page, 'dev-admin');
+    await publishFixture(page);
+    const state = {
+      enabled: true,
+      running: true,
+      run: runOf({ status: 'running', crops_done: 0, crops_total: 1 }),
+    };
+    await fakeAi(page, state);
+    await page.goto(MAP);
+    await page.waitForSelector('[data-role="bg"]');
+    await expect(page.locator('.ai-panel')).toBeHidden();
+
+    await page.getByRole('button', { name: 'Ehdota rivejä tekoälyllä', exact: true }).click();
+    await expect(page.getByText('Käsitellään kuvia: 0 / 1')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Peru ajo', exact: true })).toBeVisible();
   });
 
   for (const [name, size] of [

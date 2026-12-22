@@ -901,7 +901,7 @@ export const strings = {
   aiAccepted: 'Added to the map: {n}. You can undo this.',
   aiAcceptedMany:
     'Added to the map: {n}. Already on the map, skipped: {skipped}. You can undo this.',
-  aiNothingToAccept: 'No checked suggestions with a section to accept.',
+  aiNothingToAccept: 'There are no suggestions without remarks.',
   aiRunCancelledNote: 'The run was cancelled. Showing the suggestions that were read.',
   aiRunStoppedNote: 'The run stopped at its limit. Showing the suggestions that were read.',
   aiEstimateChanged: 'The estimate has changed. Check it and start again.',
@@ -911,8 +911,6 @@ export const strings = {
   aiErrorCode_rejected: 'the service rejected the request',
   aiErrorCode_unavailable: 'the service did not answer',
   aiErrorCode_interrupted: 'the run was interrupted',
-  aiBgChanged:
-    'The background image was moved or removed. The run was stopped and no suggestions are shown.',
   aiNotSetUp: 'The AI service is not set up on the server.',
   aiNotEnabled: 'AI suggestions are not enabled for this graveyard.',
   aiRunGone: 'The run no longer exists.',
@@ -938,4 +936,15 @@ export const strings = {
   'aiMapping.admin.save': 'Save',
   'aiMapping.admin.saved': 'Saved.',
   'aiMapping.admin.failed': 'Saving failed.',
+  aiErrorCode_render: 'the picture could not be prepared',
+  aiErrorCode_refusal: 'the service refused to read the picture',
+  aiErrorCode_truncated: 'the answer was cut short',
+  aiErrorCode_bad_output: 'the answer was not in the expected form',
+  aiErrorCode_write: 'the results could not be saved',
+  aiErrorCode_internal: 'an internal server error',
+  aiPickSameBackground: 'Choose the background image the run was made from as the active one.',
+  aiRecomputing:
+    'The background image has moved. The suggestions are read again and nothing was added.',
+  aiRereading: 'Reading the lines again…',
+  aiRunAlreadyRunning: 'An AI run is already going on this map.',
 };
