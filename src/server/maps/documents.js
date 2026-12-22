@@ -1,3 +1,4 @@
+import { repairDocument } from '../../shared/svg/repair.js';
 import { createHash } from 'node:crypto';
 import {
   LAYER_KINDS,
@@ -46,7 +47,8 @@ export function prepareSvg(svgText) {
   try {
     const doc = parse(svgText);
     sanitize(doc, { mode: 'strict' });
-    return { doc, text: serialize(doc), validation: validate(doc) };
+    const { changes: repairs } = repairDocument(doc);
+    return { doc, text: serialize(doc), validation: validate(doc), repairs };
   } catch (err) {
     return rethrowSvgError(err);
   }

@@ -5,6 +5,7 @@ import { parse, serialize } from './parse.js';
 import { sanitize } from './sanitize.js';
 import { DRAWN_ELEMENTS, SCHEMA_VERSION } from './schema.js';
 import { validate } from './validate.js';
+import { repairDocument } from './repair.js';
 import { attr, escapeAttr, walkElements } from './xml.js';
 
 /**
@@ -178,6 +179,7 @@ export function importSvgMap(svgText) {
   const root = doc.documentElement;
   if (root.nodeName === 'svg' && attr(root, 'data-sigma-schema') === SCHEMA_VERSION) {
     const { removed } = sanitize(doc, { mode: 'import' });
+    const { changes: repairs } = repairDocument(doc);
     const validation = validate(doc);
     if (validation.errors.length > 0) {
       throw new SvgError(validation.errors[0].message || 'invalid schema 1 SVG', {
@@ -190,6 +192,7 @@ export function importSvgMap(svgText) {
       report: {
         schema: Number(SCHEMA_VERSION),
         removed,
+        repairs,
         validation,
       },
     };

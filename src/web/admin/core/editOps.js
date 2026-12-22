@@ -161,7 +161,53 @@ export function insertVertexCommand(doc, ref, edgeIndex, at) {
     edges.splice(insertAt, 0, null);
     return setClosedShapeCommand(doc, ref, points, edges, 'Lisää kärki');
   }
-  return setPointsCommand(doc, ref, points, 'Lisää kärki');
+  return withRowEdgeRemap(
+    doc,
+    ref,
+    setPointsCommand(doc, ref, points, 'Lisää kärki'),
+    (edge) => (edge <= edgeIndex ? edge : edge + 1),
+    points.length,
+  );
+}
+
+const ROW_EDGE_ATTRIBUTES = ['data-start', 'data-end', 'data-headstone-edge', 'data-entry-edge'];
+
+/**
+ * Keeps the row edge indices of a polygon pointing at the same edges after a
+ * vertex is inserted or deleted. Other shapes pass through unchanged.
+ * `mapEdge(index)` gives the new index of an old edge; `newCount` is the new
+ * point count, used to fall back to a valid start/end pair.
+ */
+function withRowEdgeRemap(doc, ref, base, mapEdge, newCount) {
+  const element = mustResolve(doc, ref);
+  const kind = element.getAttribute('data-kind');
+  if ((kind !== 'line' && kind !== 'row') || element.nodeName !== 'polygon') return base;
+  const changes = {};
+  for (const name of ROW_EDGE_ATTRIBUTES) {
+    const value = element.getAttribute(name);
+    if (value === null || !/^\d+$/.test(value)) continue;
+    changes[name] = String(mapEdge(Number(value)));
+  }
+  const start = Number(changes['data-start'] ?? element.getAttribute('data-start'));
+  const end = Number(changes['data-end'] ?? element.getAttribute('data-end'));
+  const bad = (v) => v === null || Number.isNaN(v) || v < 0 || v >= newCount;
+  if (bad(start) || bad(end) || start === end) {
+    changes['data-start'] = '0';
+    changes['data-end'] = String(Math.floor(newCount / 2) % newCount || 1);
+  }
+  const rowAttrs = setAttributesCommand(doc, ref, changes, base.label);
+  return {
+    label: base.label,
+    mergeKey: base.mergeKey,
+    do(target) {
+      base.do(target);
+      rowAttrs.do(target);
+    },
+    undo(target) {
+      rowAttrs.undo(target);
+      base.undo(target);
+    },
+  };
 }
 
 /**
@@ -184,7 +230,17 @@ export function deleteVertexCommand(doc, ref, index) {
     if (edges.length) edges[(index + edges.length - 1) % edges.length] = null;
     return setClosedShapeCommand(doc, ref, points, edges, 'Poista kärki');
   }
-  return setPointsCommand(doc, ref, points, 'Poista kärki');
+  const newCount = points.length;
+  return withRowEdgeRemap(
+    doc,
+    ref,
+    setPointsCommand(doc, ref, points, 'Poista kärki'),
+    (edge) => {
+      if (edge === index) return (index - 1 + newCount) % newCount;
+      return edge > index ? edge - 1 : edge;
+    },
+    newCount,
+  );
 }
 
 /**
