@@ -277,8 +277,8 @@ function applyMove(doc, elementId, elementType, newGeometry) {
     'transform',
   ].forEach((name) => elem.removeAttribute(name));
 
-  // Apply new geometry attributes
-  const newGeomAttrs = geometryToAttributes(elementType, newGeometry);
+  // Apply new geometry attributes, by the element's own tag.
+  const newGeomAttrs = geometryToAttributes(elem.nodeName, newGeometry);
   Object.entries(newGeomAttrs).forEach(([name, value]) => {
     elem.setAttribute(name, value);
   });

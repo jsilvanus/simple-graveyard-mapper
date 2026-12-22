@@ -515,10 +515,15 @@ function solveLines(cands, n, length, b) {
 /**
  * Straight frame of a row from its four corners: u runs along the long sides,
  * v across them. Returns the start corner, the two unit axes and the size in pixels.
+ *
+ * With `axis` (the row's stored start-to-end direction), u runs along the side (0→1 or 1→2)
+ * better aligned with it, instead of the longer side.
  */
-export function rowFrame(c) {
+export function rowFrame(c, axis = null) {
   const dist = (p, q) => Math.hypot(q.x - p.x, q.y - p.y);
-  const longA = dist(c[0], c[1]) >= dist(c[1], c[2]);
+  const longA = axis
+    ? Math.abs(cosTo(c[0], c[1], axis)) >= Math.abs(cosTo(c[1], c[2], axis))
+    : dist(c[0], c[1]) >= dist(c[1], c[2]);
   const origin = longA ? c[0] : c[1];
   const dir = longA ? c[1] : c[2];
   const other = longA ? c[3] : c[0];
@@ -546,6 +551,38 @@ export function rowFrame(c) {
     outW,
     outH,
   };
+}
+
+/** Cosine of the angle between the side p→q and the direction `axis`. */
+function cosTo(p, q, axis) {
+  const len = Math.hypot(q.x - p.x, q.y - p.y) || 1;
+  return ((q.x - p.x) * axis.x + (q.y - p.y) * axis.y) / len;
+}
+
+/** True when the frame's u runs against the row's stored start-to-end direction. */
+export function runsAgainstAxis(frame, axis) {
+  return frame.u.x * axis.x + frame.u.y * axis.y < 0;
+}
+
+/**
+ * Widths (in the same unit as the row's count) of the graves between the divider lines, in
+ * stored order. Lines are positions along the frame; `reversed` lists the widths from the other
+ * end, so the stored first width is the row's stored start.
+ *
+ * @param {number[]} lines divider positions in frame pixels, in order
+ * @param {number} outW frame length in pixels
+ * @param {number} count graves in the row
+ * @param {boolean} [reversed]
+ * @returns {number[]}
+ */
+export function widthsFromLines(lines, outW, count, reversed = false) {
+  const edges = [0];
+  for (const line of lines) {
+    edges.push(Math.min(outW - 1, Math.max(edges[edges.length - 1] + 1, line)));
+  }
+  edges.push(outW);
+  const widths = edges.slice(1).map((e, i) => ((e - edges[i]) / outW) * count * 2.1);
+  return reversed ? widths.reverse() : widths;
 }
 
 /**
