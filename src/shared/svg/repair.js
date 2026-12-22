@@ -1,4 +1,6 @@
 import { numberTokens } from './numbers.js';
+import { DRAWN_ELEMENTS } from './schema.js';
+import { planGroupTransform } from './transform.js';
 import { attr, walkElements } from './xml.js';
 
 const INDEX = /^(?:0|[1-9]\d*)$/;
@@ -46,6 +48,47 @@ export function repairDocument(doc) {
       id: next,
       message: `Duplicate id "${id}" renamed to "${next}"; the first shape keeps "${id}".`,
     });
+  }
+
+  // Shapes without an id get one, so they can be found, focused and removed.
+  for (const el of all) {
+    if (!DRAWN_ELEMENTS.includes(el.nodeName) || attr(el, 'id') !== null) continue;
+    let n = 1;
+    let next = `${el.nodeName}-${n}`;
+    while (taken.has(next)) {
+      n += 1;
+      next = `${el.nodeName}-${n}`;
+    }
+    taken.add(next);
+    seen.add(next);
+    el.setAttribute('id', next);
+    changes.push({
+      rule: 1,
+      id: next,
+      message: `Shape without an id was given id "${next}" so it can be shown and removed.`,
+    });
+  }
+
+  // A transform on a group is folded into the shapes below it, which keeps
+  // them where they look now, and the attribute is dropped. Groups that cannot
+  // be moved exactly keep their error for review.
+  for (const el of all) {
+    if (el.nodeName !== 'g' || attr(el, 'transform') === null) continue;
+    const id = attr(el, 'id') ?? undefined;
+    const plan = planGroupTransform(el);
+    if (!plan.ok) {
+      changes.push({
+        rule: 1,
+        id,
+        message: `Group transform could not be moved into its shapes (${plan.reason}); it is left for review.`,
+      });
+      continue;
+    }
+    for (const { el: target, name, value } of plan.edits) {
+      if (value === null) target.removeAttribute(name);
+      else target.setAttribute(name, value);
+    }
+    changes.push({ rule: 1, id, message: 'Group transform moved into its shapes.' });
   }
 
   // Rule 5: keep row edge indices inside the polygon and different from each other.
