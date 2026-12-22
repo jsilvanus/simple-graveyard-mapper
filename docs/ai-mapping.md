@@ -45,7 +45,8 @@ date written there, with the source URL). `AI_PRICE_INPUT_USD` and
 - During a run, before each crop the spent cost plus the highest cost of the
   crops in flight plus this crop's highest cost must stay within
   `AI_MAX_RUN_USD`. Otherwise the run stops with `stopped` / `run_limit` and keeps
-  what it has.
+  what it has. Because the check uses the highest cost, a run whose estimate is
+  close to the run limit can stop before its last crops.
 - Only one run per graveyard can be running (`409` otherwise). The monthly limit
   counts finished runs at their cost and running ones at the larger of their cost
   and their reserve.
@@ -54,15 +55,23 @@ date written there, with the source URL). `AI_PRICE_INPUT_USD` and
 
 A run is started by `POST` and worked in the server process after the response.
 Two crops are sent at a time. Each crop's rows are merged with the rows of the
-neighbouring crops (`src/server/ai/merge.js`): the same row seen in two crops is
-kept once; two different rows that share a long side are never joined.
+neighbouring crops (`src/server/ai/merge.js`). Two sightings are one row when
+their angles differ by at most 10 degrees, they share at least 60 % of the
+smaller box (10 % when both are cut off by their crops), and the centre of one
+lies on the line through the centre of the other along their mean angle, within
+half the thinner of the two rows. The thickness of a row comes from its box and
+tilt. Two cut-off pieces of one row are joined into one row, whose count is
+unknown (`graves` is null).
 
 - `auth` or `rejected` from the provider stops the run as `failed`.
 - Other errors and model refusals or truncations skip that crop. If every crop is
   skipped, the run is `failed` with the last code.
 - A run that is not updated for 10 minutes (the process stopped) is set to
   `failed` with `interrupted`, and its cost is taken as its reserve.
-- Cancel (`POST .../runs/:id/cancel`) keeps the suggestions found so far.
+- Cancel (`POST .../runs/:id/cancel`) keeps the suggestions found so far. No new
+  crop is sent. Requests already sent are not aborted: they finish, and their
+  tokens and cost are added to the run, while its suggestions and count do not
+  change.
 - Suggestions are emptied after 90 days by the daily retention job. The run and
   its cost stay, so the monthly limit still counts them.
 
