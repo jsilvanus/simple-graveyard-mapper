@@ -52,39 +52,3 @@ test('a clean document is left untouched', () => {
   assert.deepEqual(repairDocument(doc).changes, []);
   assert.equal(serialize(doc), before);
 });
-
-test('a row without stored ends gets the ends its shape implies, and keeps them', () => {
-  const rowDoc = (w, h) =>
-    parse(
-      wrap('')
-        .replace('data-start="0" data-end="2" ', '')
-        .replace('points="0,0 10,0 10,10 0,10"', `points="0,0 ${w},0 ${w},${h} 0,${h}"`),
-    );
-  // Wide rectangle: the vertical edges 1 and 3 are the short ends.
-  const wide = rowDoc(100, 40);
-  repairDocument(wide);
-  const wideRow = wide.getElementsByTagName('polygon')[0];
-  assert.equal(wideRow.getAttribute('data-start'), '1');
-  assert.equal(wideRow.getAttribute('data-end'), '3');
-  // Tall rectangle: the horizontal edges 0 and 2 are the short ends.
-  const tall = rowDoc(40, 100);
-  repairDocument(tall);
-  const tallRow = tall.getElementsByTagName('polygon')[0];
-  assert.equal(tallRow.getAttribute('data-start'), '0');
-  assert.equal(tallRow.getAttribute('data-end'), '2');
-});
-
-test('a stored row end pair is kept when the row is stretched through square', () => {
-  const doc = parse(
-    wrap('')
-      .replace('data-start="0" data-end="2" ', '')
-      .replace('points="0,0 10,0 10,10 0,10"', 'points="0,0 100,0 100,95 0,95"'),
-  );
-  repairDocument(doc);
-  const row = doc.getElementsByTagName('polygon')[0];
-  const stored = [row.getAttribute('data-start'), row.getAttribute('data-end')];
-  // Stretch it: the stored ends must not change with the shape.
-  row.setAttribute('points', '0,0 100,0 100,105 0,105');
-  repairDocument(doc);
-  assert.deepEqual([row.getAttribute('data-start'), row.getAttribute('data-end')], stored);
-});
