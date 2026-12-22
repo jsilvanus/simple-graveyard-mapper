@@ -282,7 +282,6 @@ export function boundsOf(points) {
  *   suggestion: { graves: number | null, number_low: number | null, number_high: number | null,
  *     first_grave: string, certainty: string, cut_off: boolean, corners: { x: number, y: number }[] },
  *   corners: { x: number, y: number }[],
- *   cornerConfident: boolean,
  *   dividerCount: number | null,
  *   labelTaken: boolean,
  *   hasSection?: boolean,
@@ -293,7 +292,6 @@ export function boundsOf(points) {
 export function reviewSuggestion({
   suggestion,
   corners,
-  cornerConfident,
   dividerCount,
   labelTaken,
   hasSection = true,
@@ -309,7 +307,6 @@ export function reviewSuggestion({
   if (count !== null && low !== null && high !== null && high - low + 1 !== count) {
     reasons.push('numbers_differ');
   }
-  if (!cornerConfident) reasons.push('corners_uncertain');
   if (corners && iouBelow(corners, boundsOf(suggestion.corners))) reasons.push('corners_moved');
   if (suggestion.certainty !== 'high') reasons.push('ai_uncertain');
   if (suggestion.cut_off) reasons.push('cut_off');
@@ -614,22 +611,25 @@ export function cornerToleranceBg(thicknessBg) {
 }
 
 /**
- * Which outline a suggested row starts with. The rough quad, from the server's rectangle and
- * angle, is the default: a measurement against hand-drawn rows showed its edges about 3 map units
- * from the drawn ones, while the corner finder was often off. The corner finder's corners are
- * used only when it is confident and each of its corners is within the tolerance of the rough
- * quad's corner in the same place (the best of the four cyclic starts of the rough quad). If
- * not, the rough quad is kept and the row is marked for checking.
+ * Which outline a suggested row starts with. The rough quad, from the AI's four corners, is the
+ * default: a measurement against hand-drawn rows showed its edges about 3 map units from the drawn
+ * ones, while the corner finder was often off. The corner finder's corners are used only when its
+ * result is `confident` and each of its corners is within the tolerance of the rough quad's corner
+ * in the same place (the best of the four cyclic starts of the rough quad). Otherwise the rough
+ * quad stays.
+ *
+ * Whichever is used, the corners are a suggestion for a person to check on the map: no certainty
+ * about them is implied (see cornerNoteKey).
  *
  * @param {{ rough: { x: number, y: number }[], found: { corners: { x: number, y: number }[] | null,
  *   confident: boolean } | null, scale?: number }} input
  *   rough and found in map units; scale is map units per background pixel
- * @returns {{ corners: { x: number, y: number }[], cornerConfident: boolean }}
+ * @returns {{ corners: { x: number, y: number }[], source: 'ai' | 'finder' }}
  */
 export function chooseOutline({ rough, found, scale = 1 }) {
   const copy = rough.map((p) => ({ x: p.x, y: p.y }));
   if (!found?.confident || !Array.isArray(found.corners) || found.corners.length !== 4) {
-    return { corners: copy, cornerConfident: false };
+    return { corners: copy, source: 'ai' };
   }
   const thicknessBg = quadThickness(rough) / scale;
   const toleranceMap = cornerToleranceBg(thicknessBg) * scale;
@@ -643,9 +643,21 @@ export function chooseOutline({ rough, found, scale = 1 }) {
     }
     worst = Math.min(worst, most);
   }
-  if (!(worst <= toleranceMap)) return { corners: copy, cornerConfident: false };
+  if (!(worst <= toleranceMap)) return { corners: copy, source: 'ai' };
   return {
     corners: found.corners.map((p) => ({ x: p.x, y: p.y })),
-    cornerConfident: true,
+    source: 'finder',
   };
+}
+
+/**
+ * The line shown on a suggestion's card about its corners. Every suggestion gets one, since no
+ * corner is certain. When the corners came from the corner finder and the person has not dragged
+ * them, the line says so.
+ *
+ * @param {{ source: 'ai' | 'finder', adjusted: boolean }} input
+ * @returns {'aiCornersCheck' | 'aiCornersFromLines'}
+ */
+export function cornerNoteKey({ source, adjusted }) {
+  return source === 'finder' && !adjusted ? 'aiCornersFromLines' : 'aiCornersCheck';
 }

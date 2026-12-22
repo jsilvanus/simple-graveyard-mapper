@@ -321,7 +321,7 @@ test('keepFewerReasons keeps the suggestion with fewer reasons of an overlapping
   );
 });
 
-test('reviewSuggestion: an agreeing, confident suggestion has no reasons', () => {
+test('reviewSuggestion: an agreeing suggestion has no reasons, whatever its corners', () => {
   const suggestion = {
     graves: 4,
     number_low: 1,
@@ -340,7 +340,6 @@ test('reviewSuggestion: an agreeing, confident suggestion has no reasons', () =>
     reviewSuggestion({
       suggestion,
       corners: flatRow(),
-      cornerConfident: true,
       dividerCount: 4,
       labelTaken: false,
     }),
@@ -366,7 +365,6 @@ test('reviewSuggestion gives each reason in turn', () => {
   const result = reviewSuggestion({
     suggestion,
     corners: flatRow(),
-    cornerConfident: false,
     dividerCount: 3,
     labelTaken: true,
     hasSection: false,
@@ -375,7 +373,6 @@ test('reviewSuggestion gives each reason in turn', () => {
   assert.deepEqual(result.reasons, [
     'count_differs',
     'numbers_differ',
-    'corners_uncertain',
     'corners_moved',
     'ai_uncertain',
     'cut_off',
@@ -404,7 +401,6 @@ test('reviewSuggestion uses the divider count when the AI count is null', () => 
     reviewSuggestion({
       suggestion,
       corners: flatRow(),
-      cornerConfident: true,
       dividerCount: 6,
       labelTaken: false,
     }),
@@ -414,7 +410,6 @@ test('reviewSuggestion uses the divider count when the AI count is null', () => 
     reviewSuggestion({
       suggestion,
       corners: flatRow(),
-      cornerConfident: true,
       dividerCount: null,
       labelTaken: false,
     }).reasons,

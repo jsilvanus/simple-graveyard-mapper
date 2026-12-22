@@ -2812,6 +2812,9 @@ input[type='color']:disabled {
   background: var(--accent);
   color: var(--on-accent);
   border-color: var(--accent);
+  max-width: 100%;
+  white-space: normal;
+  text-align: left;
 }
 .ai-panel .ai-agent-text {
   display: block;
@@ -2861,9 +2864,6 @@ input[type='color']:disabled {
 .ai-panel .ai-item.is-check {
   border-left-color: #b45309;
 }
-.ai-panel .ai-item.is-ok {
-  border-left-color: #2563eb;
-}
 .ai-panel .ai-item.is-selected {
   outline: 2px solid var(--accent, #2563eb);
 }
@@ -2875,6 +2875,11 @@ input[type='color']:disabled {
 .ai-panel .ai-check-mark {
   color: #b45309;
   font-weight: 600;
+}
+.ai-panel .ai-corner-note {
+  margin: 0.3em 0 0;
+  color: var(--muted);
+  font-size: 0.9em;
 }
 .ai-panel .ai-reasons {
   margin: 0.3em 0 0;

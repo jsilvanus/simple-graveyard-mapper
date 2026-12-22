@@ -1,6 +1,10 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { chooseOutline, cornerToleranceBg } from '../../../../src/web/admin/core/aiSuggestions.js';
+import {
+  chooseOutline,
+  cornerNoteKey,
+  cornerToleranceBg,
+} from '../../../../src/web/admin/core/aiSuggestions.js';
 
 /** A rectangle of w x h at (x, y), corners in order around it. */
 const quad = (x, y, w, h) => [
@@ -26,7 +30,7 @@ describe('which outline a suggested row starts with', () => {
   it('keeps the rough quad when the finder has no result', () => {
     const out = chooseOutline({ rough, found: null });
     assert.deepEqual(out.corners, rough);
-    assert.equal(out.cornerConfident, false);
+    assert.equal(out.source, 'ai');
   });
 
   it('keeps the rough quad when the finder is not confident, even if it agrees', () => {
@@ -35,7 +39,7 @@ describe('which outline a suggested row starts with', () => {
       found: { corners: shifted(rough, 1, 1), confident: false },
     });
     assert.deepEqual(out.corners, rough);
-    assert.equal(out.cornerConfident, false);
+    assert.equal(out.source, 'ai');
   });
 
   it('uses the finder corners when confident and every corner is within the tolerance', () => {
@@ -47,7 +51,7 @@ describe('which outline a suggested row starts with', () => {
     ];
     const out = chooseOutline({ rough, found: { corners: found, confident: true } });
     assert.deepEqual(out.corners, found);
-    assert.equal(out.cornerConfident, true);
+    assert.equal(out.source, 'finder');
   });
 
   it('keeps the rough quad when one corner is outside the tolerance', () => {
@@ -60,7 +64,7 @@ describe('which outline a suggested row starts with', () => {
     ];
     const out = chooseOutline({ rough, found: { corners: found, confident: true } });
     assert.deepEqual(out.corners, rough);
-    assert.equal(out.cornerConfident, false);
+    assert.equal(out.source, 'ai');
   });
 
   it('accepts a corner exactly at the tolerance and refuses one beyond it', () => {
@@ -71,20 +75,20 @@ describe('which outline a suggested row starts with', () => {
       { x: 100, y: 150 },
     ];
     assert.equal(
-      chooseOutline({ rough, found: { corners: at, confident: true } }).cornerConfident,
-      true,
+      chooseOutline({ rough, found: { corners: at, confident: true } }).source,
+      'finder',
     );
     const beyond = [{ x: 110.5, y: 100 }, ...at.slice(1)];
     assert.equal(
-      chooseOutline({ rough, found: { corners: beyond, confident: true } }).cornerConfident,
-      false,
+      chooseOutline({ rough, found: { corners: beyond, confident: true } }).source,
+      'ai',
     );
   });
 
   it('matches the finder corners to the rough corners in any cyclic start', () => {
     const found = [rough[1], rough[2], rough[3], rough[0]].map((p) => ({ x: p.x + 2, y: p.y }));
     const out = chooseOutline({ rough, found: { corners: found, confident: true } });
-    assert.equal(out.cornerConfident, true);
+    assert.equal(out.source, 'finder');
     assert.deepEqual(out.corners, found);
   });
 
@@ -98,14 +102,12 @@ describe('which outline a suggested row starts with', () => {
       { x: 100, y: 150 },
     ];
     assert.equal(
-      chooseOutline({ rough, found: { corners: found, confident: true }, scale: 2 })
-        .cornerConfident,
-      true,
+      chooseOutline({ rough, found: { corners: found, confident: true }, scale: 2 }).source,
+      'finder',
     );
     assert.equal(
-      chooseOutline({ rough, found: { corners: found, confident: true }, scale: 1 })
-        .cornerConfident,
-      false,
+      chooseOutline({ rough, found: { corners: found, confident: true }, scale: 1 }).source,
+      'ai',
     );
   });
 
@@ -117,5 +119,27 @@ describe('which outline a suggested row starts with', () => {
     const none = chooseOutline({ rough, found: null });
     none.corners[0].x = -999;
     assert.equal(rough[0].x, 100);
+  });
+});
+
+describe('the line about the corners on a card', () => {
+  it('says the corners are to be checked, for a row from the AI outline', () => {
+    assert.equal(cornerNoteKey({ source: 'ai', adjusted: false }), 'aiCornersCheck');
+  });
+
+  it('says the corners were fitted to the lines for a finder outline, still to be checked', () => {
+    assert.equal(cornerNoteKey({ source: 'finder', adjusted: false }), 'aiCornersFromLines');
+  });
+
+  it('says only that the corners are to be checked once the person has dragged them', () => {
+    assert.equal(cornerNoteKey({ source: 'finder', adjusted: true }), 'aiCornersCheck');
+  });
+
+  it('a confident, close finder result still gets the check line, never a certainty', () => {
+    const rough = quad(100, 100, 400, 50);
+    const found = shifted(rough, 1, 1);
+    const out = chooseOutline({ rough, found: { corners: found, confident: true } });
+    assert.equal(out.source, 'finder');
+    assert.equal(cornerNoteKey({ source: out.source, adjusted: false }), 'aiCornersFromLines');
   });
 });

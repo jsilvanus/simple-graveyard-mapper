@@ -65,7 +65,6 @@ function makeItem(base = BASE) {
     firstGrave: 'left',
     baseCorners: base.map((p) => ({ ...p })),
     corners: base.map((p) => ({ ...p })),
-    cornerConfident: true,
     adjusted: false,
     section: 'II',
     label: '90',

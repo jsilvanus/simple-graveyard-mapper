@@ -80,7 +80,6 @@ function reviewOf(it, isLabelTaken) {
     const review = reviewSuggestion({
       suggestion,
       corners: it.adjusted ? null : it.corners,
-      cornerConfident: it.cornerConfident,
       dividerCount: null,
       labelTaken,
       hasSection,
@@ -104,7 +103,6 @@ function reviewOf(it, isLabelTaken) {
     suggestion,
     // Until the corners are adjusted by hand, they are compared with the server's rectangle.
     corners: it.adjusted ? null : chosen.corners,
-    cornerConfident: it.cornerConfident,
     dividerCount: chosen.dividerCount,
     labelTaken,
     hasSection,
@@ -219,7 +217,6 @@ export function createItemActions({ rowCandidates, isLabelTaken }) {
       if (!it.drag) return Promise.resolve(false);
       it.drag = null;
       it.baseCorners = copyPoints(it.corners);
-      it.cornerConfident = true;
       it.adjusted = true;
       return measureItem(it, measureWith(it), recount);
     },

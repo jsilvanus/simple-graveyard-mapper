@@ -2905,8 +2905,9 @@ export function mountEditor(container, ctx) {
   }
 
   /**
-   * The corner finder on a rough rectangle drawn with the wand. A confident result becomes the
-   * draft; a low-confidence one is still shown, with a warning, for the user to check.
+   * The corner finder on a rough rectangle drawn with the wand. Its corners always become the
+   * draft, and the banner always asks the person to check them: the finder's confidence is not
+   * a measure of accuracy (see findRowCorners).
    */
   async function runWandRectangle(a, b) {
     const x0 = Math.min(a.x, b.x);
@@ -2942,11 +2943,8 @@ export function mountEditor(container, ctx) {
     }));
     state.draftClosed = true;
     state.wandProposal = { isPair: false, graveCount: 0 };
-    if (found.confident) {
-      setStatus(t('wandProposed'));
-    } else {
-      showBanner(t('wandCornerLow'));
-    }
+    setStatus(t('wandProposed'));
+    showBanner(t('wandCornerCheck'));
     renderOverlay();
     renderPanels();
   }

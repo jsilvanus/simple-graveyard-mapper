@@ -362,7 +362,9 @@ test.describe.serial('editor: AI row suggestions', () => {
 
     // The clear row is offered; the doubtful one is marked for checking.
     await expect(items(page)).toHaveCount(2);
-    await expect(items(page).nth(0)).toHaveClass(/is-ok/);
+    await expect(items(page).nth(0)).not.toHaveClass(/is-check/);
+    // Every card says the corners are to be checked, even when no remark is made.
+    await expect(items(page).nth(0)).toContainText(/Tarkista (kulmat|ne) kartalta\./);
     await expect(items(page).nth(1)).toHaveClass(/is-check/);
     await expect(page.getByText('Rivi 90')).toBeVisible();
 
@@ -441,8 +443,10 @@ test.describe.serial('editor: AI row suggestions', () => {
     await page.waitForSelector('[data-role="bg"]');
     await runToResults(page);
 
-    const accept = page.getByRole('button', { name: /Hyväksy kaikki, joissa ei ole huomautuksia/ });
-    await expect(accept).toHaveText('Hyväksy kaikki, joissa ei ole huomautuksia (1)');
+    const accept = page.getByRole('button', { name: /Olen tarkistanut kulmat/ });
+    await expect(accept).toHaveText(
+      'Olen tarkistanut kulmat: hyväksy rivit, joissa ei ole huomautuksia (1)',
+    );
     await accept.click();
     await expect(page.locator('.layers [id^="l-A-90-single-"]')).toHaveCount(1);
     // The marked suggestion is still waiting in the list.
@@ -601,23 +605,26 @@ test.describe.serial('editor: AI row suggestions', () => {
     await expect(items(page)).toHaveCount(1);
     await expect(row).toHaveClass(/is-check/);
     await expect(row).toContainText(COUNT_DIFFERS);
-    const accept = page.getByRole('button', { name: /Hyväksy kaikki, joissa ei ole huomautuksia/ });
-    await expect(accept).toHaveText('Hyväksy kaikki, joissa ei ole huomautuksia (0)');
+    // Nothing is clear yet, so the bulk button is not shown.
+    const accept = page.getByRole('button', { name: /Olen tarkistanut kulmat/ });
+    await expect(accept).toBeHidden();
 
     // A typed count confirms the count: the reason goes, and the row is offered by "accept all".
     const count = row.locator('input[type="number"]');
     await count.fill('20');
     await count.press('Tab');
-    await expect(row).toHaveClass(/is-ok/);
+    await expect(row).not.toHaveClass(/is-check/);
     await expect(row).not.toContainText(COUNT_DIFFERS);
-    await expect(accept).toHaveText('Hyväksy kaikki, joissa ei ole huomautuksia (1)');
+    await expect(accept).toHaveText(
+      'Olen tarkistanut kulmat: hyväksy rivit, joissa ei ole huomautuksia (1)',
+    );
 
     // Emptying the field gives the count back to the reading, and the reason returns.
     await count.fill('');
     await count.press('Tab');
     await expect(row).toHaveClass(/is-check/);
     await expect(row).toContainText(COUNT_DIFFERS);
-    await expect(accept).toHaveText('Hyväksy kaikki, joissa ei ole huomautuksia (0)');
+    await expect(accept).toBeHidden();
   });
 
   for (const [name, size] of [

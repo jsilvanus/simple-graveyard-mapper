@@ -247,7 +247,6 @@ for (const [name, spec, count] of [
             rect: { x0: 0, y0: 0, x1: 1, y1: 1 },
           },
           corners: null,
-          cornerConfident: true,
           dividerCount: run.chosen.dividerCount,
           labelTaken: false,
           startKnown: run.chosen.startKnown,

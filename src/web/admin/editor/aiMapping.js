@@ -16,6 +16,7 @@ import { getPoints } from '../core/editOps.js';
 import { sectionAt } from '../core/lineOps.js';
 import {
   chooseOutline,
+  cornerNoteKey,
   createSuggestedRowsCommand,
   keepFewerReasons,
   overlapsExistingRow,
@@ -620,7 +621,8 @@ export function createAiMapping(deps) {
           class: 'ai-primary',
           'data-focus-key': 'accept-clear',
           text: t('aiAcceptClear', { n: clearCount() }),
-          disabled: clearCount() === 0 || !deps.canWrite || undefined,
+          hidden: clearCount() === 0,
+          disabled: !deps.canWrite || undefined,
           on: { click: () => acceptClear() },
         }),
         h('button', {
@@ -663,11 +665,17 @@ export function createAiMapping(deps) {
       },
       [
         h('strong', { text: t('aiRowTitle', { n: it.label || String(index + 1) }) }),
-        check
-          ? h('span', { class: 'ai-check-mark', text: `! ${t('aiCheckBadge')}` })
-          : h('span', { class: 'ai-ok-mark', text: t('aiOkBadge') }),
+        check ? h('span', { class: 'ai-check-mark', text: `! ${t('aiCheckBadge')}` }) : null,
       ],
     );
+  }
+
+  /** The neutral line on every card about its corners: no corner is certain. */
+  function cornerNoteView(it) {
+    return h('p', {
+      class: 'ai-corner-note',
+      text: t(cornerNoteKey({ source: it.cornerSource, adjusted: it.adjusted })),
+    });
   }
 
   function reasonsView(it) {
@@ -689,7 +697,7 @@ export function createAiMapping(deps) {
     return h(
       'li',
       {
-        class: `ai-item ${it.reasons.length ? 'is-check' : 'is-ok'}${selected ? ' is-selected' : ''}`,
+        class: `ai-item${it.reasons.length ? ' is-check' : ''}${selected ? ' is-selected' : ''}`,
         'data-ai-item': it.id,
         'aria-current': selected ? 'true' : undefined,
         on: {
@@ -744,6 +752,7 @@ export function createAiMapping(deps) {
           ),
         ]),
         rereadingView(it),
+        cornerNoteView(it),
         reasonsView(it),
         h('div', { class: 'ai-actions' }, [
           h('button', {
@@ -827,7 +836,8 @@ export function createAiMapping(deps) {
     const accept = panel.querySelector('[data-focus-key="accept-clear"]');
     if (accept) {
       accept.textContent = t('aiAcceptClear', { n: clearCount() });
-      accept.disabled = clearCount() === 0 || !deps.canWrite;
+      accept.hidden = clearCount() === 0;
+      accept.disabled = !deps.canWrite;
     }
     for (const it of items) patchItem(it);
     deps.requestRender();
@@ -839,12 +849,12 @@ export function createAiMapping(deps) {
     if (!li) return;
     const check = it.reasons.length > 0;
     li.classList.toggle('is-check', check);
-    li.classList.toggle('is-ok', !check);
     li.querySelector('.ai-item-title')?.replaceWith(titleView(it));
     li.querySelector('.ai-reasons')?.remove();
     li.querySelector('.ai-rereading')?.remove();
+    li.querySelector('.ai-corner-note')?.remove();
     const before = li.querySelector('.ai-actions');
-    const extra = [rereadingView(it), reasonsView(it)].filter(Boolean);
+    const extra = [rereadingView(it), cornerNoteView(it), reasonsView(it)].filter(Boolean);
     if (before) before.before(...extra);
     const accept = li.querySelector(`[data-focus-key="accept:${CSS.escape(String(it.id))}"]`);
     if (accept) accept.disabled = !deps.canWrite || !canAccept(it) || undefined;
@@ -1178,7 +1188,8 @@ export function createAiMapping(deps) {
 
   /**
    * One suggestion as a review item: the rough outline, or the corner finder's corners when it is
-   * confident and agrees with the rough outline (see chooseOutline), start from the first grave,
+   * confident and agrees with the rough outline (see chooseOutline; either way they are a
+   * suggestion to check), start from the first grave,
    * the divider count, and the reasons to check it.
    * Returns null when it falls outside the chosen section, or 'onMap' when it is already a row.
    */
@@ -1196,7 +1207,7 @@ export function createAiMapping(deps) {
     if (chosen && !pointInPolygon(centre, chosen.points)) return null;
 
     let corners = rough;
-    let confident = false;
+    let cornerSource = 'ai';
     // Half of the patch needed to see the whole row, in background pixels.
     const halfBg = Math.max(aiRect.x1 - aiRect.x0, aiRect.y1 - aiRect.y0) / scale / 2 + 40;
     // A row longer than the largest patch keeps the rough box, and its corners stay uncertain.
@@ -1222,7 +1233,7 @@ export function createAiMapping(deps) {
           scale,
         });
         corners = outline.corners;
-        confident = outline.cornerConfident;
+        cornerSource = outline.source;
       }
     }
     // Overlap is a property of the polygon, not of which corner starts it, so the corners as found do.
@@ -1243,7 +1254,7 @@ export function createAiMapping(deps) {
       ends: null,
       endsManual: false,
       measured: null,
-      cornerConfident: confident,
+      cornerSource,
       adjusted: false,
       ...newItemState(),
       userCount: null,
@@ -1398,7 +1409,7 @@ export function createAiMapping(deps) {
       group.append(
         svgEl('polygon', {
           points: it.corners.map((p) => `${p.x},${p.y}`).join(' '),
-          class: `ai-suggestion ${check ? 'is-check' : 'is-ok'}${selected ? ' is-selected' : ''}`,
+          class: `ai-suggestion${check ? ' is-check' : ''}${selected ? ' is-selected' : ''}`,
           'data-ai-id': it.id,
           'vector-effect': 'non-scaling-stroke',
           'stroke-width': String((selected ? 3 : 1.5) / z),
