@@ -58,12 +58,12 @@ function el(tag, attrs = {}, children = []) {
 /**
  * Create import dialog element.
  *
- * @param {string} graveyardId - Graveyard UUID
+ * @param {string} mapBase - Map API prefix, from mapPath(tenant, graveyard)
  * @param {string} graveyardName - Display name
  * @param {Object} callbacks - { onImportStart, onConflicts, onSuccess, onError }
  * @returns {HTMLElement} Dialog element
  */
-export function createImportDialog(graveyardId, graveyardName, callbacks = {}) {
+export function createImportDialog(mapBase, graveyardName, callbacks = {}) {
   const dialog = document.createElement('dialog');
   dialog.className = 'import-dialog modal-dialog';
 
@@ -231,6 +231,8 @@ export function createImportDialog(graveyardId, graveyardName, callbacks = {}) {
 
   async function performImport() {
     if (!fileInput.files[0] || isImporting) return;
+    // Import writes into the working draft, so ask first. Cancel sends nothing.
+    if (!window.confirm(t('importConfirmReplace'))) return;
 
     isImporting = true;
     importBtn.disabled = true;
@@ -250,9 +252,7 @@ export function createImportDialog(graveyardId, graveyardName, callbacks = {}) {
 
       if (callbacks.onImportStart) callbacks.onImportStart();
 
-      const response = await api.post(`/graveyard/${graveyardId}/map/import`, formData, {
-        'Content-Type': 'multipart/form-data',
-      });
+      const response = await api(`${mapBase}import`, { method: 'POST', form: formData });
 
       progressBar.style.width = '75%';
 

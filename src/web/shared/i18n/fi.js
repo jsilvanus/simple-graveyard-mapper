@@ -794,6 +794,7 @@ export const strings = {
   selectFile: 'Tiedostoa ei ole valittu',
   chooseFile: 'Valitse tiedosto',
   selectSigmaFile: 'Valitse .sigma-tiedosto tuotavaksi',
+  importConfirmReplace: 'Tuonti korvaa tämän kartan työversion tiedostolla. Jatketaanko?',
   uploadingFile: 'Ladataan tiedostoa...',
   importFile: 'Tuo',
   importComplete: 'Tuonti valmis!',

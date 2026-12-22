@@ -10,6 +10,7 @@
 
 import unzipper from 'unzipper';
 import { createHash } from 'crypto';
+import { attr, walkElements } from '../../shared/svg/xml.js';
 
 /**
  * Validate that an entry path does not contain path traversal sequences.
@@ -48,7 +49,28 @@ function validateEntryPath(entryPath) {
  * @param {Buffer} sigmaBuffer - Contents of .sigma file
  * @returns {Promise<{manifest, schema, mapSvg, editLog, backgrounds}>}
  */
+/**
+ * Every element of an SVG document, root first. The server's DOM (xmldom) has no
+ * query selectors, so lookups walk the tree instead.
+ * @param {any} doc
+ * @returns {any[]}
+ */
+function allElements(doc) {
+  return [doc.documentElement, ...walkElements(doc.documentElement)];
+}
+
+/** @returns {any[]} elements that have the attribute */
+function elementsWithAttr(doc, name) {
+  return allElements(doc).filter((el) => el.hasAttribute(name));
+}
+
+/** @returns {any | null} the first element whose attribute equals value */
+function findByAttr(doc, name, value) {
+  return allElements(doc).find((el) => attr(el, name) === value) ?? null;
+}
+
 export async function extractSigmaFile(sigmaBuffer) {
+  const directory = await unzipper.Open.buffer(sigmaBuffer);
   const contents = {
     manifest: null,
     schema: null,
@@ -57,78 +79,39 @@ export async function extractSigmaFile(sigmaBuffer) {
     backgrounds: {},
   };
 
-  return new Promise((resolve, reject) => {
-    const stream = unzipper.Open.buffer(sigmaBuffer);
+  for (const entry of directory.files) {
+    if (entry.type === 'Directory') continue;
+    // Throws on path traversal, so the whole archive is refused.
+    const name = validateEntryPath(entry.path);
+    if (name === 'manifest.json') {
+      contents.manifest = parseEntryJson(await entry.buffer(), 'manifest.json');
+    } else if (name === 'schema.json') {
+      contents.schema = parseEntryJson(await entry.buffer(), 'schema.json');
+    } else if (name === 'map.svg') {
+      contents.mapSvg = (await entry.buffer()).toString('utf-8');
+    } else if (name === 'edit-log.json') {
+      contents.editLog = parseEntryJson(await entry.buffer(), 'edit-log.json');
+    } else if (name.startsWith('backgrounds/')) {
+      contents.backgrounds[name] = await entry.buffer();
+    }
+  }
 
-    stream
-      .on('entry', (entry) => {
-        try {
-          // Validate entry path to prevent traversal attacks
-          const name = validateEntryPath(entry.path);
+  if (!contents.manifest) throw new Error('Missing manifest.json');
+  if (!contents.mapSvg) throw new Error('Missing map.svg');
+  return contents;
+}
 
-          if (name === 'manifest.json') {
-            entry
-              .buffer()
-              .then((buf) => {
-                try {
-                  contents.manifest = JSON.parse(buf.toString('utf-8'));
-                } catch (e) {
-                  reject(new Error(`Invalid manifest.json: ${e.message}`));
-                }
-              })
-              .catch(reject);
-          } else if (name === 'schema.json') {
-            entry
-              .buffer()
-              .then((buf) => {
-                try {
-                  contents.schema = JSON.parse(buf.toString('utf-8'));
-                } catch (e) {
-                  reject(new Error(`Invalid schema.json: ${e.message}`));
-                }
-              })
-              .catch(reject);
-          } else if (name === 'map.svg') {
-            entry
-              .buffer()
-              .then((buf) => {
-                contents.mapSvg = buf.toString('utf-8');
-              })
-              .catch(reject);
-          } else if (name === 'edit-log.json') {
-            entry
-              .buffer()
-              .then((buf) => {
-                try {
-                  contents.editLog = JSON.parse(buf.toString('utf-8'));
-                } catch (e) {
-                  reject(new Error(`Invalid edit-log.json: ${e.message}`));
-                }
-              })
-              .catch(reject);
-          } else if (name.startsWith('backgrounds/')) {
-            entry
-              .buffer()
-              .then((buf) => {
-                contents.backgrounds[name] = buf;
-              })
-              .catch(reject);
-          } else {
-            entry.autodrain();
-          }
-        } catch (error) {
-          entry.autodrain();
-          reject(error);
-        }
-      })
-      .on('end', () => {
-        // Validate required fields
-        if (!contents.manifest) throw new Error('Missing manifest.json');
-        if (!contents.mapSvg) throw new Error('Missing map.svg');
-        resolve(contents);
-      })
-      .on('error', reject);
-  });
+/**
+ * Parses a JSON entry, naming the file in the error.
+ * @param {Buffer} buffer
+ * @param {string} name
+ */
+function parseEntryJson(buffer, name) {
+  try {
+    return JSON.parse(buffer.toString('utf-8'));
+  } catch (err) {
+    throw new Error(`Invalid ${name}: ${err.message}`);
+  }
 }
 
 /**
@@ -197,11 +180,11 @@ export async function performAdditiveImport(options) {
   const localIds = new Set();
   const importedIds = new Set();
 
-  localDoc.querySelectorAll('[id]').forEach((el) => {
+  elementsWithAttr(localDoc, 'id').forEach((el) => {
     localIds.add(el.getAttribute('id'));
   });
 
-  importedDoc.querySelectorAll('[id]').forEach((el) => {
+  elementsWithAttr(importedDoc, 'id').forEach((el) => {
     importedIds.add(el.getAttribute('id'));
   });
 
@@ -217,17 +200,17 @@ export async function performAdditiveImport(options) {
   const resultDoc = localDoc.cloneNode(true);
 
   // For each new element, find it in imported and add to result
-  importedDoc.querySelectorAll('[id]').forEach((importedEl) => {
+  elementsWithAttr(importedDoc, 'id').forEach((importedEl) => {
     const id = importedEl.getAttribute('id');
     if (newElementIds.has(id)) {
-      const resultEl = resultDoc.querySelector(`[id="${id}"]`);
+      const resultEl = findByAttr(resultDoc, 'id', id);
       if (!resultEl) {
         // Element doesn't exist in result, add it
         // Find parent layer and add element
         const importedParent = importedEl.parentElement;
         const layerName = importedParent?.getAttribute('data-layer');
         if (layerName) {
-          const resultLayer = resultDoc.querySelector(`[data-layer="${layerName}"]`);
+          const resultLayer = findByAttr(resultDoc, 'data-layer', layerName);
           if (resultLayer) {
             resultLayer.appendChild(importedEl.cloneNode(true));
           }
@@ -374,8 +357,8 @@ export async function applyConflictResolutions(options) {
       appliedResolutions.push({ element_id, applied: 'keep_local' });
     } else if (resolution === 'take_imported') {
       // Replace with imported version
-      const resultEl = resultDoc.querySelector(`[id="${element_id}"]`);
-      const importedEl = importedDoc.querySelector(`[id="${element_id}"]`);
+      const resultEl = findByAttr(resultDoc, 'id', element_id);
+      const importedEl = findByAttr(importedDoc, 'id', element_id);
 
       if (resultEl && importedEl) {
         // Replace attributes and content
@@ -388,7 +371,7 @@ export async function applyConflictResolutions(options) {
       }
     } else if (resolution === 'manual' && manual_edit) {
       // Apply manual edit
-      const resultEl = resultDoc.querySelector(`[id="${element_id}"]`);
+      const resultEl = findByAttr(resultDoc, 'id', element_id);
       if (resultEl) {
         // Apply manual_edit attributes/properties
         Object.entries(manual_edit).forEach(([key, value]) => {

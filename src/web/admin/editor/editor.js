@@ -3401,44 +3401,35 @@ export function mountEditor(container, ctx) {
         title: 'Import map from sigma file',
         disabled: canWrite ? undefined : '',
         onclick: () => {
-          currentImportDialog = createImportDialog(
-            ctx.graveyard,
-            ctx.graveyardName || 'Graveyard',
-            {
-              onImportStart: () => {
-                console.log('Import started');
-              },
-              onConflicts: (response) => {
-                console.log('Conflicts detected:', response);
-                showConflictResolver(
-                  createConflictResolver(
-                    ctx.graveyard,
-                    response.import_session_id,
-                    response.conflicts,
-                    {
-                      onResolved: (finalResponse) => {
-                        console.log('Import complete:', finalResponse);
-                        document.location.reload();
-                      },
-                      onError: (error) => {
-                        console.error('Conflict resolution error:', error);
-                      },
-                      onCancel: () => {
-                        console.log('Conflict resolution cancelled');
-                      },
-                    },
-                  ),
-                );
-              },
-              onSuccess: (response) => {
-                console.log('Import successful:', response);
-                document.location.reload();
-              },
-              onError: (error) => {
-                console.error('Import error:', error);
-              },
+          currentImportDialog = createImportDialog(base, ctx.graveyardName || 'Graveyard', {
+            onImportStart: () => {
+              console.log('Import started');
             },
-          );
+            onConflicts: (response) => {
+              console.log('Conflicts detected:', response);
+              showConflictResolver(
+                createConflictResolver(base, response.import_session_id, response.conflicts, {
+                  onResolved: (finalResponse) => {
+                    console.log('Import complete:', finalResponse);
+                    document.location.reload();
+                  },
+                  onError: (error) => {
+                    console.error('Conflict resolution error:', error);
+                  },
+                  onCancel: () => {
+                    console.log('Conflict resolution cancelled');
+                  },
+                }),
+              );
+            },
+            onSuccess: (response) => {
+              console.log('Import successful:', response);
+              document.location.reload();
+            },
+            onError: (error) => {
+              console.error('Import error:', error);
+            },
+          });
           document.body.appendChild(currentImportDialog);
           showImportDialog(currentImportDialog);
         },

@@ -1485,7 +1485,7 @@ export function createMapRouter({ pool, storage }) {
 
   // POST /map/import - Import graveyard from .sigma file
   router.post(
-    '/import',
+    `${base}/import`,
     mapRight,
     multer({ storage: multer.memoryStorage(), limits: { fileSize: MAX_SIGMA_BYTES } }).single(
       'sigma_file',
@@ -1521,7 +1521,9 @@ export function createMapRouter({ pool, storage }) {
             sigmaBuffer: req.file.buffer,
             mergeMode: options.merge_mode,
             localSvg: working.svg,
-            localEditLog: await getEditHistory(client, req.graveyard.id, 500),
+            localEditLog: (
+              await getEditHistory(client, { graveyardId: req.graveyard.id, limit: 500 })
+            ).edits,
             parse,
             serialize,
             computeDiff,
@@ -1602,7 +1604,8 @@ export function createMapRouter({ pool, storage }) {
             graveyardId: req.graveyard.id,
             actorSub: req.user.sub,
             action: 'map.import',
-            details: {
+            target: req.params.graveyard,
+            after: {
               merge_mode: options.merge_mode,
               imported_elements: result.newElementCount || result.importedElements,
               file_name: req.file.originalname,
@@ -1625,7 +1628,7 @@ export function createMapRouter({ pool, storage }) {
 
   // POST /map/resolve-conflict - Resolve import conflicts
   router.post(
-    '/resolve-conflict',
+    `${base}/resolve-conflict`,
     mapRight,
     express.json(),
     handle(async (req, res) => {
