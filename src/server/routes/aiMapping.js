@@ -11,7 +11,7 @@ import { HttpError } from '../middleware/errors.js';
 import { listedPrice } from '../ai/prices.js';
 import { PROMPT_VERSION } from '../ai/prompt.js';
 import {
-  abortRunHere,
+  cancelRunHere,
   auditRun,
   ceil4,
   checkLimits,
@@ -342,7 +342,7 @@ export function createAiMappingRouter({ config, pool, storage, reader, logger })
         });
         return rows[0];
       });
-      abortRunHere(id);
+      cancelRunHere(id);
       res.json({ run: runView(row) });
     }),
   );

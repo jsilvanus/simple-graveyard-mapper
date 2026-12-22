@@ -310,6 +310,46 @@ describe('AI mapping API', () => {
     });
   });
 
+  it('cancel lets the requests in flight finish and counts their cost, and sends no more crops', async () => {
+    const wide = await addBackground(3000, 300);
+    let release;
+    reader.state = {
+      ...reader.state,
+      gate: new Promise((resolve) => (release = resolve)),
+      usage: { input_tokens: 1000, output_tokens: 200 },
+    };
+    const callsBefore = reader.calls;
+    const created = await call(
+      'POST',
+      `${base()}/runs`,
+      cookies.mapper,
+      area(wide, { x: 0, y: 0, width: 3000, height: 300 }),
+    );
+    assert.equal(created.status, 201);
+    const runId = created.body.run.id;
+    assert.ok(created.body.run.crops_total > 2, 'the run has more crops than are in flight');
+
+    // Both workers are waiting on the reader before the cancel.
+    for (let i = 0; i < 200 && reader.calls < callsBefore + 2; i += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    }
+    assert.equal(reader.calls, callsBefore + 2);
+
+    const cancelled = await call('POST', `${base()}/runs/${runId}/cancel`, cookies.mapper);
+    assert.equal(cancelled.status, 200);
+    assert.equal(cancelled.body.run.status, 'cancelled');
+
+    reader.state = { ...reader.state, gate: null };
+    release();
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    const final = await call('GET', `${base()}/runs/${runId}`, cookies.mapper);
+    assert.equal(final.body.run.status, 'cancelled');
+    assert.ok(final.body.run.cost_usd > 0, 'the cost of the requests in flight is counted');
+    assert.equal(final.body.run.crops_done, 0);
+    assert.deepEqual(final.body.run.suggestions, []);
+    assert.equal(reader.calls, callsBefore + 2, 'no crop is sent after the cancel');
+  });
+
   describe('limits', () => {
     it('refuses a run whose estimate is over the run limit', async () => {
       const low = await startApp({ env: { AI_MAX_RUN_USD: '0.1' }, aiReader: reader });

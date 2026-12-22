@@ -29,7 +29,10 @@ export const SUGGESTION_RETENTION_DAYS = 90;
 const CONCURRENCY = 2;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-/** Runs this process is executing, by run id, with the controller that cancels them. */
+/**
+ * Runs this process is executing, by run id. `cancelRequested` stops new crops;
+ * `controller` aborts requests in flight, and is used only for failures.
+ */
 const ACTIVE = new Map();
 
 /** @param {number} value rounded up to 4 decimals @returns {number} */
@@ -226,29 +229,32 @@ export function createRunner({ pool, storage, reader, logger }) {
    * }} run
    */
   return function start(run) {
-    const controller = new AbortController();
-    ACTIVE.set(run.runId, controller);
-    execute(run, controller)
+    const entry = { controller: new AbortController(), cancelRequested: false };
+    ACTIVE.set(run.runId, entry);
+    execute(run, entry)
       .catch(() => logger?.error?.({ runId: run.runId, code: 'internal' }, 'AI mapping run failed'))
       .finally(() => ACTIVE.delete(run.runId));
   };
 
   /**
-   * Writes one crop's outcome: its usage, the count, and the merged suggestions.
-   * Returns false when the run is no longer running (cancelled elsewhere).
+   * Writes one crop's outcome. A running run gets its usage, count and merged
+   * suggestions. A cancelled run gets only its usage and cost, since requests
+   * already sent are billed. Returns the run's status as stored: 'running',
+   * 'cancelled', or null when the run is no longer either (ended elsewhere).
    */
   async function saveCrop(run, results, usage, prices) {
     const suggestions = mergeCropResults(results.filter(Boolean));
     return withTenant(pool, run.tenantId, async (client) => {
-      const { rowCount } = await client.query(
+      const { rows } = await client.query(
         `UPDATE ai_mapping_runs
-            SET crops_done = crops_done + 1,
+            SET crops_done = crops_done + CASE WHEN status = 'running' THEN 1 ELSE 0 END,
                 input_tokens = input_tokens + $3,
                 output_tokens = output_tokens + $4,
                 cost_usd = CEIL((cost_usd + $5::numeric) * 10000) / 10000,
-                suggestions = $6::jsonb,
+                suggestions = CASE WHEN status = 'running' THEN $6::jsonb ELSE suggestions END,
                 updated_at = now()
-          WHERE id = $1 AND tenant_id = $2 AND status = 'running'`,
+          WHERE id = $1 AND tenant_id = $2 AND status IN ('running', 'cancelled')
+          RETURNING status`,
         [
           run.runId,
           run.tenantId,
@@ -258,7 +264,7 @@ export function createRunner({ pool, storage, reader, logger }) {
           JSON.stringify(suggestions),
         ],
       );
-      return rowCount === 1;
+      return rows[0]?.status ?? null;
     });
   }
 
@@ -284,7 +290,8 @@ export function createRunner({ pool, storage, reader, logger }) {
     });
   }
 
-  async function execute(run, controller) {
+  async function execute(run, entry) {
+    const { controller } = entry;
     const { plan, source, maxRunUsd, prices } = run;
     /** Per crop, in crop order: the crop and its rows, or null when it gave none. */
     const results = new Array(plan.crops.length).fill(null);
@@ -304,8 +311,11 @@ export function createRunner({ pool, storage, reader, logger }) {
       writes = writes.then(async () => {
         if (writeFailed) return;
         try {
-          const stillRunning = await saveCrop(run, results, usage, prices);
-          if (!stillRunning) {
+          const status = await saveCrop(run, results, usage, prices);
+          if (status === 'cancelled') {
+            entry.cancelRequested = true;
+          } else if (status === null) {
+            // Ended elsewhere (for example as stale): stop without writing the run again.
             stop ??= { status: null, errorCode: null };
             controller.abort();
           }
@@ -321,7 +331,7 @@ export function createRunner({ pool, storage, reader, logger }) {
     const sumInFlight = () => [...inFlight.values()].reduce((sum, v) => sum + v, 0);
 
     async function worker() {
-      while (!stop && !controller.signal.aborted) {
+      while (!stop && !controller.signal.aborted && !entry.cancelRequested) {
         const i = next;
         if (i >= plan.crops.length) return;
         next += 1;
@@ -336,6 +346,8 @@ export function createRunner({ pool, storage, reader, logger }) {
           await save(null);
           continue;
         }
+        // Cancelled while rendering: this crop is not sent, and nothing is written for it.
+        if (entry.cancelRequested) return;
         if (rendered.blank) {
           results[i] = { crop, rows: [] };
           ok += 1;
@@ -392,10 +404,13 @@ export function createRunner({ pool, storage, reader, logger }) {
       stop ??= { status: 'failed', errorCode: 'internal' };
     }
 
-    // Cancelled elsewhere: the canceller has already ended the run and audited it.
+    // Ended elsewhere: the one that ended it has already audited it.
     if (stop?.status === null) return;
     if (stop) return finish(run, stop.status, stop.errorCode);
     if (controller.signal.aborted) return;
+    // Cancelled: the canceller has already ended and audited the run, and the
+    // requests in flight have now been counted.
+    if (entry.cancelRequested) return;
     if (ok === 0) return finish(run, 'failed', lastCode ?? 'unavailable');
     return finish(run, 'done', null);
   }
@@ -431,11 +446,14 @@ export async function clearOldAiSuggestions(
   return cleared;
 }
 
-/** Aborts a run this process is executing. @returns {boolean} whether one was running here */
-export function abortRunHere(runId) {
-  const controller = ACTIVE.get(runId);
-  if (!controller) return false;
-  controller.abort();
+/**
+ * Cancels a run this process is executing. No new crop is sent; requests already
+ * sent are not aborted, so their cost is counted. @returns {boolean} whether one was running here
+ */
+export function cancelRunHere(runId) {
+  const entry = ACTIVE.get(runId);
+  if (!entry) return false;
+  entry.cancelRequested = true;
   return true;
 }
 
