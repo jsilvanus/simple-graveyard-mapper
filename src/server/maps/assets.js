@@ -86,6 +86,33 @@ export async function storeAsset(
 }
 
 /**
+ * A tileset of this graveyard stored from the same file, if every one of its tile
+ * files is still in storage. Only rows of the caller's tenant are considered.
+ */
+async function findReusableTileset(client, storage, { tenantId, graveyardId, sourceSha256 }) {
+  const { rows } = await client.query(
+    `SELECT id, name, width, height, manifest, created_at FROM background_tilesets
+      WHERE tenant_id = $1 AND graveyard_id = $2 AND source_sha256 = $3
+      ORDER BY created_at DESC LIMIT 1`,
+    [tenantId, graveyardId, sourceSha256],
+  );
+  const candidate = rows[0];
+  if (!candidate) return null;
+  const tiles = candidate.manifest?.tiles ?? [];
+  if (tiles.length === 0) return null;
+  const assetIds = [...new Set(tiles.map((tile) => tile.asset))];
+  const { rows: assets } = await client.query(
+    'SELECT id, storage_key FROM assets WHERE tenant_id = $1 AND id = ANY($2::uuid[])',
+    [tenantId, assetIds],
+  );
+  if (assets.length !== assetIds.length) return null;
+  for (const asset of assets) {
+    if (!(await storage.head(asset.storage_key))) return null;
+  }
+  return candidate;
+}
+
+/**
  * Unpacks a `.sigma` archive (ZIP containing `manifest.json` and tile images),
  * stores every tile as a `tile` asset, and records the tileset row.
  *
@@ -100,6 +127,16 @@ export async function storeTileset(
 ) {
   if (buffer.byteLength === 0) throw new HttpError(400, 'The file is empty');
   if (buffer.byteLength > MAX_SIGMA_BYTES) throw new HttpError(413, 'Tileset archive is too large');
+
+  // The same file uploaded again reuses the stored tileset, as long as every
+  // tile file is still in storage. A tileset without a hash is never matched.
+  const sourceSha256 = createHash('sha256').update(buffer).digest('hex');
+  const existing = await findReusableTileset(client, storage, {
+    tenantId,
+    graveyardId,
+    sourceSha256,
+  });
+  if (existing) return { tileset: existing, reused: true };
 
   let entries;
   try {
@@ -176,12 +213,21 @@ export async function storeTileset(
 
   const { rows } = await client.query(
     `INSERT INTO background_tilesets
-       (tenant_id, graveyard_id, name, width, height, manifest, created_by)
-     VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7)
+       (tenant_id, graveyard_id, name, width, height, manifest, created_by, source_sha256)
+     VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7, $8)
      RETURNING id, name, width, height, manifest, created_at`,
-    [tenantId, graveyardId, name, m.width, m.height, JSON.stringify(manifest), userSub],
+    [
+      tenantId,
+      graveyardId,
+      name,
+      m.width,
+      m.height,
+      JSON.stringify(manifest),
+      userSub,
+      sourceSha256,
+    ],
   );
-  return { tileset: rows[0] };
+  return { tileset: rows[0], reused: false };
 }
 
 /**
