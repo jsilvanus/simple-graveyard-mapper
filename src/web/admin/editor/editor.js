@@ -5,6 +5,7 @@
  * draws and forwards pointer events.
  */
 
+import { resolveRowEnds } from '../../../shared/svg/rowEnds.js';
 import {
   centreLine,
   findOverlaps,
@@ -56,7 +57,6 @@ import {
   setEntryEdgeCommand,
   setHeadstoneEdgeCommand,
   setGraveStartEdgeCommand,
-  shortestEdgePair,
 } from '../core/lineOps.js';
 import {
   addBackgroundItemCommand,
@@ -91,7 +91,12 @@ import {
   requestDeviceGPS,
   parseGPS,
 } from '../core/gpsOps.js';
-import { getGraveLayout, generateGravesForRow, loadGraveWidthsFromRow } from '../core/graveOps.js';
+import {
+  getGraveLayout,
+  generateGravesForRow,
+  loadGraveWidthsFromRow,
+  moveGraveDivider,
+} from '../core/graveOps.js';
 import { calculateCascadingUpdates } from '../core/rowCascadeOps.js';
 import { createCanvas, parseForCanvas } from './canvas.js';
 import { createCollaborativeIndicator, highlightUserElement } from './collaborativeIndicators.js';
@@ -1250,17 +1255,17 @@ export function mountEditor(container, ctx) {
         canvas.overlay.append(preview);
       }
       if (selectedShape.getAttribute('data-kind') === 'line') {
-        const defaults = pts.length >= 3 ? shortestEdgePair(pts) : { start: 0, end: 1 };
-        const startIdx = validEdgeIndex(
-          selectedShape.getAttribute('data-start'),
-          pts.length,
-          defaults.start,
-        );
-        const endIdx = validEdgeIndex(
-          selectedShape.getAttribute('data-end'),
-          pts.length,
-          defaults.end === defaults.start ? (defaults.start + 1) % pts.length : defaults.end,
-        );
+        const storedEdge = (name) =>
+          selectedShape.getAttribute(name) === null
+            ? null
+            : Number(selectedShape.getAttribute(name));
+        // The arrow uses the same ends as the graves, so it always matches them.
+        const ends =
+          pts.length >= 3
+            ? resolveRowEnds(pts, storedEdge('data-start'), storedEdge('data-end'))
+            : { start: 0, end: 1 };
+        const startIdx = ends.start;
+        const endIdx = ends.end;
         const cl = centreLine(pts, startIdx, endIdx);
         if (cl) {
           const dirLine = document.createElementNS(NS, 'line');
@@ -1895,14 +1900,8 @@ export function mountEditor(container, ctx) {
       if (!row || d.max <= d.min) return;
       const projection = v.x * d.axis.x + v.y * d.axis.y;
       const total = d.widths.reduce((sum, width) => sum + width, 0);
-      const before = d.widths.slice(0, d.graveIndex).reduce((sum, width) => sum + width, 0);
-      const pair = d.widths[d.graveIndex] + d.widths[d.graveIndex + 1];
-      const cumulative = Math.max(
-        before + 0.15,
-        Math.min(before + pair - 0.15, ((projection - d.min) / (d.max - d.min)) * total),
-      );
-      d.widths[d.graveIndex] = cumulative - before;
-      d.widths[d.graveIndex + 1] = pair - d.widths[d.graveIndex];
+      const target = ((projection - d.min) / (d.max - d.min)) * total;
+      d.widths.splice(0, d.widths.length, ...moveGraveDivider(d.widths, d.graveIndex, target));
       state.graves = getGraveLayout(row, d.widths.length, d.widths).graves;
       d.last = v;
       scheduleOverlayRender();
@@ -2071,7 +2070,7 @@ export function mountEditor(container, ctx) {
         if (rowEl) {
           history.execute(
             setAttributesCommand(doc, state.selectedRow, {
-              'data-grave-widths': state.drag.widths.map((width) => width.toFixed(3)).join(','),
+              'data-grave-widths': state.drag.widths.map((width) => width.toFixed(4)).join(','),
             }),
             doc,
           );
@@ -4601,7 +4600,10 @@ export function mountEditor(container, ctx) {
       edges.push(Math.min(frame.outW - 1, Math.max(edges[edges.length - 1] + 1, line)));
     }
     edges.push(frame.outW);
-    const widths = edges.slice(1).map((e, i) => ((e - edges[i]) / frame.outW).toFixed(4));
+    // Same unit as manual widths: the mean width is 2.1 (see DEFAULT_GRAVE_WIDTH).
+    const widths = edges
+      .slice(1)
+      .map((e, i) => (((e - edges[i]) / frame.outW) * count * 2.1).toFixed(4));
     const before = resolve(doc, rowId)?.getAttribute('data-grave-widths') ?? null;
     commit(
       setAttributesCommand(
@@ -5463,12 +5465,6 @@ export function mountEditor(container, ctx) {
     const graves = generateGravesForRow(rowEl, graveCount, widths);
     state.graves = graves || [];
     scheduleOverlayRender();
-  }
-
-  function validEdgeIndex(value, pointCount, fallback) {
-    if (value === null || String(value).trim() === '') return fallback;
-    const index = Number(value);
-    return Number.isInteger(index) && index >= 0 && index < pointCount ? index : fallback;
   }
 
   // Wire up.

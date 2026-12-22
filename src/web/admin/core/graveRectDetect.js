@@ -386,6 +386,8 @@ export function straightenGray(gray, w, h, origin, u, v, outW, outH) {
 const LINE_GAP_WEIGHT = 2;
 const UNCLEAR_COST = 1.0;
 const MIN_DIVIDER_SHARE = 0.45;
+/** A line must keep at least this share of a typical grave from the start, the end and its neighbours. */
+const MIN_GAP = 0.5;
 
 /**
  * Choose the count-1 inner lines of one row from the divider candidates, all at once.
@@ -409,7 +411,6 @@ export function fitGraveRow(dividers, length, count) {
     .filter((c) => c.strength >= MIN_DIVIDER_SHARE)
     .sort((p, q) => p.x - q.x);
   let b = length / n;
-  let a = 0;
   let chosen = new Array(n).fill(null);
   for (let pass = 0; pass < 3; pass++) {
     chosen = solveLines(cands, n, length, b);
@@ -430,18 +431,25 @@ export function fitGraveRow(dividers, length, count) {
       const denom = m * sxx - sx * sx;
       if (denom !== 0) {
         b = (m * sxy - sx * sy) / denom;
-        a = (sy - b * sx) / m;
       }
     }
   }
+  // Unclear lines sit evenly between the nearest chosen lines; 0 and length are anchors.
   const lines = [];
   const unclear = [];
   for (let j = 1; j < n; j++) {
-    if (chosen[j] != null) lines.push(chosen[j]);
-    else {
-      lines.push(a + b * j);
-      unclear.push(j);
+    if (chosen[j] != null) {
+      lines.push(chosen[j]);
+      continue;
     }
+    unclear.push(j);
+    let lo = j - 1;
+    while (lo > 0 && chosen[lo] == null) lo--;
+    let hi = j + 1;
+    while (hi < n && chosen[hi] == null) hi++;
+    const from = lo === 0 ? 0 : chosen[lo];
+    const to = hi === n ? length : chosen[hi];
+    lines.push(from + ((to - from) * (j - lo)) / (hi - lo));
   }
   return { lines, unclear };
 }
@@ -463,9 +471,11 @@ function solveLines(cands, n, length, b) {
       const startErr = x / b - j;
       let v = cands[k].strength - LINE_GAP_WEIGHT * startErr * startErr - (j - 1) * UNCLEAR_COST;
       let from = null;
+      if (x < MIN_GAP * b * j) continue;
       for (let jp = 1; jp < j; jp++) {
         for (let kp = 0; kp < M; kp++) {
           if (best[jp][kp] === -Infinity || cands[kp].x >= x) continue;
+          if (x - cands[kp].x < MIN_GAP * b * (j - jp)) continue;
           const err = (x - cands[kp].x) / b - (j - jp);
           const score =
             best[jp][kp] +
@@ -488,6 +498,7 @@ function solveLines(cands, n, length, b) {
     for (let k = 0; k < M; k++) {
       if (best[j][k] === -Infinity) continue;
       const x = cands[k].x;
+      if (length - x < MIN_GAP * b * (n - j)) continue;
       const endErr = (length - x) / b - (n - j);
       const total = best[j][k] - LINE_GAP_WEIGHT * endErr * endErr - (n - 1 - j) * UNCLEAR_COST;
       if (total > bestTotal) {

@@ -4,27 +4,47 @@
  */
 
 import { parsePoints } from '../../../shared/svg/geometry.js';
+import { fourSides, resolveRowEnds, rowAxis, sideMidpoint } from '../../../shared/svg/rowEnds.js';
 
 const DEFAULT_GRAVE_WIDTH = 2.1;
-export const PARALLEL_EDGE_ANGLE_TOLERANCE = (0.75 * Math.PI) / 180;
 
-export function normalisePolygonPoints(points) {
+/**
+ * Removes repeated and closing points. Returns the cleaned points and, for each
+ * input point, the index of the cleaned point it became (a dropped closing
+ * point maps to 0), so stored edge indices can follow the same clean-up.
+ */
+export function cleanPointsWithMap(points) {
   const result = [];
+  const map = [];
+  const eps = Number.EPSILON * 100;
   for (const point of points ?? []) {
     const x = Number(point?.x);
     const y = Number(point?.y);
-    if (!Number.isFinite(x) || !Number.isFinite(y)) continue;
+    if (!Number.isFinite(x) || !Number.isFinite(y)) {
+      map.push(-1);
+      continue;
+    }
     const previous = result[result.length - 1];
-    if (previous && Math.hypot(x - previous.x, y - previous.y) <= Number.EPSILON * 100) continue;
+    if (previous && Math.hypot(x - previous.x, y - previous.y) <= eps) {
+      map.push(result.length - 1);
+      continue;
+    }
     result.push({ x, y });
+    map.push(result.length - 1);
   }
   if (
     result.length > 1 &&
-    Math.hypot(result[0].x - result.at(-1).x, result[0].y - result.at(-1).y) <= Number.EPSILON * 100
+    Math.hypot(result[0].x - result.at(-1).x, result[0].y - result.at(-1).y) <= eps
   ) {
+    const dropped = result.length - 1;
     result.pop();
+    for (let i = 0; i < map.length; i++) if (map[i] === dropped) map[i] = 0;
   }
-  return result;
+  return { points: result, map };
+}
+
+export function normalisePolygonPoints(points) {
+  return cleanPointsWithMap(points).points;
 }
 
 function rowPoints(row) {
@@ -34,57 +54,6 @@ function rowPoints(row) {
   return points
     .map((point) => ({ x: Number(point?.x), y: Number(point?.y) }))
     .filter((point) => Number.isFinite(point.x) && Number.isFinite(point.y));
-}
-
-function principalAxis(points) {
-  const origin = {
-    x: points.reduce((sum, p) => sum + p.x, 0) / points.length,
-    y: points.reduce((sum, p) => sum + p.y, 0) / points.length,
-  };
-  let sxx = 0;
-  let syy = 0;
-  let sxy = 0;
-  for (const point of points) {
-    const dx = point.x - origin.x;
-    const dy = point.y - origin.y;
-    sxx += dx * dx;
-    syy += dy * dy;
-    sxy += dx * dy;
-  }
-  const angle = 0.5 * Math.atan2(2 * sxy, sxx - syy);
-  return { x: Math.cos(angle), y: Math.sin(angle) };
-}
-
-function numberingAxis(row, points, axis) {
-  const startValue = row?.getAttribute?.('data-start') ?? row?.['data-start'];
-  const endValue = row?.getAttribute?.('data-end') ?? row?.['data-end'];
-  const start = startValue === null || startValue === '' ? -1 : Number(startValue);
-  const end = endValue === null || endValue === '' ? -1 : Number(endValue);
-  if (
-    !Number.isInteger(start) ||
-    !Number.isInteger(end) ||
-    start < 0 ||
-    end < 0 ||
-    start >= points.length ||
-    end >= points.length ||
-    start === end
-  ) {
-    return axis;
-  }
-  const startMid = {
-    x: (points[start].x + points[(start + 1) % points.length].x) / 2,
-    y: (points[start].y + points[(start + 1) % points.length].y) / 2,
-  };
-  const endMid = {
-    x: (points[end].x + points[(end + 1) % points.length].x) / 2,
-    y: (points[end].y + points[(end + 1) % points.length].y) / 2,
-  };
-  const dx = endMid.x - startMid.x;
-  const dy = endMid.y - startMid.y;
-  const length = Math.hypot(dx, dy);
-  return Number.isFinite(length) && length > Number.EPSILON * 100
-    ? { x: dx / length, y: dy / length }
-    : axis;
 }
 
 function rowAttribute(row, name) {
@@ -113,41 +82,9 @@ function cross(first, second) {
   return first.x * second.y - first.y * second.x;
 }
 
-function dot(first, second) {
-  return first.x * second.x + first.y * second.y;
-}
-
 function edgeLength(points, index) {
   const vector = edgeVector(points, index);
   return Math.hypot(vector.x, vector.y);
-}
-
-function pairKey(first, second) {
-  return Math.min(first, second) === 0 && Math.max(first, second) === 2 ? '02' : '13';
-}
-
-function isOppositePair(first, second) {
-  return (
-    Number.isInteger(first) &&
-    Number.isInteger(second) &&
-    first >= 0 &&
-    second >= 0 &&
-    first !== second &&
-    first < 4 &&
-    second < 4 &&
-    Math.abs(first - second) === 2
-  );
-}
-
-function parallelEdgePair(points, first, second, angleTolerance) {
-  if (!isOppositePair(first, second)) return false;
-  const firstVector = edgeVector(points, first);
-  const secondVector = edgeVector(points, second);
-  const firstLength = Math.hypot(firstVector.x, firstVector.y);
-  const secondLength = Math.hypot(secondVector.x, secondVector.y);
-  if (!(firstLength > 0) || !(secondLength > 0)) return false;
-  const angleError = Math.abs(cross(firstVector, secondVector)) / (firstLength * secondLength);
-  return dot(firstVector, secondVector) < 0 && angleError <= Math.sin(angleTolerance);
 }
 
 /** Return null for a supported convex quadrilateral, otherwise a validation reason. */
@@ -175,68 +112,13 @@ export function quadrilateralValidationError(points) {
 }
 
 /**
- * Identify the row's parallel transverse ends.
- *
- * Explicit numbering metadata wins. Entry/headstone metadata is accepted only
- * when it identifies the geometrically shorter or only parallel edge pair.
- * Otherwise the unique/shorter opposite pair is used. Ambiguous squares return
- * null so callers can retain their existing safe fallback.
+ * The row's start and end edges (see `rowEnds.js`). A stored pair that is
+ * usable always wins; otherwise the ends come from the shape. Kept as a thin
+ * wrapper for callers that need the ends of a single row.
  */
-export function identifyTransverseEdges(row, points, options = {}) {
-  const angleTolerance =
-    Number(options.angleTolerance) > 0
-      ? Number(options.angleTolerance)
-      : PARALLEL_EDGE_ANGLE_TOLERANCE;
+export function identifyTransverseEdges(row, points) {
   if (quadrilateralValidationError(points)) return null;
-
-  const pairs = [
-    [0, 2],
-    [1, 3],
-  ];
-  const parallelPairs = pairs.filter(([first, second]) =>
-    parallelEdgePair(points, first, second, angleTolerance),
-  );
-  const metadataPair = (startName, endName) => {
-    const start = edgeIndex(row, startName);
-    const end = edgeIndex(row, endName);
-    return parallelPairs.some(
-      ([first, second]) =>
-        (start === first && end === second) || (start === second && end === first),
-    )
-      ? { start, end }
-      : null;
-  };
-
-  const numbered = metadataPair('data-start', 'data-end');
-  if (numbered) return { ...numbered, source: 'numbering' };
-
-  const marker = metadataPair('data-entry-edge', 'data-headstone-edge');
-  if (marker) {
-    const markerKey = pairKey(marker.start, marker.end);
-    const markerLength = edgeLength(points, marker.start) + edgeLength(points, marker.end);
-    const other = parallelPairs.find(([first, second]) => pairKey(first, second) !== markerKey);
-    const otherLength = other
-      ? edgeLength(points, other[0]) + edgeLength(points, other[1])
-      : Infinity;
-    const lengthTolerance = Math.max(1, markerLength, otherLength) * 1e-9;
-    if (!other || markerLength <= otherLength + lengthTolerance) {
-      return { ...marker, source: 'markers' };
-    }
-  }
-
-  if (parallelPairs.length === 1) {
-    const [start, end] = parallelPairs[0];
-    return { start, end, source: 'geometry' };
-  }
-  if (parallelPairs.length !== 2) return null;
-
-  const [first, second] = parallelPairs;
-  const firstLength = edgeLength(points, first[0]) + edgeLength(points, first[1]);
-  const secondLength = edgeLength(points, second[0]) + edgeLength(points, second[1]);
-  const lengthTolerance = Math.max(1, firstLength, secondLength) * 1e-9;
-  if (Math.abs(firstLength - secondLength) <= lengthTolerance) return null;
-  const [start, end] = firstLength < secondLength ? first : second;
-  return { start, end, source: 'geometry' };
+  return resolveRowEnds(points, edgeIndex(row, 'data-start'), edgeIndex(row, 'data-end'));
 }
 
 function interpolate(from, to, amount) {
@@ -246,22 +128,7 @@ function interpolate(from, to, amount) {
   };
 }
 
-function parallelStripLayout(row, points, widths) {
-  let edges = identifyTransverseEdges(row, points);
-  if (!edges) return null;
-  if (edges.source === 'geometry') {
-    const fallbackAxis = principalAxis(points);
-    const startMid = interpolate(
-      points[edges.start],
-      points[(edges.start + 1) % points.length],
-      0.5,
-    );
-    const endMid = interpolate(points[edges.end], points[(edges.end + 1) % points.length], 0.5);
-    if ((endMid.x - startMid.x) * fallbackAxis.x + (endMid.y - startMid.y) * fallbackAxis.y < 0) {
-      edges = { ...edges, start: edges.end, end: edges.start };
-    }
-  }
-
+function stripLayout(row, points, edges, widths) {
   const startA = points[edges.start];
   const startB = points[(edges.start + 1) % points.length];
   const endA = points[edges.end];
@@ -366,7 +233,8 @@ function normaliseWidths(widths, count) {
  */
 export function getGraveLayout(row, graveCount, widths = []) {
   const sourcePoints = rowPoints(row);
-  const points = normalisePolygonPoints(sourcePoints);
+  const cleaned = cleanPointsWithMap(sourcePoints);
+  const points = cleaned.points;
   const count = Math.max(1, Math.floor(Number(graveCount) || 1));
   if (points.length < 3) return { graves: [], axis: { x: 1, y: 0 }, min: 0, max: 0 };
   const quadrilateralError = points.length === 4 ? quadrilateralValidationError(points) : null;
@@ -381,16 +249,37 @@ export function getGraveLayout(row, graveCount, widths = []) {
     };
   }
 
-  const axis = numberingAxis(row, sourcePoints, principalAxis(points));
+  const mapEdge = (index) =>
+    Number.isInteger(index) && index >= 0 && index < cleaned.map.length && cleaned.map[index] >= 0
+      ? cleaned.map[index]
+      : index;
+  const ends = resolveRowEnds(
+    points,
+    mapEdge(edgeIndex(row, 'data-start')),
+    mapEdge(edgeIndex(row, 'data-end')),
+  );
+  const resolvedWidths = normaliseWidths(widths, count);
+  const sides = fourSides(points);
+  if (sides) {
+    // Four sides (with or without extra points): strips between the two ends.
+    const quad = sides.corners.map((index) => points[index]);
+    const edges = { start: sides.side[ends.start], end: sides.side[ends.end] };
+    return stripLayout(row, quad, edges, resolvedWidths);
+  }
+
+  // More than four sides: slice across the axis from the start edge to the end edge.
+  const startMid = sideMidpoint(points, ends.start);
+  const endMid = sideMidpoint(points, ends.end);
+  let axis = { x: endMid.x - startMid.x, y: endMid.y - startMid.y };
+  const axisLength = Math.hypot(axis.x, axis.y);
+  axis =
+    axisLength > Number.EPSILON * 100
+      ? { x: axis.x / axisLength, y: axis.y / axisLength }
+      : rowAxis(points);
   const project = (point) => point.x * axis.x + point.y * axis.y;
   const projections = points.map(project);
   const min = Math.min(...projections);
   const max = Math.max(...projections);
-  const resolvedWidths = normaliseWidths(widths, count);
-  const parallelGraves = parallelStripLayout(row, points, resolvedWidths);
-  if (parallelGraves) {
-    return parallelGraves;
-  }
 
   const totalWidth = resolvedWidths.reduce((sum, width) => sum + width, 0);
   let cumulative = 0;
@@ -418,12 +307,6 @@ export function getGraveLayout(row, graveCount, widths = []) {
   return { graves, axis, min, max, widths: resolvedWidths };
 }
 
-/**
- * Generate all grave polygons within a row.
- * @param {any} row
- * @param {number} graveCount
- * @param {number[] | number} [widths]
- */
 export function generateGravesForRow(row, graveCount, widths = []) {
   return getGraveLayout(row, graveCount, Array.isArray(widths) ? widths : []).graves;
 }
@@ -469,9 +352,33 @@ export function loadGraveWidthsFromRow(rowElement, expectedCount = 0) {
     .filter(Boolean)
     .map(Number)
     .filter((value) => Number.isFinite(value) && value > 0);
+  // Widths written before this unit change were shares that sum to about 1: scale
+  // them so that the mean is DEFAULT_GRAVE_WIDTH. Only the ratios matter to the layout.
+  const sum = values.reduce((total, value) => total + value, 0);
+  if (values.length >= 2 && sum <= 1.01) {
+    for (let i = 0; i < values.length; i++)
+      values[i] = values[i] * DEFAULT_GRAVE_WIDTH * values.length;
+  }
   if (expectedCount <= values.length) return values;
   return [
     ...values,
     ...Array.from({ length: expectedCount - values.length }, () => DEFAULT_GRAVE_WIDTH),
   ];
+}
+
+/**
+ * Moves the divider between grave `index` and `index + 1` to `target`, a position
+ * measured along the row in the same units as the widths. Each grave keeps at
+ * least a quarter of the pair, and never less than 0.15, so a pair of small
+ * widths cannot be pushed negative. The sum of the pair is unchanged.
+ */
+export function moveGraveDivider(widths, index, target) {
+  const before = widths.slice(0, index).reduce((sum, width) => sum + width, 0);
+  const pair = widths[index] + widths[index + 1];
+  const minimum = Math.min(0.15, pair / 4);
+  const cumulative = Math.max(before + minimum, Math.min(before + pair - minimum, target));
+  const next = [...widths];
+  next[index] = cumulative - before;
+  next[index + 1] = pair - next[index];
+  return next;
 }

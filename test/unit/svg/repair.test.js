@@ -64,8 +64,8 @@ test('a row without stored ends gets the ends its shape implies, and keeps them'
   const wide = rowDoc(100, 40);
   repairDocument(wide);
   const wideRow = wide.getElementsByTagName('polygon')[0];
-  assert.equal(wideRow.getAttribute('data-start'), '1');
-  assert.equal(wideRow.getAttribute('data-end'), '3');
+  assert.equal(wideRow.getAttribute('data-start'), '3');
+  assert.equal(wideRow.getAttribute('data-end'), '1');
   // Tall rectangle: the horizontal edges 0 and 2 are the short ends.
   const tall = rowDoc(40, 100);
   repairDocument(tall);

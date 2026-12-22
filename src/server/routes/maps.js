@@ -246,12 +246,16 @@ export function createMapRouter({ pool, storage }) {
     handle(async (req, res) => {
       const body = await withTenant(pool, req.tenant.id, async (client) => {
         const working = await findWorking(client, req.graveyard.id);
-        const svg = working ? working.svg : emptyMapSvg();
+        const stored = working ? working.svg : emptyMapSvg();
+        const inspected = inspectStored(stored);
+        // Show the repaired rows (thin-graves repair) so the editor matches the check page.
+        // Drafts with nothing to repair are sent exactly as stored.
+        const svg = inspected.repairs.length ? serialize(inspected.doc) : stored;
         return {
           svg,
           lock_version: working ? working.lock_version : 0,
           base_version_no: working ? working.base_version_no : null,
-          validation: inspectStored(svg).validation,
+          validation: inspected.validation,
           // Multi-user editing: provide metadata about last save
           // so editor can warn if another user has edited recently
           updated_by: working ? working.updated_by : null,

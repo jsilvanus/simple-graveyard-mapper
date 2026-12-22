@@ -21,6 +21,13 @@ import {
   serializePoints,
 } from '../../../shared/svg/curves.js';
 import { getPathPoints } from './geometry.js';
+import { chooseRowEnds, isUsableRowEnds } from '../../../shared/svg/rowEnds.js';
+
+function edgeMidpoint(points, index) {
+  const a = points[index];
+  const b = points[(index + 1) % points.length];
+  return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+}
 import {
   formatRoadCenterline,
   parseRoadEdgeCurves,
@@ -166,7 +173,7 @@ export function insertVertexCommand(doc, ref, edgeIndex, at) {
     ref,
     setPointsCommand(doc, ref, points, 'Lisää kärki'),
     (edge) => (edge <= edgeIndex ? edge : edge + 1),
-    points.length,
+    points,
   );
 }
 
@@ -178,7 +185,7 @@ const ROW_EDGE_ATTRIBUTES = ['data-start', 'data-end', 'data-headstone-edge', 'd
  * `mapEdge(index)` gives the new index of an old edge; `newCount` is the new
  * point count, used to fall back to a valid start/end pair.
  */
-function withRowEdgeRemap(doc, ref, base, mapEdge, newCount) {
+function withRowEdgeRemap(doc, ref, base, mapEdge, newPoints) {
   const element = mustResolve(doc, ref);
   const kind = element.getAttribute('data-kind');
   if ((kind !== 'line' && kind !== 'row') || element.nodeName !== 'polygon') return base;
@@ -190,10 +197,28 @@ function withRowEdgeRemap(doc, ref, base, mapEdge, newCount) {
   }
   const start = Number(changes['data-start'] ?? element.getAttribute('data-start'));
   const end = Number(changes['data-end'] ?? element.getAttribute('data-end'));
-  const bad = (v) => v === null || Number.isNaN(v) || v < 0 || v >= newCount;
-  if (bad(start) || bad(end) || start === end) {
-    changes['data-start'] = '0';
-    changes['data-end'] = String(Math.floor(newCount / 2) % newCount || 1);
+  if (!isUsableRowEnds(newPoints, start, end)) {
+    // The remapped pair is not usable: take the ends from the new shape, oriented
+    // so that the new start lies nearer the old start.
+    const oldPoints = getPoints(element);
+    const oldStartIndex = Number(element.getAttribute('data-start'));
+    const ends = chooseRowEnds(newPoints);
+    let chosen = ends;
+    if (
+      oldPoints.length >= 3 &&
+      Number.isInteger(oldStartIndex) &&
+      oldStartIndex < oldPoints.length
+    ) {
+      const anchor = edgeMidpoint(oldPoints, oldStartIndex);
+      const distance = (edge) => {
+        const m = edgeMidpoint(newPoints, edge);
+        return Math.hypot(m.x - anchor.x, m.y - anchor.y);
+      };
+      if (distance(ends.end) < distance(ends.start)) chosen = { start: ends.end, end: ends.start };
+    }
+    changes['data-start'] = String(chosen.start);
+    changes['data-end'] = String(chosen.end);
+    changes['data-ends'] = 'shape';
   }
   const rowAttrs = setAttributesCommand(doc, ref, changes, base.label);
   return {
@@ -239,7 +264,7 @@ export function deleteVertexCommand(doc, ref, index) {
       if (edge === index) return (index - 1 + newCount) % newCount;
       return edge > index ? edge - 1 : edge;
     },
-    newCount,
+    points,
   );
 }
 
