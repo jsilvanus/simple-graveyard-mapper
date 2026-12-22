@@ -134,10 +134,17 @@ describe('AI mapping by an agent', () => {
     `/api/agent/t/${tenantSlug}/g/${graveyard}/runs/${runId}`;
   const area = (id, rect) => ({ source: { kind: 'asset', id }, rect });
   const WIDE = { x: 0, y: 0, width: 3000, height: 300 };
+  /** The four corners of a box, as an outline. */
+  const rectOutline = ([x0, y0, x1, y1]) => [
+    [x0, y0],
+    [x1, y0],
+    [x1, y1],
+    [x0, y1],
+  ];
   const KNOWN = [
-    { section: 'II', label: '1', box: [1100, 20, 1200, 40] },
-    { section: null, label: null, box: [2000, 100, 2010, 110] },
-    { section: null, label: null, box: [400, 100, 410, 110] },
+    { section: 'II', label: '1', outline: rectOutline([1100, 20, 1200, 40]) },
+    { section: null, label: null, outline: rectOutline([2000, 100, 2010, 110]) },
+    { section: null, label: null, outline: rectOutline([400, 100, 410, 110]) },
   ];
 
   /** Creates an agent run as the mapper. @returns {Promise<{ run, key, text, expires_at }>} */
@@ -171,10 +178,9 @@ describe('AI mapping by an agent', () => {
     assert.equal(res.body?.details, undefined);
   }
 
-  /** Rows as the agent writes them, relative to the crop. */
+  /** Rows as the agent writes them, relative to the crop: a box given as its four corners. */
   const row = (box, extra = {}) => ({
-    box,
-    angle_deg: 0,
+    corners: rectOutline(box),
     graves: 8,
     label: 'II 1',
     number_low: 1,
@@ -209,21 +215,32 @@ describe('AI mapping by an agent', () => {
       assert.equal(refused.status, 403);
     });
 
-    it('rejects known rows with a name, a reversed box, or more than 1000', async () => {
+    it('rejects known rows with a name, an outline of two points, or more than 1000', async () => {
       const named = await admin('POST', `${base()}/agent-runs`, cookies.mapper, {
         ...area(assets.wide, WIDE),
-        known_rows: [{ section: null, label: null, box: [0, 0, 10, 10], name: 'Someone' }],
+        known_rows: [
+          { section: null, label: null, outline: rectOutline([0, 0, 10, 10]), name: 'Someone' },
+        ],
       });
       assert.equal(named.status, 400);
-      const reversed = await admin('POST', `${base()}/agent-runs`, cookies.mapper, {
+      const two = await admin('POST', `${base()}/agent-runs`, cookies.mapper, {
         ...area(assets.wide, WIDE),
-        known_rows: [{ section: null, label: null, box: [10, 0, 0, 10] }],
+        known_rows: [
+          {
+            section: null,
+            label: null,
+            outline: [
+              [0, 0],
+              [10, 0],
+            ],
+          },
+        ],
       });
-      assert.equal(reversed.status, 400);
+      assert.equal(two.status, 400);
       const many = Array.from({ length: 1001 }, () => ({
         section: null,
         label: null,
-        box: [0, 0, 5, 5],
+        outline: rectOutline([0, 0, 5, 5]),
       }));
       const tooMany = await admin('POST', `${base()}/agent-runs`, cookies.mapper, {
         ...area(assets.wide, WIDE),
@@ -356,14 +373,18 @@ describe('AI mapping by an agent', () => {
         key: runs.one.key,
       });
       assert.equal(c0.body.rows.length, 2);
-      assert.deepEqual(c0.body.rows[0], { section: 'II', label: '1', box: [1100, 20, 1200, 40] });
-      assert.deepEqual(c0.body.rows[1].box, [400, 100, 410, 110]);
+      assert.deepEqual(c0.body.rows[0], {
+        section: 'II',
+        label: '1',
+        outline: rectOutline([1100, 20, 1200, 40]),
+      });
+      assert.deepEqual(c0.body.rows[1].outline, rectOutline([400, 100, 410, 110]));
       const c1 = await agent('GET', `${agentPath(runs.one.run.id)}/crops/1/known`, {
         key: runs.one.key,
       });
       assert.equal(c1.body.rows.length, 2);
-      assert.deepEqual(c1.body.rows[0].box, [50, 20, 150, 40]);
-      assert.deepEqual(c1.body.rows[1].box, [950, 100, 960, 110]);
+      assert.deepEqual(c1.body.rows[0].outline, rectOutline([50, 20, 150, 40]));
+      assert.deepEqual(c1.body.rows[1].outline, rectOutline([950, 100, 960, 110]));
     });
 
     it('refuses a crop number that the run does not have, with 404', async () => {
@@ -376,10 +397,10 @@ describe('AI mapping by an agent', () => {
     it('refuses a badly shaped answer with 400 and the paths, and keeps the crop open', async () => {
       const res = await agent('PUT', `${agentPath(runs.one.run.id)}/crops/2`, {
         key: runs.one.key,
-        body: { rows: [{ box: 'x' }] },
+        body: { rows: [{ corners: 'x' }] },
       });
       assert.equal(res.status, 400);
-      assert.ok(res.body.details.some((issue) => issue.path === 'rows.0.box'));
+      assert.ok(res.body.details.some((issue) => issue.path === 'rows.0.corners'));
       const progress = await agent('GET', agentPath(runs.one.run.id), { key: runs.one.key });
       assert.equal(progress.body.crops_done, 0);
     });
@@ -399,7 +420,7 @@ describe('AI mapping by an agent', () => {
           next: first.body.next,
           finished: first.body.finished,
         },
-        { accepted: 1, dropped: 0, crops_done: 1, next: 1, finished: false },
+        { accepted: 1, dropped: [], crops_done: 1, next: 1, finished: false },
       );
 
       const repeated = await agent('PUT', `${agentPath(runs.one.run.id)}/crops/0`, {
@@ -423,7 +444,8 @@ describe('AI mapping by an agent', () => {
       assert.equal(second.body.next, 2);
       const admin1 = await adminRun(runs.one.run.id);
       assert.equal(admin1.suggestions.length, 1, 'the two sightings are one row');
-      assert.equal(admin1.suggestions[0].rect.x0, 1040);
+      assert.deepEqual(Math.min(...admin1.suggestions[0].corners.map(([x]) => x)), 1040);
+      assert.equal(admin1.suggestions[0].rect, undefined);
       assert.equal(admin1.executor, 'agent');
     });
 
@@ -632,7 +654,7 @@ describe('AI mapping by an agent', () => {
       const rows = Array.from({ length: 1000 }, (_, i) => ({
         section: 'Ä'.repeat(20),
         label: 'Ä'.repeat(20),
-        box: [100000 + i, 150000, 100100 + i, 150050],
+        outline: rectOutline([100000 + i, 150000, 100100 + i, 150050]),
       }));
       const body = JSON.stringify({ ...area(assets.wide, WIDE), known_rows: rows });
       assert.ok(Buffer.byteLength(body) > 100 * 1024, 'the body is over the default limit');

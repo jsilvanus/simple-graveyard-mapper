@@ -19,7 +19,8 @@ import {
   createSuggestedRowsCommand,
   keepFewerReasons,
   overlapsExistingRow,
-  roughQuad,
+  pointsOf,
+  boundsOf,
 } from '../core/aiSuggestions.js';
 import {
   beginDrag,
@@ -1179,14 +1180,13 @@ export function createAiMapping(deps) {
   async function analyse(s, target, chosen) {
     const item = target.item;
     const scale = item.scale || 1;
-    const aiRect = {
-      x0: item.dx + s.rect.x0 * scale,
-      y0: item.dy + s.rect.y0 * scale,
-      x1: item.dx + s.rect.x1 * scale,
-      y1: item.dy + s.rect.y1 * scale,
-    };
+    // The server's corners, in map units: this outline is the default for the row.
+    const rough = pointsOf(s.corners).map((p) => ({
+      x: item.dx + p.x * scale,
+      y: item.dy + p.y * scale,
+    }));
+    const aiRect = boundsOf(rough);
     const angle = Number(s.angle_deg) || 0;
-    const rough = roughQuad(aiRect, angle);
     const centre = { x: (aiRect.x0 + aiRect.x1) / 2, y: (aiRect.y0 + aiRect.y1) / 2 };
     if (chosen && !pointInPolygon(centre, chosen.points)) return null;
 
@@ -1229,7 +1229,7 @@ export function createAiMapping(deps) {
       suggestion: s,
       angle,
       firstGrave: s.first_grave,
-      aiRect,
+      aiCorners: rough,
       geo: geoOf(item),
       // The corners as found. Every start and axis is derived from these, never from each other.
       baseCorners: corners.map((p) => ({ x: p.x, y: p.y })),

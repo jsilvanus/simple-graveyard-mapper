@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.27.0
+
+- **AI row suggestions: four corners**: a row is now four corners, not an upright box and an angle. Rows that lean (about 1 degree is common, some 8 to 40) and rows whose long sides are not parallel are read as they are drawn. The answer of an agent or the API, the suggestion, and the known rows of a run all use corners. Rows whose corners leave the crop, are not convex or are too thin are dropped with a reason, which an agent's answer reports. The API prompt is version 2. There are no earlier runs to keep.
+- Merging of crops works on the four corners: two cut-off pieces of a leaning row join into one row that follows its lean, and parallel neighbours that share a long side stay apart.
+- Known rows on the map are sent as their outlines (up to 24 points) instead of boxes, so a leaning row on the map is not matched by a box it does not fill.
+
 ## 0.26.0
 
 - **AI grave mapping with Claude Code or another agent**: a parish can give an area to Claude Code (or another agent with a shell that can view images) instead of the server. The editor shows "Anna Claude Codelle" and a text with the instructions and a key for that one run, valid for 24 hours; the agent reads one crop image at a time and posts the rows it sees. The server merges them as for a server run and the suggestions are shown for review. The agent never changes the map. No server key is needed, the run costs nothing in Sigma, and the rows already on the map in the area are sent to the agent without names. Earlier suggestions of the graveyard are listed in the panel. The admin switch works without a server key. See `docs/ai-mapping.md`.

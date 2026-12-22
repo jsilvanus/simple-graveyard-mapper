@@ -1,10 +1,10 @@
 /**
- * Pure helpers for AI row suggestions: the rough outline of a row from the server's rectangle,
- * the start of numbering at the first grave, the reasons to check a row, overlap tests against
+ * Pure helpers for AI row suggestions: the outline of a row from the server's corners, the start
+ * of numbering at the first grave, the reasons to check a row, overlap tests against
  * the map, and one undoable command that adds all accepted rows. Nothing here touches the page.
  *
- * Corners are four `{ x, y }` points around the row in order. Rectangles from the server are
- * `{ x0, y0, x1, y1 }` in map coordinates.
+ * Corners are four `{ x, y }` points around the row in order. The server sends its corners as
+ * `[x, y]` pairs in background pixels; pointsOf turns them into `{ x, y }`.
  */
 
 import { walkElements } from '../../../shared/svg/xml.js';
@@ -18,10 +18,6 @@ import {
   widthsFromLines,
 } from './graveRectDetect.js';
 
-/** Angles this close to 0 or 90 degrees use the box itself. */
-const AXIS_TOLERANCE_DEG = 2;
-/** Near 45 degrees the rotated solve is singular: |cos 2a| below this uses the box. */
-const DIAGONAL_EPSILON = 0.05;
 /** A row overlaps an existing row when this share of the smaller area is shared. */
 const ROW_OVERLAP_SHARE = 0.25;
 /** Two suggestions are the same row when this share of the smaller area is shared. */
@@ -44,53 +40,30 @@ function foldedAngle(dx, dy) {
   return Math.min(deg, 180 - deg);
 }
 
-function boxCorners(rect) {
-  const { x0, y0, x1, y1 } = rect;
-  return [
-    { x: x0, y: y0 },
-    { x: x1, y: y0 },
-    { x: x1, y: y1 },
-    { x: x0, y: y1 },
-  ];
+/**
+ * The corners the server sent (`[x, y]` pairs, in background pixels) as `{ x, y }` points, in the
+ * same order.
+ *
+ * @param {[number, number][]} corners
+ * @returns {{ x: number, y: number }[]}
+ */
+export function pointsOf(corners) {
+  return corners.map(([x, y]) => ({ x, y }));
 }
 
 /**
- * Four corners of a row from its enclosing box and its tilt. Near 0 or 90 degrees the box itself
- * is the row. Otherwise the rotated rectangle whose bounding box is `rect` is solved:
- * W = L cos a + H sin a and B = L sin a + H cos a, with a = |angle|. The corners run along the
- * long side first (p0 to p1), and the rectangle is rotated by the sign of the angle (clockwise
- * positive, as on screen).
+ * Thickness of a row from its corners: the thinner of the mean length of its short sides and the
+ * distance between its long sides (area over the mean long side). The same measure the server uses.
  *
- * @param {{ x0: number, y0: number, x1: number, y1: number }} rect
- * @param {number} angleDeg tilt of the long side from horizontal, clockwise positive
- * @returns {{ x: number, y: number }[]}
+ * @param {{ x: number, y: number }[]} corners
  */
-export function roughQuad(rect, angleDeg) {
-  const box = boxCorners(rect);
-  const deg = Math.abs(Number(angleDeg));
-  if (!(deg >= AXIS_TOLERANCE_DEG && deg <= 90 - AXIS_TOLERANCE_DEG)) return box;
-  const a = (deg * Math.PI) / 180;
-  const c = Math.cos(a);
-  const s = Math.sin(a);
-  const det = Math.cos(2 * a);
-  if (Math.abs(det) < DIAGONAL_EPSILON) return box;
-  const W = rect.x1 - rect.x0;
-  const B = rect.y1 - rect.y0;
-  const L = (W * c - B * s) / det;
-  const H = (B * c - W * s) / det;
-  if (!(L > 0 && H > 0)) return box;
-  const sign = angleDeg < 0 ? -1 : 1;
-  const ux = c;
-  const uy = sign * s;
-  const vx = -uy;
-  const vy = ux;
-  const cx = (rect.x0 + rect.x1) / 2;
-  const cy = (rect.y0 + rect.y1) / 2;
-  const at = (along, across) => ({
-    x: cx + along * ux + across * vx,
-    y: cy + along * uy + across * vy,
-  });
-  return [at(-L / 2, -H / 2), at(L / 2, -H / 2), at(L / 2, H / 2), at(-L / 2, H / 2)];
+export function quadThickness(corners) {
+  const e = edgeLengths(corners);
+  const pairA = (e[0] + e[2]) / 2;
+  const pairB = (e[1] + e[3]) / 2;
+  const long = Math.max(pairA, pairB);
+  const short = Math.min(pairA, pairB);
+  return Math.min(short, long > 0 ? polygonArea(corners) / long : 0);
 }
 
 /** Edge lengths of a quadrilateral: edge i runs from corner i to corner i + 1. */
@@ -294,7 +267,8 @@ function intersectionOverUnion(a, b) {
   return union > 0 ? inter / union : 0;
 }
 
-function boundsOf(points) {
+/** The smallest box that holds the points, as `{ x0, y0, x1, y1 }`. */
+export function boundsOf(points) {
   const xs = points.map((p) => p.x);
   const ys = points.map((p) => p.y);
   return { x0: Math.min(...xs), y0: Math.min(...ys), x1: Math.max(...xs), y1: Math.max(...ys) };
@@ -306,7 +280,7 @@ function boundsOf(points) {
  *
  * @param {{
  *   suggestion: { graves: number | null, number_low: number | null, number_high: number | null,
- *     first_grave: string, certainty: string, cut_off: boolean, rect: { x0: number, y0: number, x1: number, y1: number } },
+ *     first_grave: string, certainty: string, cut_off: boolean, corners: { x: number, y: number }[] },
  *   corners: { x: number, y: number }[],
  *   cornerConfident: boolean,
  *   dividerCount: number | null,
@@ -336,7 +310,7 @@ export function reviewSuggestion({
     reasons.push('numbers_differ');
   }
   if (!cornerConfident) reasons.push('corners_uncertain');
-  if (corners && iouBelow(corners, suggestion.rect)) reasons.push('corners_moved');
+  if (corners && iouBelow(corners, boundsOf(suggestion.corners))) reasons.push('corners_moved');
   if (suggestion.certainty !== 'high') reasons.push('ai_uncertain');
   if (suggestion.cut_off) reasons.push('cut_off');
   const startOk = FIRST_GRAVE_SIDES.includes(suggestion.first_grave) && startKnown !== false;
@@ -657,10 +631,7 @@ export function chooseOutline({ rough, found, scale = 1 }) {
   if (!found?.confident || !Array.isArray(found.corners) || found.corners.length !== 4) {
     return { corners: copy, cornerConfident: false };
   }
-  const sides = rough.map((p, i) =>
-    Math.hypot(rough[(i + 1) % 4].x - p.x, rough[(i + 1) % 4].y - p.y),
-  );
-  const thicknessBg = Math.min(...sides) / scale;
+  const thicknessBg = quadThickness(rough) / scale;
   const toleranceMap = cornerToleranceBg(thicknessBg) * scale;
   let worst = Infinity;
   for (let shift = 0; shift < 4; shift += 1) {

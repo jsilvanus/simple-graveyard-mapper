@@ -212,7 +212,7 @@ Details and limits are in [AI grave mapping](ai-mapping.md).
 | `GET /runs/:id`                                                                                       | `{ run: { id, status, crops_total, crops_done, estimated_usd, cost_usd, error_code, source, rect, suggestions, created_at } }`. `404` across graveyards and tenants. |
 | `POST /runs/:id/cancel`                                                                               | `{ run }` with status `cancelled`. `409` when the run is not running.                                                                                                |
 
-Suggestions: `{ id, rect: { x0, y0, x1, y1 }, angle_deg, graves, label, number_low, number_high, first_grave, certainty, cut_off }`, in pixels of the background image.
+Suggestions: `{ id, corners: [[x, y], [x, y], [x, y], [x, y]], angle_deg, graves, label, number_low, number_high, first_grave, certainty, cut_off }`, in pixels of the background image. The corners run around the row (either way, any start); `angle_deg` is the tilt of its long sides.
 
 ## Operations
 

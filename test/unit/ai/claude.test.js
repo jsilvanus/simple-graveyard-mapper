@@ -9,8 +9,12 @@ const PNG = Buffer.from('89504e47', 'hex');
 const GOOD_ANSWER = JSON.stringify({
   rows: [
     {
-      box: [100, 100, 400, 140],
-      angle_deg: 0,
+      corners: [
+        [100, 100],
+        [400, 100],
+        [400, 140],
+        [100, 140],
+      ],
       graves: 10,
       label: 'II 12',
       number_low: 1,

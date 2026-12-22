@@ -43,7 +43,12 @@ function key(points) {
 }
 
 function makeItem(base = BASE) {
-  const aiRect = { x0: 0, y0: 0, x1: 2000, y1: 60 };
+  const aiCorners = [
+    { x: 0, y: 0 },
+    { x: 2000, y: 0 },
+    { x: 2000, y: 60 },
+    { x: 0, y: 60 },
+  ];
   return {
     id: 'r1',
     suggestion: {
@@ -53,9 +58,9 @@ function makeItem(base = BASE) {
       first_grave: 'left',
       certainty: 'high',
       cut_off: false,
-      rect: aiRect,
+      corners: aiCorners,
     },
-    aiRect,
+    aiCorners,
     angle: 0,
     firstGrave: 'left',
     baseCorners: base.map((p) => ({ ...p })),

@@ -17,7 +17,8 @@ import {
   overlapsExistingRow,
   overlapsSuggestion,
   reviewSuggestion,
-  roughQuad,
+  pointsOf,
+  quadThickness,
   startAtFirstGrave,
   suggestedRowDirection,
   suggestionWidths,
@@ -35,15 +36,6 @@ const BASE = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 1000" da
   <g data-layer="statues" data-visible-default="true" data-sort="5"/>
   <g data-layer="paths" data-visible-default="true" data-sort="6"/>
 </svg>`;
-
-const area = (points) => {
-  let sum = 0;
-  points.forEach((p, i) => {
-    const q = points[(i + 1) % points.length];
-    sum += p.x * q.y - q.x * p.y;
-  });
-  return Math.abs(sum) / 2;
-};
 
 const bounds = (points) => ({
   x0: Math.min(...points.map((p) => p.x)),
@@ -63,42 +55,52 @@ function rotatedRect(cx, cy, len, h, deg) {
 
 const len = (p, q) => Math.hypot(q.x - p.x, q.y - p.y);
 
-test('roughQuad returns the box for a horizontal, vertical or near-axis row', () => {
-  const rect = { x0: 10, y0: 20, x1: 110, y1: 60 };
-  const box = [
-    { x: 10, y: 20 },
-    { x: 110, y: 20 },
-    { x: 110, y: 60 },
-    { x: 10, y: 60 },
-  ];
-  assert.deepEqual(roughQuad(rect, 0), box);
-  assert.deepEqual(roughQuad(rect, 1.5), box);
-  assert.deepEqual(roughQuad(rect, -1.9), box);
-  assert.deepEqual(roughQuad(rect, 89), box);
-  assert.deepEqual(roughQuad(rect, -90), box);
+test('pointsOf turns the server pairs into points, in order', () => {
+  assert.deepEqual(
+    pointsOf([
+      [1, 2],
+      [3, 4],
+      [5, 6],
+      [7, 8],
+    ]),
+    [
+      { x: 1, y: 2 },
+      { x: 3, y: 4 },
+      { x: 5, y: 6 },
+      { x: 7, y: 8 },
+    ],
+  );
 });
 
-test('roughQuad solves a rotated row whose bounding box is the rect', () => {
-  for (const angle of [6, -11, 30, -25]) {
-    const truth = rotatedRect(300, 300, 400, 60, angle);
-    const rect = bounds(truth);
-    const quad = roughQuad(rect, angle);
-    // Same bounding box, same area, and the long side runs at the given tilt.
-    const q = bounds(quad);
-    assert.ok(Math.abs(q.x0 - rect.x0) < 1e-6 && Math.abs(q.x1 - rect.x1) < 1e-6, `x ${angle}`);
-    assert.ok(Math.abs(q.y0 - rect.y0) < 1e-6 && Math.abs(q.y1 - rect.y1) < 1e-6, `y ${angle}`);
-    assert.ok(Math.abs(area(quad) - 400 * 60) < 1e-4, `area ${angle}`);
-    const long = len(quad[0], quad[1]);
-    assert.ok(Math.abs(long - 400) < 1e-4, `long side ${angle}`);
-    const tilt = (Math.atan2(quad[1].y - quad[0].y, quad[1].x - quad[0].x) * 180) / Math.PI;
-    assert.ok(Math.abs(tilt - angle) < 1e-4, `tilt ${angle} got ${tilt}`);
+test('quadThickness is the thinner of the short sides and the distance between the long sides', () => {
+  for (const deg of [0, 1, 8, 28, -40, 45, 89, -89]) {
+    const quad = rotatedRect(300, 300, 400, 60, deg);
+    assert.ok(Math.abs(quadThickness(quad) - 60) < 1e-6, `thickness at ${deg}`);
   }
 });
 
-test('roughQuad uses the box near 45 degrees, where the solve is singular', () => {
-  const rect = { x0: 0, y0: 0, x1: 100, y1: 100 };
-  assert.equal(roughQuad(rect, 45).length, 4);
-  assert.deepEqual(roughQuad(rect, 45)[1], { x: 100, y: 0 });
+/** A row leaning `deg` with its first grave at `side`: the start corners found by startAtFirstGrave. */
+function startSideOf(deg, first) {
+  const quad = rotatedRect(400, 400, 500, 60, deg);
+  const { corners, known } = startAtFirstGrave(quad, first, deg);
+  assert.equal(known, true, `known at ${deg} ${first}`);
+  // The start side is edge 3 (corner 3 to corner 0) of the oriented corners.
+  return { x: (corners[3].x + corners[0].x) / 2, y: (corners[3].y + corners[0].y) / 2 };
+}
+
+test('the start from the first grave is found for every lean, on the right side', () => {
+  for (const deg of [-40, -28, -8, -1, 0, 1, 8, 28, 40]) {
+    const flat = Math.abs(deg) < 45;
+    const sides = flat ? ['left', 'right'] : ['top', 'bottom'];
+    for (const first of sides) {
+      const start = startSideOf(deg, first);
+      // Compared with the row's centre (400, 400): the start side lies on the named side.
+      if (first === 'left') assert.ok(start.x < 400, `left at ${deg}`);
+      if (first === 'right') assert.ok(start.x > 400, `right at ${deg}`);
+      if (first === 'top') assert.ok(start.y < 400, `top at ${deg}`);
+      if (first === 'bottom') assert.ok(start.y > 400, `bottom at ${deg}`);
+    }
+  }
 });
 
 /** Grave-row corners for a horizontal row of `n` graves, first grave at the left. */
@@ -327,7 +329,12 @@ test('reviewSuggestion: an agreeing, confident suggestion has no reasons', () =>
     first_grave: 'left',
     certainty: 'high',
     cut_off: false,
-    rect: { x0: 100, y0: 100, x1: 500, y1: 160 },
+    corners: [
+      { x: 100, y: 100 },
+      { x: 500, y: 100 },
+      { x: 500, y: 160 },
+      { x: 100, y: 160 },
+    ],
   };
   assert.deepEqual(
     reviewSuggestion({
@@ -349,7 +356,12 @@ test('reviewSuggestion gives each reason in turn', () => {
     first_grave: 'unknown',
     certainty: 'medium',
     cut_off: true,
-    rect: { x0: 0, y0: 0, x1: 50, y1: 50 },
+    corners: [
+      { x: 0, y: 0 },
+      { x: 50, y: 0 },
+      { x: 50, y: 50 },
+      { x: 0, y: 50 },
+    ],
   };
   const result = reviewSuggestion({
     suggestion,
@@ -381,7 +393,12 @@ test('reviewSuggestion uses the divider count when the AI count is null', () => 
     first_grave: 'unknown',
     certainty: 'high',
     cut_off: false,
-    rect: { x0: 100, y0: 100, x1: 500, y1: 160 },
+    corners: [
+      { x: 100, y: 100 },
+      { x: 500, y: 100 },
+      { x: 500, y: 160 },
+      { x: 100, y: 160 },
+    ],
   };
   assert.deepEqual(
     reviewSuggestion({

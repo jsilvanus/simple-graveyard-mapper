@@ -68,7 +68,7 @@ function withMeasurementFreeReasons(current, fresh) {
 /** The fields and reasons of an item as the current measurement and count give them, or null when there is nothing yet. */
 function reviewOf(it, isLabelTaken) {
   const labelTaken = isLabelTaken(it);
-  const suggestion = { ...it.suggestion, rect: it.aiRect };
+  const suggestion = { ...it.suggestion, corners: it.aiCorners };
   const hasSection = Boolean(it.section);
   const typedCount = (it.userCount ?? null) !== null;
   const reasonsFor = (reasons) =>

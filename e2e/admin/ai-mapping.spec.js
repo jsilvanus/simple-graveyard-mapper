@@ -98,10 +98,45 @@ function linesGroup(inner) {
   return `<g data-layer="lines" data-name="Lines" data-visible-default="true" data-sort="1">${inner}</g>`;
 }
 
+/** The four corners of an upright box, as the server sends them: [x, y] pairs. */
+const rectCorners = (x0, y0, x1, y1) => [
+  [x0, y0],
+  [x1, y0],
+  [x1, y1],
+  [x0, y1],
+];
+
+/** Four corners of a row of half-length `hl` and half-thickness `ht`, centred on (cx, cy), tilted `deg`. */
+function leanCorners(cx, cy, hl, ht, deg) {
+  const a = (deg * Math.PI) / 180;
+  const u = [Math.cos(a), Math.sin(a)];
+  const v = [-u[1], u[0]];
+  const at = (p, q) => [cx + p * u[0] + q * v[0], cy + p * u[1] + q * v[1]];
+  return [at(-hl, -ht), at(hl, -ht), at(hl, ht), at(-hl, ht)].map(([x, y]) => [
+    Math.round(x * 10) / 10,
+    Math.round(y * 10) / 10,
+  ]);
+}
+
+/** The folded tilt, in degrees, of the longest side of a polygon of [x, y] points. */
+function longestSideTilt(points) {
+  let best = null;
+  for (let i = 0; i < points.length; i += 1) {
+    const [x0, y0] = points[i];
+    const [x1, y1] = points[(i + 1) % points.length];
+    const len = Math.hypot(x1 - x0, y1 - y0);
+    if (!best || len > best.len) {
+      const deg = (Math.atan2(y1 - y0, x1 - x0) * 180) / Math.PI;
+      best = { len, tilt: Math.min(Math.abs(deg) % 180, 180 - (Math.abs(deg) % 180)) };
+    }
+  }
+  return best.tilt;
+}
+
 /** The suggestion the fake server returns: the synthetic row, in background pixels. */
 const GOOD = {
   id: 'r1',
-  rect: { x0: 40, y0: 60, x1: 960, y1: 220 },
+  corners: rectCorners(40, 60, 960, 220),
   angle_deg: 0,
   graves: CELLS,
   label: '90',
@@ -114,7 +149,7 @@ const GOOD = {
 /** The uneven row of unevenRowImage, its first grave on the right, four graves, label 91. */
 const UNEVEN_RIGHT = {
   id: 'r4',
-  rect: { x0: 40, y0: 60, x1: 840, y1: 220 },
+  corners: rectCorners(40, 60, 840, 220),
   angle_deg: 0,
   graves: 4,
   label: '91',
@@ -127,7 +162,7 @@ const UNEVEN_RIGHT = {
 /** A row on empty paper, unsure in every way: always marked for checking. */
 const DOUBTFUL = {
   id: 'r2',
-  rect: { x0: 40, y0: 5, x1: 960, y1: 45 },
+  corners: rectCorners(40, 5, 960, 45),
   angle_deg: 0,
   graves: 7,
   label: null,
@@ -715,8 +750,7 @@ test.describe.serial('editor: AI grave mapping by Claude Code (agent)', () => {
       data: {
         rows: [
           {
-            box: [40 - x, 60 - y, 960 - x, 220 - y],
-            angle_deg: 0,
+            corners: rectCorners(40 - x, 60 - y, 960 - x, 220 - y),
             graves: CELLS,
             label: '90',
             number_low: 1,
@@ -747,6 +781,66 @@ test.describe.serial('editor: AI grave mapping by Claude Code (agent)', () => {
     expect(repeat.status()).toBe(409);
   });
 
+  test('a leaning row: the accepted row on the map has the corners the agent sent', async ({
+    page,
+    request,
+  }) => {
+    await loginAs(page, 'dev-admin');
+    await publishFixture(page);
+    await switchOn(page);
+    await page.goto(MAP);
+    await page.waitForSelector('[data-role="bg"]');
+    await page.getByRole('button', { name: 'Ehdota rivejä tekoälyllä', exact: true }).click();
+    await drawArea(page);
+    const created = page.waitForRequest(
+      (req) => req.method() === 'POST' && req.url().endsWith('/ai-mapping/agent-runs'),
+    );
+    await page.getByRole('button', { name: 'Anna Claude Codelle', exact: true }).click();
+    const body = (await created).postDataJSON();
+    await expect(page.locator('[data-agent-progress]')).toHaveText('0 / 1 kuvaa luettu.');
+    const { url, key } = addressOf(await agentField(page).inputValue());
+    const auth = { authorization: `Bearer ${key}` };
+    const { width, height } = body.rect;
+    // The row leans 8 degrees about the centre of the crop, inside it: in crop pixels.
+    const sent = leanCorners(width / 2, height / 2, width * 0.4, height * 0.2, 8);
+    const answer = await request.put(`${url}/crops/0`, {
+      headers: auth,
+      data: {
+        rows: [
+          {
+            corners: sent,
+            graves: CELLS,
+            label: '90',
+            number_low: 1,
+            number_high: CELLS,
+            first_grave: 'left',
+            certainty: 'high',
+            cut_off: false,
+          },
+        ],
+      },
+    });
+    expect(answer.status()).toBe(200);
+    await expect(page.getByRole('list', { name: 'Ehdotetut rivit' })).toBeVisible({
+      timeout: 20_000,
+    });
+    await items(page).nth(0).getByRole('button', { name: 'Hyväksy', exact: true }).click();
+    const row = page.locator('.layers [id^="l-A-90-single-"]');
+    await expect(row).toHaveCount(1);
+    const mapPoints = (await row.getAttribute('points'))
+      .trim()
+      .split(/\s+/)
+      .map((pair) => pair.split(',').map(Number));
+    expect(mapPoints).toHaveLength(4);
+    // The map is the background at one scale and offset: every side keeps the same ratio, and the
+    // long side keeps the 8 degree lean of the sent corners.
+    const sides = (pts) =>
+      pts.map((p, i) => Math.hypot(pts[(i + 1) % 4][0] - p[0], pts[(i + 1) % 4][1] - p[1]));
+    const ratios = sides(mapPoints).map((len, i) => len / sides(sent)[i]);
+    for (const ratio of ratios) expect(Math.abs(ratio - ratios[0])).toBeLessThan(0.01 * ratios[0]);
+    expect(Math.abs(longestSideTilt(mapPoints) - 8)).toBeLessThan(0.3);
+  });
+
   test('an earlier agent run is listed and opens with its suggestions', async ({ page }) => {
     await loginAs(page, 'dev-admin');
     await page.goto(MAP);
@@ -754,7 +848,7 @@ test.describe.serial('editor: AI grave mapping by Claude Code (agent)', () => {
     await page.getByRole('button', { name: 'Ehdota rivejä tekoälyllä', exact: true }).click();
     await expect(page.getByRole('heading', { name: 'Aiemmat ehdotukset' })).toBeVisible();
     // The finished run of the first agent test had one suggestion, now on the map.
-    await expect(page.getByText(/1 ehdotusta, Claude Code/)).toBeVisible();
+    await expect(page.getByText(/1 ehdotusta, Claude Code/).first()).toBeVisible();
     await page.getByRole('button', { name: 'Avaa', exact: true }).first().click();
     await expect(page.getByText(/on jo kartalla/)).toBeVisible();
   });
@@ -828,8 +922,7 @@ test.describe.serial('editor: AI grave mapping by Claude Code (agent)', () => {
     return {
       rows: [
         {
-          box: [40 - x, 60 - y, 960 - x, 220 - y],
-          angle_deg: 0,
+          corners: rectCorners(40 - x, 60 - y, 960 - x, 220 - y),
           graves: CELLS,
           label: '90',
           number_low: 1,
@@ -1067,7 +1160,7 @@ test.describe.serial('editor: AI grave mapping by Claude Code (agent)', () => {
     const body = (await created).postDataJSON();
     expect(body.known_rows).toHaveLength(1);
     expect(body.known_rows[0]).toMatchObject({ section: 'A', label: '12' });
-    expect(body.known_rows[0].box).toHaveLength(4);
+    expect(body.known_rows[0].outline).toHaveLength(4);
     await page.getByRole('button', { name: 'Peru ajo', exact: true }).click();
     await expect(page.getByText('Ajo peruttiin.', { exact: false })).toBeVisible();
   });

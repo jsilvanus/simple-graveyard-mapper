@@ -22,13 +22,22 @@ const RECT = { x: 100, y: 100, width: 400, height: 200 };
 const GEO = { dx: 0, dy: 0, scale: 1 };
 
 describe('known rows of an area', () => {
-  it('gives section, label and box of each row that meets the rectangle', () => {
+  it('gives section, label and outline of each row that meets the rectangle', () => {
     const doc = mapWith([
       { section: 'II', label: '12', points: '120,120 300,120 300,140 120,140' },
       { section: 'II', label: '13', points: '600,600 700,600 700,620 600,620' },
     ]);
     assert.deepEqual(knownRowsIn(doc, { rect: RECT, geo: GEO }), [
-      { section: 'II', label: '12', box: [120, 120, 300, 140] },
+      {
+        section: 'II',
+        label: '12',
+        outline: [
+          [120, 120],
+          [300, 120],
+          [300, 140],
+          [120, 140],
+        ],
+      },
     ]);
   });
 
@@ -51,7 +60,31 @@ describe('known rows of an area', () => {
       rect: { x: 0, y: 0, width: 1000, height: 1000 },
       geo: { dx: 20, dy: 20, scale: 2 },
     });
-    assert.deepEqual(rows[0].box, [100, 150, 200, 160]);
+    assert.deepEqual(rows[0].outline, [
+      [100, 150],
+      [200, 150],
+      [200, 160],
+      [100, 160],
+    ]);
+  });
+
+  it('keeps the outline of a leaning row, every point, in background pixels', () => {
+    const doc = mapWith([{ section: 'A', label: '6', points: '120,120 420,150 420,170 120,140' }]);
+    const [row] = knownRowsIn(doc, { rect: RECT, geo: GEO });
+    assert.deepEqual(row.outline, [
+      [120, 120],
+      [420, 150],
+      [420, 170],
+      [120, 140],
+    ]);
+  });
+
+  it('spreads at most 24 points of a long outline evenly over the row', () => {
+    const many = Array.from({ length: 60 }, (_, i) => `${120 + i * 4},${120 + (i % 2)}`).join(' ');
+    const doc = mapWith([{ section: 'A', label: '7', points: many }]);
+    const [row] = knownRowsIn(doc, { rect: RECT, geo: GEO });
+    assert.equal(row.outline.length, 24);
+    assert.deepEqual(row.outline[0], [120, 120]);
   });
 
   it('leaves out a label that is not a row number, and never a name', () => {

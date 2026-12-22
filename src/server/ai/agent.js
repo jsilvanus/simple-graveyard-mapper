@@ -54,39 +54,98 @@ export function bearerKey(header) {
   return KEY_PATTERN.test(key) ? key : null;
 }
 
-const coord = z.number().int().min(0).max(COORD_MAX);
-/** One known row of the map, in background pixels. Nothing else is accepted: no names. */
+const coord = z.number().min(-COORD_MAX).max(COORD_MAX);
+/** One known row of the map: its own outline in background pixels. Nothing else is accepted: no names. */
 export const knownRowSchema = z
   .object({
     section: z.string().max(20).nullable(),
     label: z.string().max(20).nullable(),
-    box: z
-      .tuple([coord, coord, coord, coord])
-      .refine(([x0, y0, x1, y1]) => x1 > x0 && y1 > y0, 'must have x1 > x0 and y1 > y0'),
+    outline: z
+      .array(z.tuple([coord, coord]))
+      .min(3)
+      .max(24),
   })
   .strict();
 export const knownRowsSchema = z.array(knownRowSchema).max(MAX_KNOWN_ROWS);
 
 /**
- * The known rows that meet a crop, as the agent sees them: boxes in crop pixels,
- * clipped to the crop. A row that touches the crop only along an edge is left out.
+ * Whether a polygon meets a rectangle: a vertex or a crossing edge inside it, or the rectangle
+ * lying inside the polygon.
  *
- * @param {{ section: string | null, label: string | null, box: number[] }[]} knownRows
+ * @param {[number, number][]} outline
+ * @param {{ x: number, y: number, width: number, height: number }} rect
+ */
+export function outlineMeets(outline, rect) {
+  const x0 = rect.x;
+  const y0 = rect.y;
+  const x1 = rect.x + rect.width;
+  const y1 = rect.y + rect.height;
+  const inside = ([x, y]) => x > x0 && x < x1 && y > y0 && y < y1;
+  if (outline.some(inside)) return true;
+  for (let i = 0; i < outline.length; i += 1) {
+    const a = outline[i];
+    const b = outline[(i + 1) % outline.length];
+    if (segmentMeetsRect(a, b, { x0, y0, x1, y1 })) return true;
+  }
+  return pointInPolygon([(x0 + x1) / 2, (y0 + y1) / 2], outline);
+}
+
+/** Liang-Barsky test: does the segment touch the rectangle. */
+function segmentMeetsRect([ax, ay], [bx, by], { x0, y0, x1, y1 }) {
+  let t0 = 0;
+  let t1 = 1;
+  const dx = bx - ax;
+  const dy = by - ay;
+  const edges = [
+    [-dx, ax - x0],
+    [dx, x1 - ax],
+    [-dy, ay - y0],
+    [dy, y1 - ay],
+  ];
+  for (const [p, q] of edges) {
+    if (p === 0) {
+      if (q < 0) return false;
+    } else {
+      const r = q / p;
+      if (p < 0) {
+        if (r > t1) return false;
+        if (r > t0) t0 = r;
+      } else {
+        if (r < t0) return false;
+        if (r < t1) t1 = r;
+      }
+    }
+  }
+  return t0 < t1;
+}
+
+/** Even-odd point in polygon. */
+function pointInPolygon([px, py], outline) {
+  let inside = false;
+  for (let i = 0, j = outline.length - 1; i < outline.length; j = i, i += 1) {
+    const [xi, yi] = outline[i];
+    const [xj, yj] = outline[j];
+    if (yi > py !== yj > py && px < ((xj - xi) * (py - yi)) / (yj - yi) + xi) inside = !inside;
+  }
+  return inside;
+}
+
+/**
+ * The known rows that meet a crop, as the agent sees them: outlines in crop pixels, not clipped
+ * (a point may lie outside the crop). A row is listed when its outline meets the crop.
+ *
+ * @param {{ section: string | null, label: string | null, outline: [number, number][] }[]} knownRows
  * @param {{ x: number, y: number, width: number, height: number }} crop
- * @returns {{ section: string | null, label: string | null, box: number[] }[]}
+ * @returns {{ section: string | null, label: string | null, outline: [number, number][] }[]}
  */
 export function knownRowsForCrop(knownRows, crop) {
   const rows = [];
-  for (const { section, label, box } of knownRows) {
-    const x0 = Math.max(box[0], crop.x);
-    const y0 = Math.max(box[1], crop.y);
-    const x1 = Math.min(box[2], crop.x + crop.width);
-    const y1 = Math.min(box[3], crop.y + crop.height);
-    if (x1 <= x0 || y1 <= y0) continue;
+  for (const { section, label, outline } of knownRows) {
+    if (!outlineMeets(outline, crop)) continue;
     rows.push({
       section,
       label,
-      box: [x0 - crop.x, y0 - crop.y, x1 - crop.x, y1 - crop.y],
+      outline: outline.map(([x, y]) => [x - crop.x, y - crop.y]),
     });
   }
   return rows;

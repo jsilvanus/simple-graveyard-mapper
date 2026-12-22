@@ -2,29 +2,26 @@
  * Joins the rows that several overlapping crops report for the same grave row.
  * Pure: no I/O, so every rule is tested directly.
  *
- * Two sightings are the same row when their angles differ by at most 10 degrees,
- * they share enough of the smaller box, and the centre of one lies on the line
- * through the centre of the other, within half the thinner row. The last test
- * is always applied: it keeps apart two parallel rows that overlap along a long
- * side, which a share test alone cannot tell from one row seen twice.
+ * A row is a convex quadrilateral (four corners). Its tilt is the mean direction of its two
+ * long sides and its thickness the thinner of the mean short side and the distance between the
+ * long sides. Two sightings are the same row when their tilts differ by at most 10 degrees, they
+ * share enough of the smaller quad (convex polygon intersection), and the centre of one lies on
+ * the line through the centre of the other, within half the thinner row. The last test is always
+ * applied: it keeps apart two parallel rows that share a long side.
  */
 
-/** Share of the smaller box that two boxes must have in common to be one row. */
+/** Share of the smaller quad that two quads must have in common to be one row. */
 const SAME_ROW_SHARE = 0.6;
-/** Share needed when both sightings are cut off by their crop, whose boxes are partial. */
+/** Share needed when both sightings are cut off by their crop, whose quads are partial. */
 const SAME_ROW_SHARE_CUT_OFF = 0.1;
 const SAME_ROW_ANGLE_DEG = 10;
-/** Thickness outside this range is not believed; the fallback is used instead. */
-const THICKNESS_MIN_PX = 8;
-/** Fallback thickness is at most this many pixels, and at most the box's own sides. */
-const THICKNESS_FALLBACK_MAX_PX = 60;
 const CERTAINTY_RANK = { low: 0, medium: 1, high: 2 };
 
 /**
- * @typedef {{ x0: number, y0: number, x1: number, y1: number }} Rect
+ * @typedef {[number, number]} Point
+ * @typedef {[Point, Point, Point, Point]} Quad
  * @typedef {{
- *   box: [number, number, number, number],
- *   angle_deg: number,
+ *   corners: [number, number][],
  *   graves: number | null,
  *   label: string | null,
  *   number_low: number | null,
@@ -35,7 +32,7 @@ const CERTAINTY_RANK = { low: 0, medium: 1, high: 2 };
  * }} CropRow
  * @typedef {{
  *   id: string,
- *   rect: Rect,
+ *   corners: [number, number][],
  *   angle_deg: number,
  *   graves: number | null,
  *   label: string | null,
@@ -45,16 +42,113 @@ const CERTAINTY_RANK = { low: 0, medium: 1, high: 2 };
  *   certainty: string,
  *   cut_off: boolean,
  * }} Suggestion
+ * @typedef {{ crop: number, row: CropRow, quad: Quad }} Item
  */
 
-/** @param {[number, number, number, number]} box */
-const areaOf = (box) => (box[2] - box[0]) * (box[3] - box[1]);
+const dist = (p, q) => Math.hypot(q[0] - p[0], q[1] - p[1]);
+const centreOf = (quad) => [
+  (quad[0][0] + quad[1][0] + quad[2][0] + quad[3][0]) / 4,
+  (quad[0][1] + quad[1][1] + quad[2][1] + quad[3][1]) / 4,
+];
 
-/** @param {[number, number, number, number]} a @param {[number, number, number, number]} b */
-function intersectionOf(a, b) {
-  const w = Math.min(a[2], b[2]) - Math.max(a[0], b[0]);
-  const h = Math.min(a[3], b[3]) - Math.max(a[1], b[1]);
-  return w > 0 && h > 0 ? w * h : 0;
+/** Signed shoelace area. */
+function signedArea(points) {
+  let sum = 0;
+  for (let i = 0; i < points.length; i += 1) {
+    const [x0, y0] = points[i];
+    const [x1, y1] = points[(i + 1) % points.length];
+    sum += x0 * y1 - x1 * y0;
+  }
+  return sum / 2;
+}
+
+const areaOf = (quad) => Math.abs(signedArea(quad));
+
+/**
+ * The pair of opposite sides that run along the row. Pair 0 is edges 0 and 2 and pair 1 is
+ * edges 1 and 3; the longer pair wins.
+ *
+ * @param {Quad} quad
+ */
+function longPair(quad) {
+  const e = [0, 1, 2, 3].map((i) => dist(quad[i], quad[(i + 1) % 4]));
+  return e[0] + e[2] >= e[1] + e[3] ? 0 : 1;
+}
+
+/**
+ * Tilt of a row from horizontal, clockwise positive, in -90..90: the mean direction of its two
+ * long sides, as a line (89 and -89 are 2 degrees apart).
+ *
+ * @param {Quad} quad
+ */
+export function angleOfQuad(quad) {
+  const pair = longPair(quad);
+  const a = pair;
+  const b = (pair + 2) % 4;
+  // Edge a runs from corner a to a+1; edge b runs the opposite way round, so flip it.
+  const va = [quad[(a + 1) % 4][0] - quad[a][0], quad[(a + 1) % 4][1] - quad[a][1]];
+  const vb = [quad[(b + 1) % 4][0] - quad[b][0], quad[(b + 1) % 4][1] - quad[b][1]];
+  const sign = va[0] * vb[0] + va[1] * vb[1] < 0 ? -1 : 1;
+  const dx = va[0] + sign * vb[0];
+  const dy = va[1] + sign * vb[1];
+  let deg = (Math.atan2(dy, dx) * 180) / Math.PI;
+  if (deg > 90) deg -= 180;
+  if (deg <= -90) deg += 180;
+  return deg;
+}
+
+/**
+ * Thickness of a row: the thinner of the mean short side and the distance between the long sides.
+ *
+ * @param {Quad} quad
+ */
+export function thicknessOfQuad(quad) {
+  const pair = longPair(quad);
+  const shortPairLen =
+    [0, 1, 2, 3]
+      .filter((i) => i % 2 !== pair)
+      .reduce((sum, i) => sum + dist(quad[i], quad[(i + 1) % 4]), 0) / 2;
+  const longPairLen =
+    [0, 1, 2, 3]
+      .filter((i) => i % 2 === pair)
+      .reduce((sum, i) => sum + dist(quad[i], quad[(i + 1) % 4]), 0) / 2;
+  return Math.min(shortPairLen, longPairLen > 0 ? areaOf(quad) / longPairLen : 0);
+}
+
+/**
+ * Intersection of two convex quads, by Sutherland-Hodgman clipping of one by the other.
+ *
+ * @param {Point[]} subject @param {Point[]} clip
+ * @returns {number} area
+ */
+function intersectionArea(subject, clip) {
+  const clockwise = signedArea(clip) < 0;
+  const window = clockwise ? [...clip].reverse() : clip;
+  let output = subject.map((p) => [p[0], p[1]]);
+  for (let i = 0; i < window.length && output.length > 0; i += 1) {
+    const a = window[i];
+    const b = window[(i + 1) % window.length];
+    const inside = (p) => (b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0]) >= 0;
+    const input = output;
+    output = [];
+    for (let j = 0; j < input.length; j += 1) {
+      const cur = input[j];
+      const prev = input[(j + input.length - 1) % input.length];
+      const curIn = inside(cur);
+      const prevIn = inside(prev);
+      if (curIn !== prevIn) {
+        const dx = cur[0] - prev[0];
+        const dy = cur[1] - prev[1];
+        const ex = b[0] - a[0];
+        const ey = b[1] - a[1];
+        const denom = ex * dy - ey * dx;
+        const t = denom === 0 ? 0 : (ex * (a[1] - prev[1]) - ey * (a[0] - prev[0])) / denom;
+        output.push([prev[0] + t * dx, prev[1] + t * dy]);
+      }
+      if (curIn) output.push(cur);
+    }
+  }
+  return output.length >= 3 ? areaOf(output) : 0;
 }
 
 /** Angle difference on a line: 170 and -10 differ by 0. */
@@ -64,12 +158,9 @@ function angleGap(a, b) {
 }
 
 /**
- * Mean of two angles on a line, where 89 and -89 are 2 degrees apart: the mean
- * is 90, not 0. The second angle is moved by 180 degrees to lie within 90 of the
- * first before averaging.
+ * Mean of two angles on a line, where 89 and -89 are 2 degrees apart.
  *
  * @param {number} a @param {number} b degrees
- * @returns {number} degrees
  */
 function meanAxialAngle(a, b) {
   let other = b;
@@ -79,50 +170,19 @@ function meanAxialAngle(a, b) {
 }
 
 /**
- * True thickness of a row from its bounding box and tilt:
- * T = (h*|cos t| - w*|sin t|) / cos 2t. Near 45 degrees that formula is ill
- * conditioned, and a value outside 8..min(w, h) is not believed either; both use
- * min(w, h, 60) instead.
- *
- * @param {[number, number, number, number]} box
- * @param {number} angleDeg
- */
-function thicknessOf(box, angleDeg) {
-  const w = box[2] - box[0];
-  const h = box[3] - box[1];
-  const fallback = Math.min(w, h, THICKNESS_FALLBACK_MAX_PX);
-  const t = angleDeg * (Math.PI / 180);
-  const cos2 = Math.cos(2 * t);
-  if (Math.abs(cos2) < 0.3) return fallback;
-  const value = (h * Math.abs(Math.cos(t)) - w * Math.abs(Math.sin(t))) / cos2;
-  if (!(value >= THICKNESS_MIN_PX && value <= Math.min(w, h))) return fallback;
-  return value;
-}
-
-/**
- * Whether the centre of b lies on the line through the centre of a, along the
- * mean angle of the two rows, within half the thinner of the two rows.
+ * Whether the centre of b lies on the line through the centre of a, along the mean tilt of the
+ * two rows, within half the thinner of the two rows.
  *
  * @param {Item} a @param {Item} b
  */
 function collinear(a, b) {
-  const theta = meanAxialAngle(a.row.angle_deg, b.row.angle_deg) * (Math.PI / 180);
-  const ax = (a.box[0] + a.box[2]) / 2;
-  const ay = (a.box[1] + a.box[3]) / 2;
-  const bx = (b.box[0] + b.box[2]) / 2;
-  const by = (b.box[1] + b.box[3]) / 2;
-  // Distance of b's centre from the line through a's centre with direction theta.
+  const theta = (meanAxialAngle(angleOfQuad(a.quad), angleOfQuad(b.quad)) * Math.PI) / 180;
+  const [ax, ay] = centreOf(a.quad);
+  const [bx, by] = centreOf(b.quad);
   const across = Math.abs(-(bx - ax) * Math.sin(theta) + (by - ay) * Math.cos(theta));
-  const thinner = Math.min(
-    thicknessOf(a.box, a.row.angle_deg),
-    thicknessOf(b.box, b.row.angle_deg),
-  );
+  const thinner = Math.min(thicknessOfQuad(a.quad), thicknessOfQuad(b.quad));
   return across <= thinner / 2;
 }
-
-/**
- * @typedef {{ crop: number, row: CropRow, box: [number, number, number, number] }} Item
- */
 
 /**
  * Whether two items from different crops are the same row.
@@ -131,16 +191,16 @@ function collinear(a, b) {
  */
 function sameRow(a, b) {
   if (a.crop === b.crop) return false;
-  if (angleGap(a.row.angle_deg, b.row.angle_deg) > SAME_ROW_ANGLE_DEG) return false;
+  if (angleGap(angleOfQuad(a.quad), angleOfQuad(b.quad)) > SAME_ROW_ANGLE_DEG) return false;
   const bothCutOff = a.row.cut_off && b.row.cut_off;
-  const share = intersectionOf(a.box, b.box) / Math.min(areaOf(a.box), areaOf(b.box));
-  if (share < (bothCutOff ? SAME_ROW_SHARE_CUT_OFF : SAME_ROW_SHARE)) return false;
+  const share = intersectionArea(a.quad, b.quad) / Math.min(areaOf(a.quad), areaOf(b.quad));
+  if (!(share >= (bothCutOff ? SAME_ROW_SHARE_CUT_OFF : SAME_ROW_SHARE))) return false;
   return collinear(a, b);
 }
 
 /**
- * Keeps the better of two sightings of one row: a row that is not cut off wins,
- * then the higher certainty, then the larger box.
+ * Keeps the better of two sightings of one row: a row that is not cut off wins, then the higher
+ * certainty, then the larger quad.
  *
  * @param {Item} a @param {Item} b
  */
@@ -148,23 +208,38 @@ function better(a, b) {
   if (a.row.cut_off !== b.row.cut_off) return a.row.cut_off ? b : a;
   const rank = CERTAINTY_RANK[b.row.certainty] - CERTAINTY_RANK[a.row.certainty];
   if (rank !== 0) return rank > 0 ? b : a;
-  return areaOf(b.box) > areaOf(a.box) ? b : a;
+  return areaOf(b.quad) > areaOf(a.quad) ? b : a;
 }
 
 /**
- * Joins two cut-off sightings of one row into one row that is still cut off.
+ * Joins two cut-off sightings of one row into one row that is still cut off. The joined quad
+ * keeps the far end edge of each piece as it is, so it follows the lean of both pieces: its
+ * two ends are the end edges of the outer pieces, and its long sides join their outer corners.
  * Its count is unknown, so it is null.
  *
  * @param {Item} a @param {Item} b
  * @returns {Item}
  */
 function join(a, b) {
-  const box = /** @type {[number, number, number, number]} */ ([
-    Math.min(a.box[0], b.box[0]),
-    Math.min(a.box[1], b.box[1]),
-    Math.max(a.box[2], b.box[2]),
-    Math.max(a.box[3], b.box[3]),
-  ]);
+  const theta = (meanAxialAngle(angleOfQuad(a.quad), angleOfQuad(b.quad)) * Math.PI) / 180;
+  const u = [Math.cos(theta), Math.sin(theta)];
+  // Order the two pieces along the row: first is the one whose centre lies lower on u.
+  const along = (q) => centreOf(q)[0] * u[0] + centreOf(q)[1] * u[1];
+  const [first, last] = along(a.quad) <= along(b.quad) ? [a, b] : [b, a];
+  const projU = (p) => p[0] * u[0] + p[1] * u[1];
+  const projV = (p) => -p[0] * u[1] + p[1] * u[0];
+  // The first piece's two corners with the lowest projection on u, and the last piece's two with
+  // the highest, each ordered across the row.
+  const lowEnd = [...first.quad]
+    .sort((p, q) => projU(p) - projU(q))
+    .slice(0, 2)
+    .sort((p, q) => projV(p) - projV(q));
+  const highEnd = [...last.quad]
+    .sort((p, q) => projU(q) - projU(p))
+    .slice(0, 2)
+    .sort((p, q) => projV(p) - projV(q));
+  /** @type {Quad} */
+  const quad = [lowEnd[0], lowEnd[1], highEnd[1], highEnd[0]];
   const lows = [a.row.number_low, b.row.number_low].filter((n) => n !== null);
   const highs = [a.row.number_high, b.row.number_high].filter((n) => n !== null);
   const certainty =
@@ -173,10 +248,10 @@ function join(a, b) {
       : b.row.certainty;
   return {
     crop: a.crop,
-    box,
+    quad: /** @type {Quad} */ (quad.map((p) => [p[0], p[1]])),
     row: {
       ...a.row,
-      box,
+      corners: quad.map((p) => [p[0], p[1]]),
       graves: null,
       label: a.row.label ?? b.row.label,
       number_low: lows.length > 0 ? Math.min(...lows) : null,
@@ -197,19 +272,17 @@ function join(a, b) {
  * @returns {Item}
  */
 function toBackground(row, crop, index) {
-  const box = /** @type {[number, number, number, number]} */ ([
-    row.box[0] + crop.x,
-    row.box[1] + crop.y,
-    row.box[2] + crop.x,
-    row.box[3] + crop.y,
-  ]);
-  return { crop: index, box, row: { ...row, box } };
+  const corners = row.corners.map(([x, y]) => [x + crop.x, y + crop.y]);
+  return {
+    crop: index,
+    quad: /** @type {Quad} */ (corners),
+    row: { ...row, corners },
+  };
 }
 
 /**
- * Merges the rows of all crops into suggestions, sorted top to bottom and then
- * left to right. A join gives graves null, since the count of a cut-off row is
- * not known.
+ * Merges the rows of all crops into suggestions, sorted top to bottom and then left to right. A
+ * join gives graves null, since the count of a cut-off row is not known.
  *
  * @param {{ crop: { x: number, y: number }, rows: CropRow[] }[]} results one entry per crop, in crop order
  * @returns {Suggestion[]}
@@ -232,17 +305,16 @@ export function mergeCropResults(results) {
 
   const sorted = kept
     .map((item) => item.row)
+    .map((row) => ({ row, centre: centreOf(row.corners) }))
     .sort((a, b) => {
-      const ay = (a.box[1] + a.box[3]) / 2;
-      const by = (b.box[1] + b.box[3]) / 2;
-      if (ay !== by) return ay - by;
-      return (a.box[0] + a.box[2]) / 2 - (b.box[0] + b.box[2]) / 2;
+      if (a.centre[1] !== b.centre[1]) return a.centre[1] - b.centre[1];
+      return a.centre[0] - b.centre[0];
     });
 
-  return sorted.map((row, i) => ({
+  return sorted.map(({ row }, i) => ({
     id: `r${i + 1}`,
-    rect: { x0: row.box[0], y0: row.box[1], x1: row.box[2], y1: row.box[3] },
-    angle_deg: row.angle_deg,
+    corners: row.corners.map(([x, y]) => [round1(x), round1(y)]),
+    angle_deg: round1(angleOfQuad(/** @type {Quad} */ (row.corners))),
     graves: row.graves,
     label: row.label,
     number_low: row.number_low,
@@ -252,3 +324,5 @@ export function mergeCropResults(results) {
     cut_off: row.cut_off,
   }));
 }
+
+const round1 = (value) => Math.round(value * 10) / 10;

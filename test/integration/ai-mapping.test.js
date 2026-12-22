@@ -9,8 +9,12 @@ import { cookieFor, makeTenant, startApp, suffix } from './auth-harness.js';
 
 const FAKE_KEY = 'sk-ant-integration-fake-000000000000';
 const ROW = {
-  box: [20, 20, 200, 40],
-  angle_deg: 0,
+  corners: [
+    [20, 20],
+    [200, 20],
+    [200, 40],
+    [20, 40],
+  ],
   graves: 5,
   label: 'II 1',
   number_low: 1,
@@ -238,7 +242,9 @@ describe('AI mapping API', () => {
       assert.equal(run.error_code, null);
       assert.equal(run.suggestions.length, 1);
       assert.equal(run.suggestions[0].id, 'r1');
-      assert.equal(run.suggestions[0].rect.x0, 20);
+      assert.deepEqual(run.suggestions[0].corners, ROW.corners);
+      assert.equal(run.suggestions[0].angle_deg, 0);
+      assert.equal(run.suggestions[0].rect, undefined);
       assert.ok(run.cost_usd > 0);
       assert.equal(run.estimated_usd, EXPECTED_ONE_CROP_USD);
     });

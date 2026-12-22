@@ -54,14 +54,24 @@ date written there, with the source URL). `AI_PRICE_INPUT_USD` and
 ## Runs
 
 A run is started by `POST` and worked in the server process after the response.
-Two crops are sent at a time. Each crop's rows are merged with the rows of the
-neighbouring crops (`src/server/ai/merge.js`). Two sightings are one row when
-their angles differ by at most 10 degrees, they share at least 60 % of the
-smaller box (10 % when both are cut off by their crops), and the centre of one
-lies on the line through the centre of the other along their mean angle, within
-half the thinner of the two rows. The thickness of a row comes from its box and
-tilt. Two cut-off pieces of one row are joined into one row, whose count is
-unknown (`graves` is null).
+Two crops are sent at a time. Each row is four corners (`corners`: `[x, y]` pairs
+in pixels of its crop, around the row in either order), so a leaning row is
+described by its own lines, not an upright box. A row is kept when its corners
+lie inside the crop (a corner up to 5 px outside is clamped; further out the row
+is dropped), it is a convex quadrilateral (a self-crossing input is sorted first),
+and its thickness, the thinner of its mean short side and the distance between its
+long sides, is at least 8 px. A dropped row is reported with a reason (`outside_image`,
+`not_a_quad`, `not_convex`, `too_thin`, `count_invalid`, `too_many`).
+
+Each crop's rows are merged with the rows of the neighbouring crops
+(`src/server/ai/merge.js`). Two sightings are one row when their tilts differ by
+at most 10 degrees, the convex overlap of the two quadrilaterals is at least 60 %
+of the smaller (10 % when both are cut off by their crops), and the centre of one
+lies on the line through the centre of the other along their mean tilt, within
+half the thinner of the two rows. Two parallel rows that share a long side are
+never one row. Two cut-off pieces of one row are joined into one row that keeps
+each outer piece's far end, so it follows the lean of both; three pieces join too.
+The join's count is unknown (`graves` is null).
 
 - `auth` or `rejected` from the provider stops the run as `failed`.
 - Other errors and model refusals or truncations skip that crop. If every crop is
@@ -75,8 +85,8 @@ unknown (`graves` is null).
 
 ## Outline of a suggested row
 
-The editor draws each suggestion from the rectangle and tilt the server gives. This
-rough outline is the default and is what the mapper gets for every suggestion, from
+The editor draws each suggestion from the four corners the server or agent sent.
+This outline is the default and is what the mapper gets for every suggestion, from
 the server or from an agent. The corner finder's corners are used only when the
 finder is confident and each corner is within `max(6, min(15, 0.2 × row thickness))`
 background pixels of the rough corner in the same place. Otherwise the rough outline

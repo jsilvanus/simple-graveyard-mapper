@@ -1,6 +1,6 @@
 /**
- * The rows already on the map that an agent should not report again: their boxes in background
- * pixels, with the section and the printed label only. Names never go here: a label that does
+ * The rows already on the map that an agent should not report again: their own outlines in
+ * background pixels, with the section and the printed label only. Names never go here: a label that does
  * not look like a row number (a short letter group, a number, at most four digits) is left out,
  * and a section label longer than 20 characters is left out. Pure: no page access.
  */
@@ -10,6 +10,8 @@ import { getPoints } from './editOps.js';
 
 /** The most known rows a run may carry (the server refuses more). */
 export const MAX_KNOWN_ROWS = 1000;
+/** The most outline points one known row may carry (the server refuses more). */
+export const MAX_OUTLINE_POINTS = 24;
 const LABEL_PATTERN = /^[\p{L}]{0,2}\s?\d{1,4}\s?[\p{L}]?$/u;
 const SECTION_PATTERN = /^[\p{L}\d][\p{L}\d .-]{0,19}$/u;
 
@@ -29,6 +31,28 @@ function plainSection(value) {
 }
 
 /**
+ * Up to MAX_OUTLINE_POINTS points of a row's outline, evenly spread over its points when it has
+ * more, each rounded to one decimal, in background pixels.
+ *
+ * @param {{x: number, y: number}[]} points map units
+ * @param {{ dx: number, dy: number, scale: number }} geo
+ * @returns {[number, number][]}
+ */
+export function outlineInBackground(points, geo) {
+  const scale = geo.scale || 1;
+  const step = points.length > MAX_OUTLINE_POINTS ? points.length / MAX_OUTLINE_POINTS : 1;
+  const out = [];
+  for (let i = 0; i < MAX_OUTLINE_POINTS && i * step < points.length; i += 1) {
+    const p = points[Math.floor(i * step)];
+    out.push([
+      Math.round(((p.x - geo.dx) / scale) * 10) / 10,
+      Math.round(((p.y - geo.dy) / scale) * 10) / 10,
+    ]);
+  }
+  return out;
+}
+
+/**
  * The rows of the map that meet a rectangle of the active background.
  *
  * @param {any} doc the SVG document
@@ -36,7 +60,7 @@ function plainSection(value) {
  *   rect: { x: number, y: number, width: number, height: number },
  *   geo: { dx: number, dy: number, scale: number },
  * }} input rect in background pixels; geo places the background on the map
- * @returns {{ section: string | null, label: string | null, box: [number, number, number, number] }[]}
+ * @returns {{ section: string | null, label: string | null, outline: [number, number][] }[]}
  */
 export function knownRowsIn(doc, { rect, geo }) {
   const out = [];
@@ -49,11 +73,10 @@ export function knownRowsIn(doc, { rect, geo }) {
     if (points.length < 3) continue;
     const xs = points.map((p) => p.x);
     const ys = points.map((p) => p.y);
-    const x0 = Math.max(0, Math.floor((Math.min(...xs) - geo.dx) / scale));
-    const y0 = Math.max(0, Math.floor((Math.min(...ys) - geo.dy) / scale));
-    const x1 = Math.max(0, Math.ceil((Math.max(...xs) - geo.dx) / scale));
-    const y1 = Math.max(0, Math.ceil((Math.max(...ys) - geo.dy) / scale));
-    if (x1 <= x0 || y1 <= y0) continue;
+    const x0 = (Math.min(...xs) - geo.dx) / scale;
+    const y0 = (Math.min(...ys) - geo.dy) / scale;
+    const x1 = (Math.max(...xs) - geo.dx) / scale;
+    const y1 = (Math.max(...ys) - geo.dy) / scale;
     const meets =
       x1 > rect.x && x0 < rect.x + rect.width && y1 > rect.y && y0 < rect.y + rect.height;
     if (!meets) continue;
@@ -62,7 +85,7 @@ export function knownRowsIn(doc, { rect, geo }) {
       // The printed label when the row has one; a row without it (made before labels, or by a
       // suggestion whose label is the number) is known by its row number.
       label: plainLabel(node.getAttribute('data-line-label') || node.getAttribute('data-line')),
-      box: [x0, y0, x1, y1],
+      outline: outlineInBackground(points, geo),
     });
     if (out.length === MAX_KNOWN_ROWS) break;
   }

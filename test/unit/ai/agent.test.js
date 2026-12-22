@@ -45,42 +45,139 @@ describe('agent keys', () => {
 describe('known rows of a crop', () => {
   const crop = { x: 1000, y: 500, width: 400, height: 300 };
 
-  it('clips a row that crosses the crop edge to the crop, in crop pixels', () => {
-    const rows = knownRowsForCrop(
-      [{ section: 'II', label: '1', box: [900, 520, 1100, 560] }],
-      crop,
-    );
-    assert.deepEqual(rows, [{ section: 'II', label: '1', box: [0, 20, 100, 60] }]);
+  it('keeps a row whose outline crosses the crop, unclipped, in crop pixels', () => {
+    const outline = [
+      [900, 520],
+      [1100, 520],
+      [1100, 560],
+      [900, 560],
+    ];
+    const rows = knownRowsForCrop([{ section: 'II', label: '1', outline }], crop);
+    assert.deepEqual(rows, [
+      {
+        section: 'II',
+        label: '1',
+        outline: [
+          [-100, 20],
+          [100, 20],
+          [100, 60],
+          [-100, 60],
+        ],
+      },
+    ]);
   });
 
-  it('keeps a row inside the crop, shifted to crop pixels', () => {
-    const rows = knownRowsForCrop(
-      [{ section: null, label: null, box: [1100, 600, 1200, 650] }],
-      crop,
-    );
-    assert.deepEqual(rows, [{ section: null, label: null, box: [100, 100, 200, 150] }]);
+  it('shifts a row inside the crop to crop pixels', () => {
+    const outline = [
+      [1100, 600],
+      [1200, 600],
+      [1200, 650],
+    ];
+    const rows = knownRowsForCrop([{ section: null, label: null, outline }], crop);
+    assert.deepEqual(rows, [
+      {
+        section: null,
+        label: null,
+        outline: [
+          [100, 100],
+          [200, 100],
+          [200, 150],
+        ],
+      },
+    ]);
   });
 
-  it('leaves out a row outside the crop and one that touches it only along an edge', () => {
+  it('lists a slanted row whose bounds are wider than its outline', () => {
+    // A thin diagonal from the lower left to the upper right: its outline crosses the crop
+    // corner region even though no vertex is inside it.
+    const diagonal = [
+      [1380, 480],
+      [1420, 480],
+      [1020, 800],
+      [980, 800],
+    ];
+    assert.equal(
+      knownRowsForCrop([{ section: null, label: null, outline: diagonal }], crop).length,
+      1,
+    );
+  });
+
+  it('lists a row that encloses the whole crop', () => {
+    const big = [
+      [0, 0],
+      [3000, 0],
+      [3000, 3000],
+      [0, 3000],
+    ];
+    assert.equal(knownRowsForCrop([{ section: null, label: null, outline: big }], crop).length, 1);
+  });
+
+  it('leaves out a row outside the crop and one whose outline only touches its edge', () => {
     const rows = knownRowsForCrop(
       [
-        { section: null, label: null, box: [0, 0, 100, 100] },
-        { section: null, label: null, box: [1400, 500, 1500, 600] },
-        { section: null, label: null, box: [1100, 200, 1200, 500] },
+        {
+          section: null,
+          label: null,
+          outline: [
+            [0, 0],
+            [100, 0],
+            [100, 100],
+          ],
+        },
+        {
+          section: null,
+          label: null,
+          outline: [
+            [1400, 500],
+            [1500, 500],
+            [1500, 600],
+          ],
+        },
+        {
+          section: null,
+          label: null,
+          outline: [
+            [1100, 200],
+            [1200, 200],
+            [1200, 500],
+          ],
+        },
       ],
       crop,
     );
     assert.deepEqual(rows, []);
   });
 
-  it('accepts the known row schema only with section, label and box', () => {
-    const ok = { section: 'II', label: '1', box: [0, 0, 10, 10] };
+  it('accepts the known row schema only with section, label and an outline of 3 to 24 points', () => {
+    const ok = {
+      section: 'II',
+      label: '1',
+      outline: [
+        [0, 0],
+        [10, 0],
+        [10, 10],
+      ],
+    };
     assert.ok(knownRowSchema.safeParse(ok).success);
     assert.ok(knownRowSchema.safeParse({ ...ok, section: null, label: null }).success);
     assert.equal(knownRowSchema.safeParse({ ...ok, name: 'Someone' }).success, false);
-    assert.equal(knownRowSchema.safeParse({ ...ok, box: [10, 0, 0, 10] }).success, false);
     assert.equal(knownRowSchema.safeParse({ ...ok, label: 'x'.repeat(21) }).success, false);
-    assert.equal(knownRowSchema.safeParse({ ...ok, box: [0.5, 0, 10, 10] }).success, false);
+    assert.equal(
+      knownRowSchema.safeParse({
+        ...ok,
+        outline: [
+          [0, 0],
+          [1, 1],
+        ],
+      }).success,
+      false,
+    );
+    assert.equal(
+      knownRowSchema.safeParse({ ...ok, outline: Array.from({ length: 25 }, (_, i) => [i, i]) })
+        .success,
+      false,
+    );
+    assert.equal(knownRowSchema.safeParse({ ...ok, box: [0, 0, 10, 10] }).success, false);
   });
 });
 

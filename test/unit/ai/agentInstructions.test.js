@@ -4,6 +4,7 @@ import { describe, it } from 'node:test';
 import { agentInstructions } from '../../../src/server/ai/agentInstructions.js';
 import { SHARED_RULES, SYSTEM } from '../../../src/server/ai/prompt.js';
 
+const DIGEST_V2 = '5f26f2bff3d34e59bba43d8c96a6d989abc88334fa076886882eba506db4ba9d';
 const KEY = `sgm_${'A'.repeat(43)}`;
 const RUN_ID = '0b6e6f5a-1c2d-4e3f-8a9b-0c1d2e3f4a5b';
 const text = agentInstructions({
@@ -16,9 +17,9 @@ const text = agentInstructions({
 });
 
 describe('the API prompt', () => {
-  it('is byte-identical to the one before the split (PROMPT_VERSION 1 unchanged)', () => {
+  it('is the shared rules, unchanged by the split (PROMPT_VERSION 2 digest)', () => {
     const digest = createHash('sha256').update(SYSTEM).digest('hex');
-    assert.equal(digest, 'c12b8203385ac9733a5a1f0fcd29018606371a97dbe25e97313a9c7706834f33');
+    assert.equal(digest, DIGEST_V2);
   });
 
   it('contains the shared rules verbatim', () => {
@@ -39,18 +40,18 @@ describe('agent instructions', () => {
 
   it('keeps the key in a header file and sends the four calls with the full address', () => {
     const run = `https://sigma.example/api/agent/t/parish/g/north/runs/${RUN_ID}`;
-    assert.ok(text.includes(`'Authorization: Bearer ${KEY}' > sigma-crops/auth.txt`));
-    assert.ok(text.includes('-H @sigma-crops/auth.txt'));
-    assert.ok(text.includes(`curl -s -H @sigma-crops/auth.txt "${run}"`));
+    assert.ok(text.includes(`'Authorization: Bearer ${KEY}' > auth.txt`));
+    assert.ok(text.includes('-H @auth.txt'));
+    assert.ok(text.includes(`cd sigma-crops && curl -s -H @auth.txt "${run}"`));
     assert.ok(text.includes(`"${run}/crops/N"`));
     assert.ok(text.includes(`"${run}/crops/N/known"`));
-    assert.ok(text.includes('--data-binary @sigma-crops/crop-N.json'));
+    assert.ok(text.includes('--data-binary @crop-N.json'));
     assert.ok(!text.includes('$KEY') && !text.includes('$RUN'), 'no shell variables');
   });
 
   it('uses relative paths only, and never a cd between commands', () => {
     assert.ok(!/(^|\s)\/(tmp|home|root)\//m.test(text));
-    assert.ok(text.includes('a `cd` does not carry over'));
+    assert.ok(/command below starts with `cd sigma-crops &&`/.test(text));
   });
 
   it('tells the agent that a 204 goes back to the run status for the next crop', () => {
@@ -70,6 +71,17 @@ describe('agent instructions', () => {
     assert.ok(text.includes('zoom in'));
   });
 
+  it('tells the agent about corners, outlines, the drop reasons and the drawing check', () => {
+    assert.ok(text.includes('"corners"'));
+    assert.ok(text.includes('outline'));
+    assert.ok(
+      text.includes('outside_image') && text.includes('not_convex') && text.includes('too_thin'),
+    );
+    assert.ok(text.includes('draw the four corners'));
+    assert.ok(!text.includes('"box"'));
+    assert.ok(!text.includes('angle_deg'));
+  });
+
   it('carries the shared crop rules and a full example answer', () => {
     assert.ok(text.includes(SHARED_RULES));
     assert.ok(text.includes('"cut_off": false'));
@@ -79,7 +91,7 @@ describe('agent instructions', () => {
   it('tells the agent what to do on 401 and to delete the scratch folder at the end', () => {
     assert.ok(text.includes('401'));
     assert.ok(text.includes('delete the whole `sigma-crops` folder'));
-    assert.ok(text.includes('never commit the folder'));
+    assert.ok(text.includes('Never commit the folder'));
   });
 
   it('gives no name from a plan, and stays in English', () => {

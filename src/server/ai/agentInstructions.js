@@ -27,18 +27,20 @@ Make only the four calls below. Change nothing else.
 
 - Run address: ${run}
 - Valid until ${expiresAt.toISOString()}.
-- Make a folder named \`sigma-crops\` in the folder you start in. Use the paths
-  \`sigma-crops/...\` in every command: a \`cd\` does not carry over between commands.
-  The commands work in Linux and in Git Bash. Shell variables do not carry over either,
-  so write the full address in each command.
-- Save the key in the folder, as one line, once:
+- Make a folder named \`sigma-crops\` in the folder you start in, and \`cd\` into it. Every
+  command below starts with \`cd sigma-crops &&\`, so it works whatever folder the shell is in.
+  Use relative paths only (\`crop-N.png\`, \`auth.txt\`). Shell variables do not carry over
+  between commands, so write the full run address in each command. The commands work in
+  Linux and in Git Bash.
+- Make the folder and save the key in it, as one line, once:
 
 \`\`\`
-printf '%s\\n' 'Authorization: Bearer ${key}' > sigma-crops/auth.txt
+mkdir -p sigma-crops && cd sigma-crops && printf '%s\\n' 'Authorization: Bearer ${key}' > auth.txt
 \`\`\`
 
-  Every call sends the key with \`-H @sigma-crops/auth.txt\`. Never print the key,
-  never put it in a command line other than this one, and never commit the folder.
+  Every call sends the key with \`-H @auth.txt\`. Never print the key, never put it in
+  a command line other than this one, and never write it into any other file.
+  Never commit the folder: it holds the key.
 
 ## The four calls
 
@@ -47,34 +49,38 @@ Replace N by a crop number. The address and the header are the same in every cal
 1. Run status (crops, which are answered, \`next\`, \`finished\`):
 
 \`\`\`
-curl -s -H @sigma-crops/auth.txt "${run}"
+cd sigma-crops && curl -s -H @auth.txt "${run}"
 \`\`\`
 
 2. One crop image (PNG). Save it, then open it yourself at full size:
 
 \`\`\`
-curl -s -o sigma-crops/crop-N.png -w '%{http_code}' -H @sigma-crops/auth.txt "${run}/crops/N"
+cd sigma-crops && curl -s -o crop-N.png -w '%{http_code}' -H @auth.txt "${run}/crops/N"
 \`\`\`
 
    Status 204 means the crop is blank and is already recorded. Delete the empty
    file it left, and do nothing more for that crop.
 
-3. Known rows of that crop (rows already on the map, boxes in this crop's pixels):
+3. Known rows of that crop: rows already on the map, with their outlines in this
+   crop's pixels (not clipped; a point may lie outside the crop):
 
 \`\`\`
-curl -s -H @sigma-crops/auth.txt "${run}/crops/N/known"
+cd sigma-crops && curl -s -H @auth.txt "${run}/crops/N/known"
 \`\`\`
 
-4. Your answer for that crop. Write the JSON to \`sigma-crops/crop-N.json\` first:
+4. Your answer for that crop. Write the JSON to \`crop-N.json\` first:
 
 \`\`\`
-curl -s -X PUT -H @sigma-crops/auth.txt -H "Content-Type: application/json" \\
-  --data-binary @sigma-crops/crop-N.json "${run}/crops/N"
+cd sigma-crops && curl -s -X PUT -H @auth.txt -H "Content-Type: application/json" \\
+  --data-binary @crop-N.json "${run}/crops/N"
 \`\`\`
 
    The reply gives \`accepted\`, \`dropped\`, \`crops_done\`, \`crops_total\`, \`next\` and
-   \`finished\`. A 400 reply lists the paths that are wrong in \`details\`; correct
-   the JSON and send it again.
+   \`finished\`. \`dropped\` lists each row of your JSON that was not kept, by its index
+   (from 0) in \`rows\`, with a reason: outside_image, not_a_quad, not_convex, too_thin,
+   count_invalid or too_many. A 400 reply lists the paths that are wrong in \`details\`.
+   Correct the JSON for those rows and send the whole crop again: a repeated crop replaces
+   its earlier answer.
 
 ## The loop
 
@@ -82,23 +88,32 @@ curl -s -X PUT -H @sigma-crops/auth.txt -H "Content-Type: application/json" \\
 2. Call 2 for that crop. If the status is 204, the crop is recorded: go back to step 1,
    because call 1 gives the new \`next\`.
 3. Open the image yourself at full size. Look at every grave row; do not guess a count.
-4. Call 3. Skip a row you see that is already among the known rows at the same place,
-   even when your grave count differs from the known one (mention such a difference in
-   the final summary). Write the other rows as JSON and send them with call 4.
-5. Take \`next\` and \`finished\` from the reply of call 4. If not finished, repeat from
+4. Call 3. Skip a row you see that is already among the known rows at the same place: its
+   outline lies on the known one. Do this even when your grave count differs from the
+   known count, and mention such a difference in the final summary. Write the other rows
+   as JSON.
+5. Check the rows (see below), then send the JSON with call 4.
+6. Take \`next\` and \`finished\` from the reply of call 4. If not finished, repeat from
    step 2 with \`next\`.
 
 If a reply says 409 "The run is finished", the run is finished: go to the end.
+
+## Checking the corners
+
+Before you send, check each row, when you have a tool that can draw (Python with Pillow,
+or ImageMagick): draw the four corners over the image as thin lines, open the result,
+enlarge the ends of each row, and correct the corners. One round of correction is normally
+enough. Without such a tool, check the corners against the enlarged picture you read.
 
 ## The rules of a crop
 
 ${SHARED_RULES}
 
-Boxes and all coordinates are in this crop's pixels: the top left of the image is
-[0, 0], and a box must lie inside the image (a little outside is clipped). A row
-that continues past the edge of the crop is drawn to that edge and has
-\`"cut_off": true\`. Do not report a row twice because it shows in two crops; the
-server joins rows seen in neighbouring crops.
+Corners and all coordinates are in this crop's pixels: the top left of the image is
+[0, 0]. A corner may lie a little outside the image (up to 5 pixels); further out, the row
+is dropped. A row that continues past the edge of the crop ends at that edge: its corners
+lie on the edge and it has \`"cut_off": true\`. Do not report a row twice because it shows in
+two crops; the server joins rows seen in neighbouring crops.
 
 ## Rules for this job
 
@@ -110,20 +125,30 @@ and stepped rows, and strips were split or joined wrongly.
 - Report partial, short and stepped rows too. Give them certainty low rather than leaving them out.
 - When cells are hard to count, zoom in: crop and enlarge the PNG with a tool you have
   (for example Python with Pillow, or ImageMagick if it is installed), and read the
-  enlarged picture. Give the box in the original image's pixels, not the enlarged ones.
+  enlarged picture. Give the corners in the original image's pixels, not the enlarged ones.
 
 ## The answer
 
-The answer is one JSON object. An image with no rows has \`"rows": []\`.
+The answer is one JSON object. An image with no rows has \`"rows": []\`. The example has
+two rows: the first leans about 8 degrees, the second about 1 degree.
 
 \`\`\`json
 {
   "rows": [
     {
-      "box": [120, 40, 860, 92],
-      "angle_deg": 0,
+      "corners": [[120.0, 400.0], [813.2, 497.4], [804.9, 556.8], [111.7, 459.4]],
+      "graves": 10,
+      "label": "II",
+      "number_low": 1,
+      "number_high": 10,
+      "first_grave": "left",
+      "certainty": "high",
+      "cut_off": false
+    },
+    {
+      "corners": [[120.0, 120.0], [819.9, 132.2], [818.9, 192.2], [118.9, 180.0]],
       "graves": 12,
-      "label": "II 1",
+      "label": "I",
       "number_low": 1,
       "number_high": 12,
       "first_grave": "left",
@@ -134,10 +159,10 @@ The answer is one JSON object. An image with no rows has \`"rows": []\`.
 }
 \`\`\`
 
-Every field is required. \`angle_deg\` is a number, \`graves\` an integer, \`label\`,
-\`number_low\` and \`number_high\` are a string, an integer or null, \`first_grave\` is
-one of left, right, top, bottom, unknown, and \`certainty\` is one of high, medium, low.
-Use null for a label or number you cannot read. Do not add other fields.
+Every field is required. \`corners\` is a list of four points, each [x, y] with numbers.
+\`graves\` is an integer, \`label\`, \`number_low\` and \`number_high\` are a string, an integer
+or null, \`first_grave\` is one of left, right, top, bottom, unknown, and \`certainty\` is one
+of high, medium, low. Use null for a label or number you cannot read. Do not add other fields.
 
 ## Rules for you
 
@@ -146,7 +171,7 @@ Use null for a label or number you cannot read. Do not add other fields.
 - If a call answers 401, stop at once and tell the person that the text has expired
   or was replaced, and that they should make a new text in Sigma.
 - When the run is finished, or you have stopped, delete the whole \`sigma-crops\` folder
-  (it holds the key, the images and the answers).
+  (it holds the key, the images and the answers). Go back to the parent folder first.
 - End with a short summary for the person: how many rows you posted, how many crops
   you answered, how many known rows you skipped with a different count, and which rows
   you are not sure of (certainty low, or cut off).
