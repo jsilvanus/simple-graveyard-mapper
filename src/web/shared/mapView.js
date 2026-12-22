@@ -29,7 +29,7 @@ export const ZOOM_STEP = 1.25;
 const WHEEL_STEP = 1.15;
 const FIT_PADDING_RATIO = 0.1;
 /** Grave marker radius as a share of the map's larger side. */
-const GRAVE_MARKER_RATIO = 0.006;
+const GRAVE_MARKER_RATIO = 0.012;
 
 /** Constructed stylesheets per root, so mounting twice does not add copies. */
 const adopted = new WeakMap();
@@ -349,6 +349,8 @@ export async function mountMapView(container, options) {
     marker.setAttribute('cx', String(result.point.x));
     marker.setAttribute('cy', String(result.point.y));
     marker.setAttribute('r', String(r));
+    marker.setAttribute('stroke-width', String(r * 0.3));
+    if (estimated) marker.setAttribute('stroke-dasharray', `${r * 0.5} ${r * 0.35}`);
     const title = doc.createElementNS(SVG_NS, 'title');
     title.textContent = estimated ? t('search.estimated') : t('search.marker');
     marker.appendChild(title);
@@ -402,6 +404,8 @@ export async function mountMapView(container, options) {
       text.setAttribute('x', String(pole.x));
       text.setAttribute('y', String(pole.y + 0.36 * fontSize));
       text.setAttribute('font-size', String(fontSize));
+      text.setAttribute('font-weight', '700');
+      text.setAttribute('stroke-width', String(fontSize * 0.14));
       text.textContent = name;
       group.appendChild(text);
     }
