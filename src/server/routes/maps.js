@@ -930,7 +930,7 @@ export function createMapRouter({ pool, storage }) {
       if (!req.file) throw new HttpError(400, 'A file field named "file" is required');
       const rawName = typeof req.file.originalname === 'string' ? req.file.originalname : '';
       const defaultName = rawName.replace(/\.sigma$/i, '').trim() || 'Tileset';
-      const tileset = await withTenant(pool, req.tenant.id, async (client) => {
+      const { tileset, reused } = await withTenant(pool, req.tenant.id, async (client) => {
         const stored = await storeTileset(client, {
           tenantId: req.tenant.id,
           graveyardId: req.graveyard.id,
@@ -953,10 +953,11 @@ export function createMapRouter({ pool, storage }) {
             tile_count: stored.tileset.manifest?.tiles?.length ?? 0,
           },
         });
-        return stored.tileset;
+        return { tileset: stored.tileset, reused: stored.reused };
       });
       const cleanup = await cleanUpMissingBackgrounds(req);
-      res.status(201).json({ tileset, cleanup });
+      // 200 when the same file was already stored, so nothing new was created.
+      res.status(reused ? 200 : 201).json({ tileset, reused, cleanup });
     }),
   );
 
