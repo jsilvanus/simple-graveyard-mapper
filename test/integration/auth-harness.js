@@ -28,9 +28,9 @@ export function freePort() {
 /**
  * Starts the real Express app on a free port, connected as the RLS-enforced app role.
  *
- * @param {{ env?: Record<string, string> }} [options]
+ * @param {{ env?: Record<string, string>, aiReader?: object }} [options]
  */
-export async function startApp({ env = {} } = {}) {
+export async function startApp({ env = {}, aiReader } = {}) {
   const port = await freePort();
   const base = `http://127.0.0.1:${port}`;
   // Each app instance gets its own asset directory, removed on close().
@@ -51,6 +51,7 @@ export async function startApp({ env = {} } = {}) {
     pool,
     logger: createLogger(process.env.SIGMA_TEST_LOG ?? 'silent'),
     metrics: createMetrics(),
+    aiReader,
   });
   const server = await new Promise((resolve) => {
     const listening = app.listen(port, '127.0.0.1', () => resolve(listening));

@@ -840,4 +840,22 @@ export const strings = {
   'theme.system': 'System',
   'theme.light': 'Ljus',
   'theme.dark': 'Mörk',
+  'aiMapping.admin.title': 'AI-kartläggning',
+  'aiMapping.admin.hint':
+    'AI-kartläggning läser gravraderna i kartbilden och föreslår dem på kartan. Kartbilder skickas till en extern AI-tjänst (Anthropic, Claude).',
+  'aiMapping.admin.sendsImages':
+    'Bilderna skickas först när någon startar en körning, och bara från det valda området.',
+  'aiMapping.admin.retention': 'Tjänsten kan spara bilderna i högst 30 dagar.',
+  'aiMapping.admin.noRecords': 'Gravuppgifter eller namn från Sigma skickas inte.',
+  'aiMapping.admin.checkMap':
+    'En skannad karta kan ha namn skrivna på sig. Kontrollera kartan innan du kör.',
+  'aiMapping.admin.costs': 'Varje körning kostar pengar. Kostnaden visas innan körningen startar.',
+  'aiMapping.admin.notSetUp':
+    'AI-kartläggning har inte tagits i bruk på den här servern. Tjänstens nyckel är inte angiven.',
+  'aiMapping.admin.limits':
+    'En körning kan kosta högst {maxRun} USD och en månad högst {monthly} USD.',
+  'aiMapping.admin.enabled': 'Tillåt AI-kartläggning för den här församlingen',
+  'aiMapping.admin.save': 'Spara',
+  'aiMapping.admin.saved': 'Sparat.',
+  'aiMapping.admin.failed': 'Det gick inte att spara.',
 };

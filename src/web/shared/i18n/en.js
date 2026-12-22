@@ -840,4 +840,21 @@ export const strings = {
   'theme.system': 'System',
   'theme.light': 'Light',
   'theme.dark': 'Dark',
+  'aiMapping.admin.title': 'AI mapping',
+  'aiMapping.admin.hint':
+    'AI mapping reads the grave rows from the map image and suggests them on the map. Map images are sent to an outside AI service (Anthropic, Claude).',
+  'aiMapping.admin.sendsImages':
+    'Images are sent only when someone starts a run, and only from the chosen area.',
+  'aiMapping.admin.retention': 'The service may keep the images for up to 30 days.',
+  'aiMapping.admin.noRecords': 'No grave records or names from Sigma are sent.',
+  'aiMapping.admin.checkMap':
+    'A scanned map may have names written on it. Check the map before you run it.',
+  'aiMapping.admin.costs': 'Each run costs money. The cost is shown before the run starts.',
+  'aiMapping.admin.notSetUp':
+    'AI mapping has not been set up on this server. The service key is not set.',
+  'aiMapping.admin.limits': 'A run may cost up to {maxRun} USD and a month up to {monthly} USD.',
+  'aiMapping.admin.enabled': 'Allow AI mapping for this parish',
+  'aiMapping.admin.save': 'Save',
+  'aiMapping.admin.saved': 'Saved.',
+  'aiMapping.admin.failed': 'Saving failed.',
 };
