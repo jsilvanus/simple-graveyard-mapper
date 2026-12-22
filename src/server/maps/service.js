@@ -1,5 +1,5 @@
 import { index, diff as diffDocuments, parse, serialize } from '../../shared/svg/index.js';
-import { addGraveShapes } from '../../shared/svg/graveShapes.js';
+import { addGraveShapes, removeGraveShapes } from '../../shared/svg/graveShapes.js';
 import { HttpError } from '../middleware/errors.js';
 import { emptyMapSvg, inspectStored, prepareSvg, sha256Hex } from './documents.js';
 import { computeDiff } from './svgDiff.js';
@@ -333,7 +333,8 @@ async function loadSvg(client, graveyardId, ref) {
   const versionNo = typeof ref === 'string' ? Number(ref.slice('version:'.length)) : ref;
   const version = await findVersion(client, graveyardId, versionNo);
   if (!version) throw new HttpError(404, `Version ${versionNo} not found`);
-  return version.svg;
+  // Diffs compare the maps as staff edit them, so derived grave shapes are left out.
+  return withoutGraveShapes(version.svg);
 }
 
 /**
@@ -362,6 +363,18 @@ export async function diffRefsWithMap(client, graveyardId, from, to) {
  * @param {import('pg').PoolClient} client
  * @param {{ tenantId: string, graveyardId: string, userSub: string, versionNo: number }} input
  */
+/**
+ * A published version carries the derived grave shapes. The working copy never
+ * does, so they are taken out before a version becomes the working copy.
+ * @param {string} text
+ * @returns {string}
+ */
+function withoutGraveShapes(text) {
+  const doc = parse(text);
+  removeGraveShapes(doc);
+  return serialize(doc);
+}
+
 export async function rollbackToVersion(client, { tenantId, graveyardId, userSub, versionNo }) {
   const version = await findVersion(client, graveyardId, versionNo);
   if (!version) throw new HttpError(404, `Version ${versionNo} not found`);
@@ -369,7 +382,7 @@ export async function rollbackToVersion(client, { tenantId, graveyardId, userSub
     tenantId,
     graveyardId,
     userSub,
-    svg: version.svg,
+    svg: withoutGraveShapes(version.svg),
     baseVersionNo: versionNo,
   });
 }
