@@ -94,6 +94,10 @@ export const MAP_VIEW_CSS = `
 .sm-grave-marker { fill: #b3261e; stroke: #ffffff; stroke-width: 0.2px; }
 .sm-grave-estimated { fill: #ffffff; stroke: #b3261e; stroke-width: 0.35px; stroke-dasharray: 0.8 0.5; }
 .sm-grave-label { fill: #1c1b1f; paint-order: stroke; stroke: #ffffff; stroke-width: 0.5px; }
+/* Stepped mode: the grave is shown but not yet picked out, and the simple map hides the lines. */
+.sm-grave-pending { fill: #ffffff; stroke: #1c1b1f; stroke-width: 0.3px; }
+.sm-simple [data-kind="line"], .sm-simple [data-kind="row"] { display: none; }
+.sm-section-number { fill: #1c1b1f; text-anchor: middle; dominant-baseline: central; paint-order: stroke; stroke: #ffffff; stroke-width: 0.4px; pointer-events: none; }
 .sm-search { display: grid; gap: 0.75rem; margin-bottom: 1rem; }
 .sm-search form { display: grid; gap: 0.5rem; }
 .sm-search label { display: grid; gap: 0.25rem; font-size: 0.9rem; }

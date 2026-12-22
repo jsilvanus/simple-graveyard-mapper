@@ -195,6 +195,8 @@ export async function mountMapView(container, options) {
     tap: null,
     lastClick: null,
     grave: null,
+    /** @type {{ index: number } | null} the stepped presentation, when it is on */
+    stepper: null,
     graveNodes: [],
     graveRows: [],
     pointers: new Map(),
@@ -303,47 +305,202 @@ export async function mountMapView(container, options) {
     clearGraveDrawing();
     if (!result) return;
     const rows = findTargets(svg, { section: String(result.section), line: String(result.line) });
-    for (const node of rows) node.classList.add('sm-hl');
-    state.graveRows = rows;
-    const nodes = [...rows];
-    if (result.point && state.base) {
-      const estimated = result.point_kind === 'estimated';
-      const r = Math.max(state.base.w, state.base.h) * GRAVE_MARKER_RATIO;
-      const marker = doc.createElementNS(SVG_NS, 'circle');
-      marker.setAttribute(
-        'class',
-        estimated ? 'sm-grave-marker sm-grave-estimated' : 'sm-grave-marker',
-      );
-      marker.setAttribute('cx', String(result.point.x));
-      marker.setAttribute('cy', String(result.point.y));
-      marker.setAttribute('r', String(r));
-      const title = doc.createElementNS(SVG_NS, 'title');
-      title.textContent = estimated ? t('search.estimated') : t('search.marker');
-      marker.appendChild(title);
-      svg.appendChild(marker);
-      state.graveNodes.push(marker);
-      nodes.push(marker);
-      if (estimated) {
-        const label = doc.createElementNS(SVG_NS, 'text');
-        label.setAttribute('class', 'sm-grave-label');
-        label.setAttribute('x', String(result.point.x + r * 1.2));
-        label.setAttribute('y', String(result.point.y));
-        label.setAttribute('font-size', String(r * 1.6));
-        label.textContent = t('search.estimated');
-        svg.appendChild(label);
-        state.graveNodes.push(label);
-      }
-    }
+    const sections = sectionNodes(String(result.section));
+    const highlighted = [...sections, ...rows];
+    for (const node of highlighted) node.classList.add('sm-hl');
+    state.graveRows = highlighted;
+    const nodes = [...rows, ...addMarker(result, '')];
     if (zoom && nodes.length > 0) zoomToNodes(nodes);
+  };
+
+  /** The section shapes of one section name. */
+  const sectionNodes = (section) =>
+    Array.from(svg.querySelectorAll('[data-kind="section"]')).filter(
+      (node) => node.getAttribute('data-section') === section,
+    );
+
+  /** Grave lines of one section and line, both sides, without the section shape. */
+  const lineNodes = (result) =>
+    findTargets(svg, { section: String(result.section), line: String(result.line) }).filter(
+      (node) => node.getAttribute('data-kind') !== 'section',
+    );
+
+  /**
+   * Draws the grave point of a locate result. An estimated point is marked as
+   * such. `extraClass` adds a class to the marker (the stepped mode uses it).
+   * @param {any} result
+   * @param {string} extraClass
+   * @returns {Element[]} the marker and its label, empty when there is no point
+   */
+  const addMarker = (result, extraClass) => {
+    if (!result.point || !state.base) return [];
+    const estimated = result.point_kind === 'estimated';
+    const r = Math.max(state.base.w, state.base.h) * GRAVE_MARKER_RATIO;
+    const marker = doc.createElementNS(SVG_NS, 'circle');
+    marker.setAttribute(
+      'class',
+      ['sm-grave-marker', estimated ? 'sm-grave-estimated' : '', extraClass]
+        .filter(Boolean)
+        .join(' '),
+    );
+    marker.setAttribute('cx', String(result.point.x));
+    marker.setAttribute('cy', String(result.point.y));
+    marker.setAttribute('r', String(r));
+    const title = doc.createElementNS(SVG_NS, 'title');
+    title.textContent = estimated ? t('search.estimated') : t('search.marker');
+    marker.appendChild(title);
+    svg.appendChild(marker);
+    state.graveNodes.push(marker);
+    const created = [marker];
+    if (estimated) {
+      const label = doc.createElementNS(SVG_NS, 'text');
+      label.setAttribute('class', 'sm-grave-label');
+      label.setAttribute('x', String(result.point.x + r * 1.2));
+      label.setAttribute('y', String(result.point.y));
+      label.setAttribute('font-size', String(r * 1.6));
+      label.textContent = t('search.estimated');
+      svg.appendChild(label);
+      state.graveNodes.push(label);
+      created.push(label);
+    }
+    return created;
+  };
+
+  /** Removes the simple-map presentation: section numbers and the lines' hiding. */
+  const clearSimple = () => {
+    svg.classList.remove('sm-simple');
+    svg.querySelector('.sm-section-numbers')?.remove();
+  };
+
+  /** Adds a number at the centre of each section shape. */
+  const addSectionNumbers = () => {
+    if (svg.querySelector('.sm-section-numbers')) return;
+    const group = doc.createElementNS(SVG_NS, 'g');
+    group.setAttribute('class', 'sm-section-numbers');
+    for (const node of svg.querySelectorAll('[data-kind="section"]')) {
+      const name = node.getAttribute('data-section');
+      if (!name || typeof node.getBBox !== 'function') continue;
+      const box = node.getBBox();
+      if (box.width === 0 && box.height === 0) continue;
+      const text = doc.createElementNS(SVG_NS, 'text');
+      text.setAttribute('class', 'sm-section-number');
+      text.setAttribute('x', String(box.x + box.width / 2));
+      text.setAttribute('y', String(box.y + box.height / 2));
+      text.setAttribute('font-size', String(Math.min(box.width, box.height) * 0.3));
+      text.textContent = name;
+      group.appendChild(text);
+    }
+    svg.appendChild(group);
+  };
+
+  /** The stepped presentation, in this order. Each step adds one thing. */
+  const STEP_NAMES = [
+    'simple',
+    'sectionRed',
+    'lines',
+    'lineRed',
+    'zoomSection',
+    'graves',
+    'graveRed',
+  ];
+
+  /**
+   * Runs one stepped step for a locate result. Zoom happens only for the
+   * zoomSection step and only when `zoom` is set.
+   * @param {string} name
+   * @param {any} result
+   * @param {boolean} zoom
+   */
+  const runStep = (name, result, zoom) => {
+    if (name === 'simple') {
+      svg.classList.add('sm-simple');
+      addSectionNumbers();
+    } else if (name === 'sectionRed') {
+      for (const node of sectionNodes(String(result.section))) {
+        node.classList.add('sm-hl');
+        state.graveRows.push(node);
+      }
+    } else if (name === 'lines') {
+      svg.classList.remove('sm-simple');
+    } else if (name === 'lineRed') {
+      for (const node of lineNodes(result)) {
+        node.classList.add('sm-hl');
+        state.graveRows.push(node);
+      }
+    } else if (name === 'zoomSection') {
+      if (zoom) zoomToNodes(sectionNodes(String(result.section)));
+    } else if (name === 'graves') {
+      addMarker(result, 'sm-grave-pending');
+    } else if (name === 'graveRed') {
+      for (const node of state.graveNodes) node.classList.remove('sm-grave-pending');
+    }
+  };
+
+  /**
+   * Clears the stepped visuals and runs the steps up to `index` again. Used
+   * after the map is reloaded, so the presentation comes back as it was.
+   * @param {number} index
+   * @param {boolean} zoom zoom on the last step shown
+   */
+  const runStepsThrough = (index, zoom) => {
+    clearSimple();
+    clearGraveDrawing();
+    for (let i = 0; i <= index; i++) {
+      runStep(STEP_NAMES[i], state.grave, zoom && i === index);
+    }
+  };
+
+  /** Shows the status line text of a stepped step. */
+  const stepStatus = (index) => {
+    const result = state.grave;
+    setStatus(
+      t(`map.step.${STEP_NAMES[index]}`, {
+        section: String(result.section),
+        line: String(result.line),
+      }),
+    );
+  };
+
+  /**
+   * Stepped mode for a locate result: the simple map is shown first, then the
+   * visitor moves on with nextStep(). Returns whether there are no steps left.
+   * @param {any} result
+   */
+  const presentStepped = (result) => {
+    state.grave = result;
+    state.stepper = { index: 0 };
+    runStepsThrough(0, false);
+    stepStatus(0);
+    return { done: false, step: 1, total: STEP_NAMES.length };
+  };
+
+  /** Shows the next stepped step. Returns whether there are no steps left. */
+  const nextStep = () => {
+    if (!state.stepper || !state.grave) return { done: true, step: 0, total: 0 };
+    const last = STEP_NAMES.length - 1;
+    if (state.stepper.index < last) {
+      state.stepper.index += 1;
+      runStepsThrough(state.stepper.index, true);
+      stepStatus(state.stepper.index);
+    }
+    return {
+      done: state.stepper.index === last,
+      step: state.stepper.index + 1,
+      total: STEP_NAMES.length,
+    };
   };
 
   /** @param {any} result a locate response from the public API */
   const highlightGrave = (result) => {
+    state.stepper = null;
+    clearSimple();
     state.grave = result;
     drawGrave(result, { zoom: true });
   };
 
   const clearGrave = () => {
+    state.stepper = null;
+    clearSimple();
     state.grave = null;
     clearGraveDrawing();
   };
@@ -441,7 +598,8 @@ export async function mountMapView(container, options) {
     renderBackground();
     refreshSections();
     highlight(state.highlight, { zoom: zoomHighlight });
-    drawGrave(state.grave, { zoom: false });
+    if (state.stepper) runStepsThrough(state.stepper.index, false);
+    else drawGrave(state.grave, { zoom: false });
   };
 
   function drawRowLabels() {
@@ -604,7 +762,7 @@ export async function mountMapView(container, options) {
     state.meta = await requestJson(`${base}/meta`, { signal: controller.signal });
   } catch (err) {
     onLoadError(err);
-    return { destroy, highlightGrave, clearGrave, lastClick: () => state.lastClick };
+    return viewApi();
   }
   state.enabled = initialLayers(state.meta, options.layers);
   state.bgOn = Boolean(state.meta?.background?.visible_default);
@@ -619,6 +777,18 @@ export async function mountMapView(container, options) {
     onLoadError(err);
   }
 
+  /** The handle the caller gets back. */
+  function viewApi() {
+    return {
+      destroy,
+      highlightGrave,
+      clearGrave,
+      presentStepped,
+      nextStep,
+      lastClick: () => state.lastClick,
+    };
+  }
+
   /** Stops requests and removes the viewer from the container. */
   function destroy() {
     state.disposed = true;
@@ -626,7 +796,7 @@ export async function mountMapView(container, options) {
     container.replaceChildren();
   }
 
-  return { destroy, highlightGrave, clearGrave, lastClick: () => state.lastClick };
+  return viewApi();
 }
 
 /**

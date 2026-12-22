@@ -48,7 +48,8 @@ function make(doc, tag, attrs = {}, children = []) {
  *
  * @param {Element} container
  * @param {{ apiBase: string, tenant: string, graveyard: string,
- *   onLocate?: (locate: object) => void, onClear?: () => void,
+ *   onLocate?: (locate: object, mode: 'instant' | 'stepped') => ({ done: boolean } | void),
+ *   onNextStep?: () => ({ done: boolean }), onClear?: () => void,
  *   getLocation?: () => ({ x: number, y: number } | null) }} options
  * @returns {{ destroy: () => void }}
  */
@@ -110,7 +111,20 @@ export function mountSearch(container, options) {
     [t('search.requestHide')],
   );
   const cardNotice = make(doc, 'div', { class: 'sm-card-notice' });
+  // How a located grave is shown: at once, or step by step (the visitor presses Next).
+  const modeSelect = make(doc, 'select', { id: 'sm-present-mode' }, [
+    make(doc, 'option', { value: 'instant' }, [t('search.modeInstant')]),
+    make(doc, 'option', { value: 'stepped' }, [t('search.modeStepped')]),
+  ]);
+  const nextButton = make(doc, 'button', { type: 'button', hidden: true, class: 'sm-step-next' }, [
+    t('search.nextStep'),
+  ]);
+  const modeRow = make(doc, 'div', { class: 'sm-card-mode' }, [
+    make(doc, 'label', {}, [t('search.modeLabel'), modeSelect]),
+    nextButton,
+  ]);
   const card = make(doc, 'section', { class: 'sm-card', 'aria-live': 'polite', hidden: true }, [
+    modeRow,
     cardList,
     make(doc, 'div', { class: 'sm-card-actions' }, [reportButton, hideButton]),
     cardNotice,
@@ -141,6 +155,8 @@ export function mountSearch(container, options) {
 
   /** The grave code of the card on screen, for the request buttons. */
   let cardCode = null;
+  /** The last located grave, so a change of mode can show it again. */
+  let lastLocate = null;
   const requestBase = () => base;
   reportButton.addEventListener('click', () =>
     openRequestDialog(doc, { kind: 'error', base: requestBase(), graveCode: cardCode }),
@@ -216,10 +232,23 @@ export function mountSearch(container, options) {
 
   const hideCard = () => {
     cardCode = null;
+    lastLocate = null;
     card.hidden = true;
     cardList.replaceChildren();
     reportButton.hidden = true;
     hideButton.hidden = true;
+    nextButton.hidden = true;
+  };
+
+  /**
+   * Shows a located grave in the mode chosen in the card, and shows the Next
+   * button when the stepped mode has more steps.
+   * @param {object} locateResult
+   */
+  const present = (locateResult) => {
+    const mode = modeSelect.value;
+    const state = options.onLocate?.(locateResult, mode);
+    nextButton.hidden = mode !== 'stepped' || !state || state.done;
   };
 
   /** @param {string} code */
@@ -244,9 +273,21 @@ export function mountSearch(container, options) {
     cardNotice.replaceChildren(cardText ? renderTdmNotice(doc, cardText) : '');
     reportButton.hidden = false;
     hideButton.hidden = false;
-    if (locateResult) options.onLocate?.(locateResult);
-    else options.onClear?.();
+    if (locateResult) {
+      lastLocate = locateResult;
+      present(locateResult);
+    } else {
+      options.onClear?.();
+    }
   };
+
+  modeSelect.addEventListener('change', () => {
+    if (lastLocate) present(lastLocate);
+  });
+  nextButton.addEventListener('click', () => {
+    const state = options.onNextStep?.();
+    nextButton.hidden = !state || state.done;
+  });
 
   form.addEventListener('submit', (event) => {
     event.preventDefault();
