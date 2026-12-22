@@ -147,7 +147,7 @@ test.describe.serial('editor: save and detect graves from the row form', () => {
       .click();
     await expect(page.getByText(`Löytyi ${CELLS} haudan rajat`)).toBeVisible();
     await expect(count).toHaveValue(String(CELLS));
-    const row = page.locator('.layers #l-A-90-single');
+    const row = page.locator('.layers [id^="l-A-90-single"]');
     expect(maxLineError(widthsOf(await row.getAttribute('data-grave-widths')))).toBeLessThanOrEqual(
       2,
     );

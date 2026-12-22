@@ -455,7 +455,7 @@ export function splitRoadAtCenterPointCommand(doc, ref, index) {
     if (Number.isInteger(numericId) && numericId > maxId) maxId = numericId;
   }
   const nextId = maxId + 1;
-  const newRef = uniqueId(doc, `${prefix}${nextId}`);
+  const newRef = newElementId(doc, `${prefix}${nextId}`);
 
   let created = null;
   const applyLeft = (target) => {
@@ -588,10 +588,11 @@ export function createSectionCommand(doc, { label, points }) {
   if (points.length < MIN_POLYGON_POINTS) {
     throw new Error(`a section needs at least ${MIN_POLYGON_POINTS} points`);
   }
-  const id = uniqueId(doc, `s-${trimmed}`);
+  const id = newElementId(doc, `s-${trimmed}`);
   let node = null;
   const layerRef = { layer: 'sections' };
   return {
+    id,
     label: 'Lisää osasto',
     do(target) {
       const layer = mustResolve(target, layerRef);
@@ -927,7 +928,7 @@ export function addBackgroundItemCommand(doc, attrs) {
     }
   }
   const legacyId = needsMigration ? uniqueId(doc, 'bg') : null;
-  const itemId = uniqueId(doc, legacyId ? 'bg-2' : 'bg');
+  const itemId = newElementId(doc, 'bg');
   let migratedNode = null;
   let addedNode = null;
 
@@ -1054,6 +1055,47 @@ export function reorderBackgroundItemCommand(doc, itemId, direction) {
       swap(mustResolve(target, { layer: 'background' }));
     },
   };
+}
+
+/**
+ * Consonants and digits only. Without vowels the random part can never spell a word the
+ * server reads as a type (row, grave, line, section, feature).
+ */
+const ID_CHARS = 'bcdfghjkmnpqrstvwxz23456789';
+
+/** Fills the bytes with random values (the browser's or Node's Web Crypto). */
+function cryptoBytes(bytes) {
+  return globalThis.crypto.getRandomValues(bytes);
+}
+
+/**
+ * A new id for a shape a person creates: `base` plus 8 random characters, so two editors
+ * who draw at the same moment do not pick the same id. Drawn again if taken. Pass a
+ * `random` source in tests (it fills the array it is given).
+ *
+ * @param {any} doc
+ * @param {string} base
+ * @param {(bytes: Uint8Array) => Uint8Array} [random]
+ * @returns {string}
+ */
+export function newElementId(doc, base, random = cryptoBytes) {
+  const taken = new Set();
+  for (const el of walkElements(doc.documentElement)) {
+    const id = el.getAttribute('id');
+    if (id) taken.add(id);
+  }
+  for (let attempt = 0; attempt < 100; attempt += 1) {
+    let suffix = '';
+    // Bytes from 243 up (243 = 27 * 9) are skipped, so every character is equally likely.
+    while (suffix.length < 8) {
+      for (const byte of random(new Uint8Array(8))) {
+        if (byte < 243 && suffix.length < 8) suffix += ID_CHARS[byte % 27];
+      }
+    }
+    const id = `${base}-${suffix}`;
+    if (!taken.has(id)) return id;
+  }
+  throw new Error('could not pick a free id');
 }
 
 /**
