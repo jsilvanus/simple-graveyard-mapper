@@ -2906,8 +2906,8 @@ export function mountEditor(container, ctx) {
 
   /**
    * The corner finder on a rough rectangle drawn with the wand. Its corners always become the
-   * draft, and the banner always asks the person to check them: the finder's confidence is not
-   * a measure of accuracy (see findRowCorners).
+   * draft, and the banner always asks the person to check them: even a confident answer can be
+   * wrong, for example when only a part of a row is meant (see findRowCorners).
    */
   async function runWandRectangle(a, b) {
     const x0 = Math.min(a.x, b.x);

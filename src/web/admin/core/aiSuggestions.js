@@ -613,7 +613,7 @@ export function cornerToleranceBg(thicknessBg) {
 /**
  * Which outline a suggested row starts with. The rough quad, from the AI's four corners, is the
  * default: a measurement against hand-drawn rows showed its edges about 3 map units from the drawn
- * ones, while the corner finder was often off. The corner finder's corners are used only when its
+ * ones, while a finder that goes wrong is off by a whole grave. The finder's corners are used only when its
  * result is `confident` and each of its corners is within the tolerance of the rough quad's corner
  * in the same place (the best of the four cyclic starts of the rough quad). Otherwise the rough
  * quad stays.

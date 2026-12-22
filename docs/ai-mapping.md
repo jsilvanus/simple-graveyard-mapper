@@ -104,9 +104,9 @@ image. A row without remarks shows no mark and no "ready" badge. The button that
 the rows without remarks is shown only when there are some, and it says the person has
 checked the corners: "Olen tarkistanut kulmat: hyväksy rivit, joissa ei ole huomautuksia".
 The magic wand's corners are always proposed with the banner "Kulmat ovat ehdotus.
-Tarkista ne ennen tallennusta." The finder's `confident` value is an internal score, not
-a measure of accuracy: on 49 hand-drawn rows only 4 of 12 confident results were within
-10 px.
+Tarkista ne ennen tallennusta." Even a `confident` answer of the finder can be wrong, for
+example when only a part of a row is meant; `docs/corner-finder.md` has the method and the
+measured numbers.
 
 - Suggestions are emptied after 90 days by the daily retention job. The run and
   its cost stay, so the monthly limit still counts them.
