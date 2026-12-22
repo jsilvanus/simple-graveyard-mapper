@@ -36,7 +36,7 @@ test.describe.serial('grave row corner editing and entry/headstone line visibili
     await page.mouse.click(at(0.2, 0.2).x, at(0.2, 0.2).y);
     await page.getByLabel('Osaston nimi (esim. II)').fill('A');
     await page.getByRole('button', { name: 'Lisää' }).click();
-    await expect(page.locator('.layers [id="s-A"]')).toHaveCount(1);
+    await expect(page.locator('.layers [id^="s-A"]')).toHaveCount(1);
 
     // Create a grave row
     await page.getByRole('button', { name: 'Hautarivi', exact: true }).click();

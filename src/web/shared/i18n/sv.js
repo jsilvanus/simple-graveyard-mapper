@@ -488,6 +488,7 @@ export const strings = {
   conflictReload: 'Ladda om (förkasta dina ändringar)',
   conflictKeep: 'Behåll dina ändringar',
   conflictKeepConfirm: 'Ska den andras sparning ersättas med dina ändringar?',
+  rowNumberMoved: 'Rad {from} är nu rad {to}, eftersom en annan användare lade till rad {from}.',
   validation: 'Kontroll',
   validationNoShape: 'Det här objektet har inget id och kan inte visas.',
   validationRemove: 'Ta bort',

@@ -22,6 +22,7 @@ import {
   allocateLineNumber,
 } from '../core/lineOps.js';
 import {
+  newElementId,
   removeElementCommand,
   setAttributesCommand,
   snapNearbyCornersCommand,
@@ -32,17 +33,6 @@ import { serializeRoadProfile } from '../core/roadGeometry.js';
 import { moveAvailability, reorderPlan } from './photoOrder.js';
 import { walkElements } from '../../../shared/svg/xml.js';
 
-/** An id for a new road that no element in the document already uses. */
-function uniqueRoadId(doc, base) {
-  const taken = new Set();
-  for (const el of walkElements(doc.documentElement)) {
-    const id = el.getAttribute('id');
-    if (id) taken.add(id);
-  }
-  let candidate = base;
-  for (let n = 2; taken.has(candidate); n += 1) candidate = `${base}-${n}`;
-  return candidate;
-}
 import {
   browserStorage,
   collectRowPieces,
@@ -1146,7 +1136,8 @@ export function createRowFeaturePanels(deps) {
     const isPathway = kind === 'pathway';
     const layerName = isPathway ? 'pathways' : 'roads';
     const prefix = isPathway ? 'p-' : 'r-';
-    const id_str = `${prefix}${id}`;
+    // The id is picked once, when the command is made, so redo gives the same id.
+    const id_str = newElementId(doc, `${prefix}${id}`);
     let node = null;
 
     return {
@@ -1157,7 +1148,7 @@ export function createRowFeaturePanels(deps) {
 
         if (!node) {
           node = target.createElementNS(SVG_NAMESPACE, 'path');
-          node.setAttribute('id', uniqueRoadId(target, id_str));
+          node.setAttribute('id', id_str);
           node.setAttribute('data-kind', kind);
           node.setAttribute('data-id', String(id));
           if (name) {

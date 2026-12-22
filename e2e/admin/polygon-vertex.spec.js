@@ -37,7 +37,7 @@ test.describe.serial('add vertex to polygon (edge-midpoint handles)', () => {
     await page.mouse.dblclick(at(0.7, 0.7).x, at(0.7, 0.7).y);
     await page.getByLabel('Osaston nimi (esim. II)').fill('IV');
     await page.getByRole('button', { name: 'Lisää' }).click();
-    await expect(page.locator('.layers [id="s-IV"]')).toHaveCount(1);
+    await expect(page.locator('.layers [id^="s-IV"]')).toHaveCount(1);
 
     // After creation the section is already selected; switch to select tool to confirm.
     await page.getByRole('button', { name: 'Valitse (V)' }).click();

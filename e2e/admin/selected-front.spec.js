@@ -40,7 +40,7 @@ test.describe('selected element is drawn on top', () => {
       await page.mouse.click(at(x0, y0).x, at(x0, y0).y);
       await page.getByLabel('Osaston nimi (esim. II)').fill(name);
       await page.getByRole('button', { name: 'Lisää', exact: true }).click();
-      await expect(page.locator(`.layers [id="s-${name}"]`)).toHaveCount(1);
+      await expect(page.locator(`.layers [id^="s-${name}"]`)).toHaveCount(1);
     }
 
     await page.getByRole('button', { name: 'Valitse (V)' }).click();
@@ -53,6 +53,6 @@ test.describe('selected element is drawn on top', () => {
           (n) => n.id,
         ),
       );
-    expect((await order()).at(-1)).toBe('s-P');
+    expect((await order()).at(-1)).toMatch(/^s-P(-[a-z0-9]{8})?$/);
   });
 });

@@ -51,6 +51,17 @@ export function remoteChangeIds(acknowledged, remote) {
   ]);
 }
 
+/**
+ * Two changes to one element clash when both changed the same attribute, or when one side added
+ * or removed the element. Changes to different attributes of one element merge.
+ */
+function attributesClash(id, localChanges, remoteChanges) {
+  const local = localChanges.changed.find((change) => change.id === id);
+  const remote = remoteChanges.changed.find((change) => change.id === id);
+  if (!local || !remote) return true;
+  return Object.keys(local.attrs ?? {}).some((name) => Object.hasOwn(remote.attrs ?? {}, name));
+}
+
 /** A canonical text of an element and its subtree, so equal elements compare equal. */
 function signature(element) {
   const attributes = Array.from(
@@ -132,7 +143,9 @@ export function findSyncConflicts(acknowledged, local, remote) {
   }
 
   const conflicts = new Set([
-    ...[...remoteIds].filter((id) => localIds.has(id)),
+    ...[...remoteIds].filter(
+      (id) => localIds.has(id) && attributesClash(id, localChanges, remoteChanges),
+    ),
     ...[...structuralRemoteIds].filter((id) => structuralLocalIds.has(id)),
   ]);
   for (const change of remoteChanges.removed) {
@@ -355,4 +368,145 @@ export function keepMineMerge({ baseSvg, localSvg, serverSvg }) {
   const result = mergeOthersIntoDocument(doc, { acknowledgedSvg, remoteSvg });
   if (result.conflicts.length > 0) return { svg: localSvg, conflicts: result.conflicts };
   return { svg: serialize(doc), conflicts: [] };
+}
+
+/** The points of a polygon element, as {x, y} pairs. */
+function polygonPoints(element) {
+  return (element.getAttribute('points') ?? '')
+    .trim()
+    .split(/\s+/)
+    .map((pair) => pair.split(',').map(Number))
+    .filter(([x, y]) => Number.isFinite(x) && Number.isFinite(y))
+    .map(([x, y]) => ({ x, y }));
+}
+
+/** Even-odd rule: is the point inside the polygon. */
+function insidePolygon(point, polygon) {
+  let inside = false;
+  for (let i = 0, j = polygon.length - 1; i < polygon.length; j = i++) {
+    const a = polygon[i];
+    const b = polygon[j];
+    if (
+      a.y > point.y !== b.y > point.y &&
+      point.x < ((b.x - a.x) * (point.y - a.y)) / (b.y - a.y) + a.x
+    ) {
+      inside = !inside;
+    }
+  }
+  return inside;
+}
+
+/**
+ * After others' changes are merged, a row this editor added can clash with a row another editor
+ * added with the same number. The clash is solved by moving this editor's new rows of that section
+ * to the next free numbers, all by the same step, so their order stays. Their labels that were
+ * the number, their new grave points inside them, and new roads and pathways that clash get new
+ * numbers too. Nothing else is changed. Ids are not changed.
+ *
+ * @param {any} doc the live document, changed in place
+ * @param {{ ownNewIds: string[], otherNewIds: string[] }} input
+ * @returns {{ changed: string[], rowMoves: { section: string, from: string, to: string }[] }}
+ */
+export function moveOwnNewNumbers(doc, { ownNewIds, otherNewIds }) {
+  const own = new Set(ownNewIds);
+  const others = new Set(otherNewIds);
+  const elements = [...walkElements(doc.documentElement)];
+  const changed = new Set();
+  const rowMoves = [];
+
+  const rows = elements.filter(
+    (el) =>
+      (el.getAttribute('data-kind') === 'line' || el.getAttribute('data-kind') === 'row') &&
+      el.getAttribute('data-line') !== null,
+  );
+  const bySection = new Map();
+  for (const row of rows) {
+    const section = row.getAttribute('data-section') ?? '';
+    if (!bySection.has(section)) bySection.set(section, []);
+    bySection.get(section).push(row);
+  }
+
+  const movedNumbers = new Map(); // section -> Map(old line -> new line)
+  for (const [section, sectionRows] of bySection) {
+    const ownRows = sectionRows.filter((row) => own.has(row.getAttribute('id')));
+    if (ownRows.length === 0) continue;
+    const clash = ownRows.some((row) =>
+      sectionRows.some(
+        (other) =>
+          others.has(other.getAttribute('id')) &&
+          other.getAttribute('data-line') === row.getAttribute('data-line'),
+      ),
+    );
+    if (!clash) continue;
+    if (!ownRows.every((row) => Number.isInteger(Number(row.getAttribute('data-line'))))) continue;
+
+    // The smallest step at which no number of these rows is used by another row of the section.
+    const taken = new Set(
+      sectionRows
+        .filter((row) => !own.has(row.getAttribute('id')))
+        .map((row) => row.getAttribute('data-line')),
+    );
+    const ownNumbers = ownRows.map((row) => Number(row.getAttribute('data-line')));
+    let step = 1;
+    while (ownNumbers.some((number) => taken.has(String(number + step)))) step += 1;
+
+    const remap = new Map();
+    for (const row of ownRows) {
+      const oldLine = row.getAttribute('data-line');
+      const newLine = String(Number(oldLine) + step);
+      remap.set(oldLine, newLine);
+      // A label that is only the number moves with it. Other labels (such as "5b") stay.
+      if (row.getAttribute('data-line-label') === oldLine) {
+        row.setAttribute('data-line-label', newLine);
+      }
+      row.setAttribute('data-line', newLine);
+      changed.add(row.getAttribute('id'));
+      rowMoves.push({ section, from: oldLine, to: newLine });
+    }
+    movedNumbers.set(section, { remap, ownRows });
+  }
+
+  // This editor's new grave points that lie inside a moved row move with it.
+  for (const grave of elements) {
+    if (grave.getAttribute('data-kind') !== 'grave') continue;
+    const section = grave.getAttribute('data-section') ?? '';
+    const moved = movedNumbers.get(section);
+    if (!moved || !own.has(grave.getAttribute('id'))) continue;
+    const oldLine = grave.getAttribute('data-line') ?? '';
+    if (!moved.remap.has(oldLine)) continue;
+    const point = { x: Number(grave.getAttribute('cx')), y: Number(grave.getAttribute('cy')) };
+    const owner = moved.ownRows.find(
+      (candidate) =>
+        candidate.getAttribute('data-line') === moved.remap.get(oldLine) &&
+        insidePolygon(point, polygonPoints(candidate)),
+    );
+    if (!owner) continue;
+    grave.setAttribute('data-line', moved.remap.get(oldLine));
+    changed.add(grave.getAttribute('id'));
+  }
+
+  // Roads and pathways: a clashing new data-id takes the next free number of its kind.
+  const roadsByKind = new Map();
+  for (const el of elements) {
+    const kind = el.getAttribute('data-kind');
+    if (kind !== 'road' && kind !== 'pathway') continue;
+    if (!roadsByKind.has(kind)) roadsByKind.set(kind, []);
+    roadsByKind.get(kind).push(el);
+  }
+  for (const list of roadsByKind.values()) {
+    let next = Math.max(0, ...list.map((el) => Number(el.getAttribute('data-id')) || 0)) + 1;
+    for (const el of list) {
+      if (!own.has(el.getAttribute('id'))) continue;
+      const number = el.getAttribute('data-id');
+      const clash = list.some(
+        (other) => others.has(other.getAttribute('id')) && other.getAttribute('data-id') === number,
+      );
+      if (!clash) continue;
+      el.setAttribute('data-id', String(next));
+      next += 1;
+      changed.add(el.getAttribute('id'));
+    }
+  }
+
+  return { changed: [...changed], rowMoves };
 }
