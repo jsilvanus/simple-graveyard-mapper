@@ -1225,6 +1225,8 @@ export function createAiMapping(deps) {
         const found = findRowCorners(
           { data: patch.gray, width: patch.w, height: patch.h },
           rough.map(toPatch),
+          // The AI's corners are meant as exact, and its count tells where the row ends.
+          { loose: 0, graveCount: s.graves ?? null },
         );
         // The rough quad stays unless the finder is confident and agrees with it.
         const outline = chooseOutline({

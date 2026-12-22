@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { findRowCorners } from '../../../../src/web/admin/core/cornerFinder.js';
+import { countCells, findRowCorners } from '../../../../src/web/admin/core/cornerFinder.js';
 
 /** Grey image with one slanted grave row: outline, dividers, a blob, and a neighbour row. */
 function makeRow({
@@ -13,6 +13,8 @@ function makeRow({
   angleDeg = 0,
   cells = 12,
   gap = 30,
+  below = false,
+  openEnd = false,
 }) {
   const data = new Uint8Array(width * height);
   for (let i = 0; i < data.length; i++) data[i] = 248 + (((i * 2654435761) >>> 0) % 6);
@@ -34,7 +36,7 @@ function makeRow({
       }
     }
     for (let Y = Yc - H / 2; Y <= Yc + H / 2; Y += 0.25) {
-      for (const dx of [-L / 2, L / 2]) {
+      for (const dx of openEnd ? [-L / 2] : [-L / 2, L / 2]) {
         const p = to(dx, Y);
         for (let t = -1; t <= 1; t += 0.5) paint(p.x + t * u.x, p.y + t * u.y, val);
       }
@@ -61,8 +63,15 @@ function makeRow({
   };
   drawRow(0, 40);
   drawRow(-(H + gap), 40); // neighbour row above
-  const corners = [to(-L / 2, -H / 2), to(L / 2, -H / 2), to(L / 2, H / 2), to(-L / 2, H / 2)];
-  return { image: { data, width, height }, corners };
+  if (below) drawRow(H, 40); // a second row back to back, sharing the long line
+  const quad = (X, Y0, Y1) => [to(-L / 2, Y0), to(X, Y0), to(X, Y1), to(-L / 2, Y1)];
+  return {
+    image: { data, width, height },
+    corners: quad(L / 2, -H / 2, H / 2),
+    /** The outline of the first `n` graves, and of both rows back to back. */
+    part: (n) => quad(-L / 2 + (n * L) / cells, -H / 2, H / 2),
+    both: quad(L / 2, -H / 2, (3 * H) / 2),
+  };
 }
 
 /** Rough rectangle: the axis-aligned box of the true corners, grown and jittered. */
@@ -100,6 +109,57 @@ for (const angleDeg of [0, 6, -11]) {
     assert.equal(result.confident, true, `confidence ${result.confidence.toFixed(2)}`);
   });
 }
+
+test('corner finder: a row leaning 28 degrees', () => {
+  const { image, corners } = makeRow({ angleDeg: 28, L: 200, H: 60, cells: 7, gap: 60 });
+  const result = findRowCorners(image, roughBox(corners, 8, 3));
+  assert.ok(maxError(result.corners, corners) <= 2);
+});
+
+test('corner finder: a missing end line, where only the long lines stop', () => {
+  const { image, corners } = makeRow({ angleDeg: 1, openEnd: true });
+  const err = maxError(findRowCorners(image, roughBox(corners, 9, 5)).corners, corners);
+  assert.ok(err <= 4, `max corner error ${err.toFixed(2)} px`);
+});
+
+test('corner finder: rows back to back give one row or both, as the box was drawn', () => {
+  const { image, corners, both } = makeRow({ below: true });
+  const one = findRowCorners(image, roughBox(corners, 9, 11));
+  assert.ok(maxError(one.corners, corners) <= 2);
+  const two = findRowCorners(image, roughBox(both, 9, 11));
+  assert.ok(maxError(two.corners, both) <= 2);
+});
+
+test('corner finder: the grave count decides between two possible ends', () => {
+  const { image, part } = makeRow({});
+  // The box ends in the middle of the tenth grave.
+  const [a, , , d] = part(9);
+  const right = (part(9)[1].x + part(10)[1].x) / 2 + 9;
+  const rough = [
+    { x: a.x - 9, y: a.y - 9 },
+    { x: right, y: a.y - 9 },
+    { x: right, y: d.y + 9 },
+    { x: a.x - 9, y: d.y + 9 },
+  ];
+  assert.equal(findRowCorners(image, rough).confident, false);
+  for (const graveCount of [9, 10]) {
+    const result = findRowCorners(image, rough, { graveCount });
+    assert.ok(maxError(result.corners, part(graveCount)) <= 2, `count ${graveCount}`);
+  }
+});
+
+test('corner finder: a rough box given as exact', () => {
+  const { image, corners } = makeRow({ angleDeg: 6 });
+  const rough = corners.map((p, i) => ({ x: p.x + (i % 2 ? 3 : -2), y: p.y + (i < 2 ? 2 : -3) }));
+  const result = findRowCorners(image, rough, { loose: 0 });
+  assert.ok(maxError(result.corners, corners) <= 2);
+  assert.equal(result.confident, true);
+});
+
+test('counts graves from the dividers, with one missing and one doubled', () => {
+  assert.equal(countCells([30, 60, 120, 124, 150], 0, 180), 6);
+  assert.equal(countCells([], 0, 50), 1);
+});
 
 test('corner finder: a rough box with no row gives low confidence', () => {
   const { image } = makeRow({});

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.29.0
+
+- **Magic wand drag and AI rows: a new corner finder**: the tool that finds a row's four corners inside a rough rectangle now scores whole row outlines (two long lines, dividers at grave spacing, ends) instead of finding each side alone. It works at any angle and for two rows back to back, copes with faded print and missing dividers, and uses the AI's grave count for suggested rows. On 16 hand-drawn rows kept aside for the test, 93 % of simulated drags were within 10 px (13 % before). Confident answers more than 10 px off fell from 72 % to 2 %. The corners are still always a suggestion to check. See `docs/corner-finder.md`.
+
 ## 0.28.1
 
 - **Agent and AI rows, C7 (found corners are always a suggestion to check)**: the corner finder's `confident` result never makes corners certain: on 49 hand-drawn rows only 4 of the 12 confident rows were within 10 px. `chooseOutline` still decides which outline a row starts with (the AI's outline stands; the finder's only when confident and every corner is within the tolerance), but it now says `ai` or `finder` instead of a certainty flag. The reason `corners_uncertain` is removed. Every suggestion card shows a neutral line about the corners (fi "Tarkista kulmat kartalta.", sv and en likewise); a finder outline says it was fitted to the lines in the image. A row without remarks no longer shows a "ready" badge or a green-blue mark. The bulk button says the person has checked the corners ("Olen tarkistanut kulmat: hyväksy rivit, joissa ei ole huomautuksia (n)") and is hidden when no row is clear. The magic wand's proposal always shows the banner "Kulmat ovat ehdotus. Tarkista ne ennen tallennusta." The API prompt and the agent's answer format are unchanged.
