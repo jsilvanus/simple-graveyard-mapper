@@ -2,7 +2,11 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { diff, parse } from '../../src/shared/svg/index.js';
 import { walkElements } from '../../src/shared/svg/xml.js';
-import { mergeAfterSave, mergeRemoteMap } from '../../src/web/admin/editor/collaborationSync.js';
+import {
+  mergeAfterSave,
+  mergeRemoteMap,
+  serverMapDecision,
+} from '../../src/web/admin/editor/collaborationSync.js';
 
 // Map text with a background item, a section and rows (each row is a polygon in the lines layer).
 const BG = `<g data-layer="background" data-visible-default="true" data-sort="0"><g id="bg" data-tileset="tiles.sigma" data-dx="0" data-dy="0" data-scale="1" data-opacity="1" data-name="Map"/></g>`;
@@ -148,4 +152,25 @@ test('L11 background items stay the same through the merges of L1 to L3', () => 
   assert.ok(bg, 'background item kept');
   assert.equal(bg.parentNode.getAttribute('data-layer'), 'background');
   assert.ok(ids(merged.svg).includes('l-A-2'));
+});
+
+// L10: an answer older than this editor's version (sent before its save) is ignored, even
+// when it arrives after the save; a save in flight or a gesture defers it; a newer answer applies.
+test('L10 an older answer is ignored, and a newer one waits for a save or a gesture', () => {
+  const base = { expectedLock: null, saveInFlight: false, gestureActive: false };
+  assert.equal(serverMapDecision({ ...base, serverLock: 4, localLock: 5 }), 'ignore');
+  assert.equal(serverMapDecision({ ...base, serverLock: 5, localLock: 5 }), 'ignore');
+  assert.equal(
+    serverMapDecision({ ...base, serverLock: 6, localLock: 5, expectedLock: 7 }),
+    'ignore',
+  );
+  assert.equal(
+    serverMapDecision({ ...base, serverLock: 6, localLock: 5, saveInFlight: true }),
+    'wait-save',
+  );
+  assert.equal(
+    serverMapDecision({ ...base, serverLock: 6, localLock: 5, gestureActive: true }),
+    'wait-gesture',
+  );
+  assert.equal(serverMapDecision({ ...base, serverLock: 6, localLock: 5 }), 'apply');
 });

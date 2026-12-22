@@ -100,7 +100,7 @@ import {
 import { calculateCascadingUpdates } from '../core/rowCascadeOps.js';
 import { createCanvas, parseForCanvas } from './canvas.js';
 import { createCollaborativeIndicator, highlightUserElement } from './collaborativeIndicators.js';
-import { mergeAfterSave, mergeRemoteMap } from './collaborationSync.js';
+import { mergeOthersIntoDocument, serverMapDecision } from './collaborationSync.js';
 import { createUserProfile } from '../userProfile.js';
 import { createSpatialSelection } from './spatialSelection.js';
 import { createExportDialog } from './exportDialog.js';
@@ -501,6 +501,26 @@ export function mountEditor(container, ctx) {
   let saveInFlight = false;
   let syncAfterSave = false;
 
+  /**
+   * Merges what others saved into the live document, in place, so the undo steps
+   * that hold its nodes stay valid. Returns 'merged', 'conflict' (nothing changed)
+   * or 'replaced' (the merge failed: the server copy takes its place and the undo
+   * history is cleared).
+   */
+  function mergeOthersInPlace(acknowledgedSvg, remoteSvg) {
+    try {
+      const result = mergeOthersIntoDocument(doc, { acknowledgedSvg, remoteSvg });
+      if (result.conflicts.length > 0) return { status: 'conflict', remoteIds: [] };
+      return { status: 'merged', remoteIds: result.remoteIds };
+    } catch (err) {
+      console.error('Merging other editors\u2019 changes failed:', err);
+      doc = parse(remoteSvg);
+      ensureRoadLayer();
+      history.clear();
+      return { status: 'replaced', remoteIds: [] };
+    }
+  }
+
   async function saveWorking(lockVersion) {
     const baseSvg = state.workingBaseSvg ?? serialize(doc);
     const nextSvg = serialize(doc);
@@ -514,23 +534,25 @@ export function mountEditor(container, ctx) {
       });
       state.validation = res.validation ?? { errors: [], warnings: [] };
       if (typeof res.svg === 'string') {
-        // Merge what others saved into the document as it is now, so that it
-        // holds their rows. Without this, the next save would delete them.
-        const merged = mergeAfterSave({
-          sentSvg: nextSvg,
-          localSvg: serialize(doc),
-          returnedSvg: res.svg,
-        });
-        // A drag or drawing gesture keeps the document; the base then stays at the
-        // sent map, and the next save goes through the server's merge.
-        const applied = merged.changed && !state.drag;
-        if (applied) {
-          doc = parse(merged.svg);
-          ensureRoadLayer();
-          render();
-          renderPanels();
+        if (state.drag) {
+          // A gesture keeps the document. The base stays at the sent map, and the
+          // next save or sync brings in what others saved.
+          state.workingBaseSvg = nextSvg;
+        } else {
+          // Others' rows saved meanwhile are merged in, so the next save does not
+          // count them as deleted.
+          const result = mergeOthersInPlace(nextSvg, res.svg);
+          if (result.status === 'conflict') {
+            state.workingBaseSvg = nextSvg;
+          } else {
+            state.workingBaseSvg = res.svg;
+            if (result.status === 'replaced' || result.remoteIds.length > 0) {
+              ensureRoadLayer();
+              render();
+              renderPanels();
+            }
+          }
         }
-        state.workingBaseSvg = merged.changed && !applied ? nextSvg : merged.baseSvg;
       }
       renderValidation();
       return res;
@@ -4786,53 +4808,42 @@ export function mountEditor(container, ctx) {
     syncInProgress = true;
     try {
       const data = await api(`${base}map/working`, { signal: ctx.signal });
-      if (expectedLock !== null && data.lock_version < expectedLock) return;
-      // An answer that is not newer than this editor's version is old (it may have
-      // been sent before a save of ours), so it is ignored.
-      if (autosave && data.lock_version <= autosave.lockVersion) return;
-      // Wait for a save in flight, or for a gesture to end: the periodic check
-      // asks again, so nothing is lost.
-      if (saveInFlight) {
+      const decision = serverMapDecision({
+        serverLock: data.lock_version,
+        localLock: autosave?.lockVersion ?? 0,
+        expectedLock,
+        saveInFlight,
+        gestureActive: Boolean(state.drag),
+      });
+      if (decision === 'ignore' || decision === 'wait-gesture') return;
+      if (decision === 'wait-save') {
+        // The sync runs after the save; the periodic check also asks again.
         syncAfterSave = true;
         return;
       }
-      if (state.drag) return;
 
       const acknowledgedSvg = state.workingBaseSvg ?? serialize(doc);
-      const localSvg = serialize(doc);
-
-      if (!autosave?.hasUnsaved) {
-        doc = parse(data.svg);
-        ensureRoadLayer();
-        state.workingBaseSvg = data.svg;
-        state.validation = data.validation ?? { errors: [], warnings: [] };
-        autosave.acceptServerVersion(data.lock_version);
-        render();
-        renderPanels();
-      } else {
-        const result = mergeRemoteMap({
-          acknowledgedSvg,
-          localSvg,
-          remoteSvg: data.svg,
-        });
-        if (result.conflicts.length > 0) {
-          showConflict();
-          collaborativeIndicator.setSyncStatus('Conflict');
-          return;
-        }
-        doc = parse(result.svg);
-        ensureRoadLayer();
-        state.workingBaseSvg = data.svg;
-        state.validation = data.validation ?? { errors: [], warnings: [] };
+      const result = mergeOthersInPlace(acknowledgedSvg, data.svg);
+      if (result.status === 'conflict') {
+        showConflict();
+        collaborativeIndicator.setSyncStatus('Conflict');
+        return;
+      }
+      state.workingBaseSvg = data.svg;
+      state.validation = data.validation ?? { errors: [], warnings: [] };
+      ensureRoadLayer();
+      if (autosave?.hasUnsaved) {
         autosave.acceptServerVersion(data.lock_version, true);
-        render();
-        renderPanels();
-        for (const id of result.remoteIds) {
-          const element = [...walkElements(doc.documentElement)].find(
-            (candidate) => candidate.getAttribute('id') === id,
-          );
-          highlightUserElement(element, data.updated_by);
-        }
+      } else {
+        autosave.acceptServerVersion(data.lock_version);
+      }
+      render();
+      renderPanels();
+      for (const id of result.remoteIds) {
+        const element = [...walkElements(doc.documentElement)].find(
+          (candidate) => candidate.getAttribute('id') === id,
+        );
+        highlightUserElement(element, data.updated_by);
       }
     } catch (err) {
       if (!(err instanceof ApiError)) console.error('Live map sync failed:', err);

@@ -1,4 +1,5 @@
 import { diff, parse, serialize } from '../../../shared/svg/index.js';
+import { ensureLayer } from '../../../shared/svg/layers.js';
 import { walkElements } from '../../../shared/svg/xml.js';
 
 function findById(doc, id) {
@@ -155,6 +156,8 @@ function localParentForRemoteParent(local, remoteParent) {
     for (const element of [local.documentElement, ...walkElements(local.documentElement)]) {
       if (element.getAttribute?.('data-layer') === dataLayer) return element;
     }
+    // This document has no such layer yet (another editor added its first element): create it.
+    return ensureLayer(local, dataLayer);
   }
   for (const element of walkElements(local.documentElement)) {
     if (element.tagName === remoteParent.tagName) return element;
@@ -163,20 +166,19 @@ function localParentForRemoteParent(local, remoteParent) {
 }
 
 /**
- * Applies remote changes to a local document while preserving non-conflicting
- * local changes.
- * @param {{ acknowledgedSvg: string, localSvg: string, remoteSvg: string }} input
- * @returns {{ svg: string, conflicts: string[], remoteIds: string[] }}
+ * Applies what others changed (acknowledged -> remote) to a live document, in
+ * place, so undo steps that hold its nodes stay valid. Nothing changes when the
+ * two sets of edits conflict.
+ * @param {Document} local the live document, changed in place
+ * @param {{ acknowledgedSvg: string, remoteSvg: string }} input
+ * @returns {{ conflicts: string[], remoteIds: string[] }}
  */
-export function mergeRemoteMap(input) {
+export function mergeOthersIntoDocument(local, input) {
   const acknowledged = parse(input.acknowledgedSvg);
-  const local = parse(input.localSvg);
   const remote = parse(input.remoteSvg);
   const acknowledgedChanges = diff(acknowledged, remote);
   const { conflicts, remoteIds } = findSyncConflicts(acknowledged, local, remote);
-  if (conflicts.size > 0) {
-    return { svg: input.localSvg, conflicts: [...conflicts].sort(), remoteIds: [] };
-  }
+  if (conflicts.size > 0) return { conflicts: [...conflicts].sort(), remoteIds: [] };
 
   for (const change of acknowledgedChanges.removed) {
     removeElement(findById(local, change.id));
@@ -231,11 +233,22 @@ export function mergeRemoteMap(input) {
     parent.appendChild(local.importNode(remoteElement, true));
   }
 
-  return {
-    svg: serialize(local),
-    conflicts: [],
-    remoteIds: [...remoteIds].sort(),
-  };
+  return { conflicts: [], remoteIds: [...remoteIds].sort() };
+}
+
+/**
+ * Text form of `mergeOthersIntoDocument`: applies remote changes to a local map and
+ * returns the merged text, or the local text unchanged on a conflict.
+ * @param {{ acknowledgedSvg: string, localSvg: string, remoteSvg: string }} input
+ * @returns {{ svg: string, conflicts: string[], remoteIds: string[] }}
+ */
+export function mergeRemoteMap(input) {
+  const local = parse(input.localSvg);
+  const result = mergeOthersIntoDocument(local, input);
+  if (result.conflicts.length > 0) {
+    return { svg: input.localSvg, conflicts: result.conflicts, remoteIds: [] };
+  }
+  return { svg: serialize(local), conflicts: [], remoteIds: result.remoteIds };
 }
 
 /**
@@ -268,4 +281,30 @@ export function mergeAfterSave({ sentSvg, localSvg, returnedSvg }) {
     console.error('Merging after save failed:', err);
   }
   return { svg: localSvg, baseSvg: sentSvg, changed: false };
+}
+
+/**
+ * What the editor does with a map the server returned while it was checking for
+ * changes by others:
+ * - `ignore`: the answer is older than this editor's version or older than the
+ *   version it asked for, so it is dropped.
+ * - `wait-save`: a save is in flight; the sync runs after it.
+ * - `wait-gesture`: a drag or drawing is in progress; the periodic check asks again.
+ * - `apply`: merge or replace the document with the answer.
+ *
+ * @param {{ serverLock: number, localLock: number, expectedLock: number | null, saveInFlight: boolean, gestureActive: boolean }} input
+ * @returns {'ignore' | 'wait-save' | 'wait-gesture' | 'apply'}
+ */
+export function serverMapDecision({
+  serverLock,
+  localLock,
+  expectedLock,
+  saveInFlight,
+  gestureActive,
+}) {
+  if (expectedLock !== null && serverLock < expectedLock) return 'ignore';
+  if (serverLock <= localLock) return 'ignore';
+  if (saveInFlight) return 'wait-save';
+  if (gestureActive) return 'wait-gesture';
+  return 'apply';
 }
