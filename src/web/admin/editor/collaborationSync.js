@@ -1,4 +1,5 @@
 import { diff, parse, serialize } from '../../../shared/svg/index.js';
+import { ensureLayer } from '../../../shared/svg/layers.js';
 import { walkElements } from '../../../shared/svg/xml.js';
 
 function findById(doc, id) {
@@ -76,9 +77,11 @@ export function findSyncConflicts(acknowledged, local, remote) {
   const structuralLocalIds = new Set();
   const structuralRemoteIds = new Set();
   for (const [id, acknowledgedElement] of acknowledgedById) {
+    if (!id) continue;
     const localElement = localById.get(id);
     const remoteElement = remoteById.get(id);
     if (localElement && remoteElement) {
+      const leaf = ![acknowledgedElement, localElement, remoteElement].some(hasChildElements);
       if (
         parentKey(localElement) !== parentKey(acknowledgedElement) ||
         parentKey(remoteElement) !== parentKey(acknowledgedElement)
@@ -90,10 +93,10 @@ export function findSyncConflicts(acknowledged, local, remote) {
           structuralRemoteIds.add(id);
         }
       }
-      if (localElement.textContent !== acknowledgedElement.textContent) {
+      if (leaf && localElement.textContent !== acknowledgedElement.textContent) {
         structuralLocalIds.add(id);
       }
-      if (remoteElement.textContent !== acknowledgedElement.textContent) {
+      if (leaf && remoteElement.textContent !== acknowledgedElement.textContent) {
         structuralRemoteIds.add(id);
       }
       if (
@@ -136,6 +139,16 @@ export function findSyncConflicts(acknowledged, local, remote) {
   return { conflicts, remoteIds };
 }
 
+/** The document's xmldom has no append, remove or querySelector: these helpers use the DOM calls it does have. */
+function removeElement(element) {
+  element?.parentNode?.removeChild(element);
+}
+
+function hasChildElements(element) {
+  for (const child of element.childNodes ?? []) if (child.nodeType === 1) return true;
+  return false;
+}
+
 function localParentForRemoteParent(local, remoteParent) {
   if (!remoteParent) return local.documentElement;
   const id = remoteParent.getAttribute?.('id');
@@ -145,33 +158,32 @@ function localParentForRemoteParent(local, remoteParent) {
     for (const element of [local.documentElement, ...walkElements(local.documentElement)]) {
       if (element.getAttribute?.('data-layer') === dataLayer) return element;
     }
+    // This document has no such layer yet (another editor added its first element): create it.
+    return ensureLayer(local, dataLayer);
   }
-  return (
-    local.querySelector(remoteParent.tagName) ??
-    local.querySelector(remoteParent.nodeName) ??
-    local.documentElement
-  );
+  for (const element of walkElements(local.documentElement)) {
+    if (element.tagName === remoteParent.tagName) return element;
+  }
+  return local.documentElement;
 }
 
 /**
- * Applies remote changes to a local document while preserving non-conflicting
- * local changes.
- * @param {{ acknowledgedSvg: string, localSvg: string, remoteSvg: string }} input
- * @returns {{ svg: string, conflicts: string[], remoteIds: string[] }}
+ * Applies what others changed (acknowledged -> remote) to a live document, in
+ * place, so undo steps that hold its nodes stay valid. Nothing changes when the
+ * two sets of edits conflict.
+ * @param {Document} local the live document, changed in place
+ * @param {{ acknowledgedSvg: string, remoteSvg: string }} input
+ * @returns {{ conflicts: string[], remoteIds: string[] }}
  */
-export function mergeRemoteMap(input) {
+export function mergeOthersIntoDocument(local, input) {
   const acknowledged = parse(input.acknowledgedSvg);
-  const local = parse(input.localSvg);
   const remote = parse(input.remoteSvg);
   const acknowledgedChanges = diff(acknowledged, remote);
   const { conflicts, remoteIds } = findSyncConflicts(acknowledged, local, remote);
-  if (conflicts.size > 0) {
-    return { svg: input.localSvg, conflicts: [...conflicts].sort(), remoteIds: [] };
-  }
+  if (conflicts.size > 0) return { conflicts: [...conflicts].sort(), remoteIds: [] };
 
   for (const change of acknowledgedChanges.removed) {
-    const element = findById(local, change.id);
-    element?.remove();
+    removeElement(findById(local, change.id));
   }
 
   for (const change of acknowledgedChanges.changed) {
@@ -192,7 +204,14 @@ export function mergeRemoteMap(input) {
     const remoteElement = findById(remote, id);
     if (!localElement || !remoteElement) continue;
 
-    if (remoteElement.textContent !== acknowledgedElement.textContent) {
+    // Text is only copied for leaf elements: setting textContent on an element with
+    // children would replace the children.
+    if (
+      remoteElement.textContent !== acknowledgedElement.textContent &&
+      !hasChildElements(remoteElement) &&
+      !hasChildElements(acknowledgedElement) &&
+      !hasChildElements(localElement)
+    ) {
       localElement.textContent = remoteElement.textContent;
     }
 
@@ -201,7 +220,8 @@ export function mergeRemoteMap(input) {
       if (remoteParent) {
         const parent = localParentForRemoteParent(local, remoteParent);
         if (parent && localElement.parentNode !== parent) {
-          parent.append(localElement);
+          removeElement(localElement);
+          parent.appendChild(localElement);
         }
       }
     }
@@ -212,12 +232,49 @@ export function mergeRemoteMap(input) {
     const remoteElement = findById(remote, change.id);
     if (!remoteElement) continue;
     const parent = localParentForRemoteParent(local, remoteElement.parentElement);
-    parent.append(local.importNode(remoteElement, true));
+    parent.appendChild(local.importNode(remoteElement, true));
   }
 
-  return {
-    svg: serialize(local),
-    conflicts: [],
-    remoteIds: [...remoteIds].sort(),
-  };
+  return { conflicts: [], remoteIds: [...remoteIds].sort() };
+}
+
+/**
+ * Text form of `mergeOthersIntoDocument`: applies remote changes to a local map and
+ * returns the merged text, or the local text unchanged on a conflict.
+ * @param {{ acknowledgedSvg: string, localSvg: string, remoteSvg: string }} input
+ * @returns {{ svg: string, conflicts: string[], remoteIds: string[] }}
+ */
+export function mergeRemoteMap(input) {
+  const local = parse(input.localSvg);
+  const result = mergeOthersIntoDocument(local, input);
+  if (result.conflicts.length > 0) {
+    return { svg: input.localSvg, conflicts: result.conflicts, remoteIds: [] };
+  }
+  return { svg: serialize(local), conflicts: [], remoteIds: result.remoteIds };
+}
+
+/**
+ * What the editor does with a map the server returned while it was checking for
+ * changes by others:
+ * - `ignore`: the answer is older than this editor's version or older than the
+ *   version it asked for, so it is dropped.
+ * - `wait-save`: a save is in flight; the sync runs after it.
+ * - `wait-gesture`: a drag or drawing is in progress; the periodic check asks again.
+ * - `apply`: merge or replace the document with the answer.
+ *
+ * @param {{ serverLock: number, localLock: number, expectedLock: number | null, saveInFlight: boolean, gestureActive: boolean }} input
+ * @returns {'ignore' | 'wait-save' | 'wait-gesture' | 'apply'}
+ */
+export function serverMapDecision({
+  serverLock,
+  localLock,
+  expectedLock,
+  saveInFlight,
+  gestureActive,
+}) {
+  if (expectedLock !== null && serverLock < expectedLock) return 'ignore';
+  if (serverLock <= localLock) return 'ignore';
+  if (saveInFlight) return 'wait-save';
+  if (gestureActive) return 'wait-gesture';
+  return 'apply';
 }
