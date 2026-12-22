@@ -3390,7 +3390,7 @@ export function mountEditor(container, ctx) {
         text: '⬇️ Export',
         title: 'Export map as sigma file',
         onclick: () => {
-          currentExportDialog = createExportDialog(ctx.graveyard, ctx.graveyardName || 'Graveyard');
+          currentExportDialog = createExportDialog(base, ctx.graveyardName || 'Graveyard');
           document.body.appendChild(currentExportDialog);
           currentExportDialog.showModal();
         },
