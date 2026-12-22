@@ -177,9 +177,9 @@ test.describe.serial('editor: save and detect graves from the row form', () => {
     // Debug for CI: print the state the wand saw, so a failure can be compared with a local run.
     await page.waitForTimeout(1500);
     const debug = await page.evaluate(() => ({
-      vw: window.innerWidth,
-      vh: window.innerHeight,
-      dpr: window.devicePixelRatio,
+      vw: globalThis.innerWidth,
+      vh: globalThis.innerHeight,
+      dpr: globalThis.devicePixelRatio,
       bgs: [...document.querySelectorAll('[data-role="bg"]')].map((el) => {
         const r = el.getBoundingClientRect();
         return { tag: el.tagName, w: Math.round(r.width), h: Math.round(r.height) };
