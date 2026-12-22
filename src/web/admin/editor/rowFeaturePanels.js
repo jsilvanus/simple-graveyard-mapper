@@ -877,7 +877,7 @@ export function createRowFeaturePanels(deps) {
                 const pts = getPoints(node);
                 let n = Math.floor(Number(count.value));
                 if (!(n >= 1)) {
-                  n = (await deps.estimateGraves?.(pts)) ?? 0;
+                  n = (await deps.estimateGraves?.(pts, node)) ?? 0;
                   if (n >= 1) {
                     deps.commit(
                       setAttributesCommand(

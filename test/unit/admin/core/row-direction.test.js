@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  rowDetectCorners,
   rowFrame,
   runsAgainstAxis,
   widthsFromLines,
@@ -118,4 +119,55 @@ test('a concave row with stored ends: its four graves cover the row, area 35', (
   assert.equal(graves.length, 4);
   const total = graves.reduce((sum, g) => sum + area(g.points.map((p) => [p.x, p.y])), 0);
   assert.ok(Math.abs(total - 35) < 0.01, `areas sum to ${total}`);
+});
+
+/** A 100 × 10 row tilted by `deg`, with a middle point on each short side (six points). */
+function tiltedRow(deg) {
+  const t = (deg * Math.PI) / 180;
+  const rot = (p) => ({
+    x: p.x * Math.cos(t) - p.y * Math.sin(t),
+    y: p.x * Math.sin(t) + p.y * Math.cos(t),
+  });
+  const c0 = rot({ x: 0, y: 0 });
+  const c1 = rot({ x: 100, y: 0 });
+  const c2 = rot({ x: 100, y: 10 });
+  const c3 = rot({ x: 0, y: 10 });
+  const mid = (p, q) => ({ x: (p.x + q.x) / 2, y: (p.y + q.y) / 2 });
+  return { corners: [c0, c1, c2, c3], points: [c0, c1, mid(c1, c2), c2, c3, mid(c3, c0)] };
+}
+
+test('rowDetectCorners reads a tilted six-point row from its own four sides', () => {
+  const { corners, points } = tiltedRow(30);
+  const found = rowDetectCorners(points);
+  assert.equal(found.length, 4);
+  for (let i = 0; i < 4; i += 1) {
+    assert.ok(
+      Math.hypot(found[i].x - corners[i].x, found[i].y - corners[i].y) < 1e-6,
+      `corner ${i}`,
+    );
+  }
+  // A four-point row gives its own points; a triangle gives nothing.
+  assert.deepEqual(rowDetectCorners(corners), corners);
+  assert.equal(
+    rowDetectCorners([
+      { x: 0, y: 0 },
+      { x: 5, y: 0 },
+      { x: 0, y: 5 },
+    ]),
+    null,
+  );
+});
+
+test('a tilted row frame is 100 by 10 for stored ends both ways round', () => {
+  const { corners } = tiltedRow(30);
+  // Stored start on the short side C3–C0, end on C1–C2: the axis runs along the row.
+  const axisForward = { x: Math.cos(Math.PI / 6), y: Math.sin(Math.PI / 6) };
+  const forward = rowFrame(corners, axisForward);
+  assert.equal(forward.outW, 100);
+  assert.equal(forward.outH, 10);
+  assert.equal(runsAgainstAxis(forward, axisForward), false);
+  // The same row stored the other way round: its widths must be reversed.
+  const axisBack = { x: -axisForward.x, y: -axisForward.y };
+  const back = rowFrame(corners, axisBack);
+  assert.equal(runsAgainstAxis(back, axisBack), true);
 });
