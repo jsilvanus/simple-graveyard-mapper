@@ -60,7 +60,15 @@ export const versionsPage = {
     headerDiv.style.alignItems = 'center';
     headerDiv.append(h, importButton);
 
-    page.append(headerDiv, diffControls, msg, list, viewer, importInput);
+    page.append(
+      headerDiv,
+      highlightSettings(base, canWrite),
+      diffControls,
+      msg,
+      list,
+      viewer,
+      importInput,
+    );
     container.append(page);
 
     const canvas = createCanvas(viewer);
@@ -360,6 +368,58 @@ export const versionsPage = {
     };
   },
 };
+
+/** Built-in colours, shown until the graveyard has its own. Matches the public map. */
+const HIGHLIGHT_DEFAULTS = { section: '#0072b2', line: '#e69f00', grave: '#b3261e' };
+
+/**
+ * The default highlight colours of the public map. They belong to the graveyard,
+ * not to a version, so saving them needs no publish.
+ * @param {string} base map API prefix
+ * @param {boolean} canWrite
+ * @returns {HTMLElement}
+ */
+function highlightSettings(base, canWrite) {
+  const box = document.createElement('fieldset');
+  box.className = 'highlight-settings';
+  const legend = document.createElement('legend');
+  legend.textContent = t('highlightDefaults');
+  const msg = document.createElement('p');
+  msg.setAttribute('role', 'status');
+  const inputs = {};
+  const rows = ['section', 'line', 'grave'].map((key) => {
+    const input = document.createElement('input');
+    input.type = 'color';
+    input.disabled = !canWrite;
+    input.setAttribute('aria-label', t(`highlight.${key}`));
+    inputs[key] = input;
+    const label = document.createElement('label');
+    label.append(t(`highlight.${key}`), input);
+    return label;
+  });
+  const save = button(t('highlightSave'), async () => {
+    try {
+      await api(`${base}map/highlight-colors`, {
+        method: 'PUT',
+        body: { section: inputs.section.value, line: inputs.line.value, grave: inputs.grave.value },
+      });
+      msg.textContent = t('highlightSaved');
+    } catch {
+      msg.textContent = t('highlightSaveFailed');
+    }
+  });
+  save.disabled = !canWrite;
+  box.append(legend, ...rows, save, msg);
+  api(`${base}map/highlight-colors`)
+    .then(({ colors }) => {
+      for (const key of Object.keys(inputs))
+        inputs[key].value = colors[key] ?? HIGHLIGHT_DEFAULTS[key];
+    })
+    .catch(() => {
+      msg.textContent = t('highlightLoadFailed');
+    });
+  return box;
+}
 
 function button(text, onclick) {
   const b = document.createElement('button');

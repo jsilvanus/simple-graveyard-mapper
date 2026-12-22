@@ -6,6 +6,13 @@ import { attachFeaturePopups } from '../public/features.js';
 import { polygonPole, fitSectionFontSize } from '../../shared/svg/sectionNumbers.js';
 import { parsePoints } from '../../shared/svg/geometry.js';
 import { getPathPoints } from '../admin/core/geometry.js';
+import {
+  HIGHLIGHT_BUILTIN,
+  HIGHLIGHT_KEYS,
+  loadColorChoices,
+  pickColorDefaults,
+  saveColorChoices,
+} from './highlightColors.js';
 
 /** Pixels a pointer may move before it counts as a drag rather than a tap. */
 const DRAG_SLOP_PX = 4;
@@ -30,49 +37,6 @@ const WHEEL_STEP = 1.15;
 const FIT_PADDING_RATIO = 0.1;
 /** Grave marker radius as a share of the map's larger side. */
 const GRAVE_MARKER_RATIO = 0.012;
-
-/** Built-in highlight colours. The viewer's settings and the map's defaults override them. */
-export const HIGHLIGHT_BUILTIN = { section: '#0072b2', line: '#e69f00', grave: '#b3261e' };
-const HIGHLIGHT_KEYS = /** @type {const} */ (['section', 'line', 'grave']);
-const COLOR_STORAGE_KEY = 'sigma.highlightColors';
-const HEX = /^#[0-9a-fA-F]{6}$/;
-
-/** Colours a visitor picked, from storage. Unknown or broken values are ignored. */
-function loadColorChoices() {
-  try {
-    const raw = JSON.parse(globalThis.localStorage?.getItem(COLOR_STORAGE_KEY) ?? 'null');
-    const out = {};
-    for (const key of HIGHLIGHT_KEYS) if (raw && HEX.test(raw[key])) out[key] = raw[key];
-    return out;
-  } catch {
-    return {};
-  }
-}
-
-/** @param {Record<string, string>} choices */
-function saveColorChoices(choices) {
-  try {
-    if (Object.keys(choices).length === 0) globalThis.localStorage?.removeItem(COLOR_STORAGE_KEY);
-    else globalThis.localStorage?.setItem(COLOR_STORAGE_KEY, JSON.stringify(choices));
-  } catch {
-    // Storage can be full or blocked; the colours then last for this visit only.
-  }
-}
-
-/**
- * Default highlight colours written on the map's root element, so each
- * published version can set its own.
- * @param {Element} root
- * @returns {Record<string, string>}
- */
-export function readColorDefaults(root) {
-  const out = {};
-  for (const key of HIGHLIGHT_KEYS) {
-    const value = root.getAttribute(`data-highlight-${key}`);
-    if (value && HEX.test(value)) out[key] = value;
-  }
-  return out;
-}
 
 /** Constructed stylesheets per root, so mounting twice does not add copies. */
 const adopted = new WeakMap();
@@ -681,8 +645,7 @@ export async function mountMapView(container, options) {
       throw new Error('The map is not valid SVG');
     }
     const source = parsed.documentElement;
-    state.colorDefaults = readColorDefaults(source);
-    applyColors();
+
     svg.replaceChildren();
     for (const child of Array.from(source.childNodes)) {
       if (child.nodeType === 1) svg.appendChild(doc.importNode(child, true));
@@ -880,6 +843,8 @@ export async function mountMapView(container, options) {
     return viewApi();
   }
   state.enabled = initialLayers(state.meta, options.layers);
+  state.colorDefaults = pickColorDefaults(state.meta?.highlight_colors);
+  applyColors();
   state.bgOn = Boolean(state.meta?.background?.visible_default);
   buildLayerControls(state.meta);
   if (state.meta?.notice) {
