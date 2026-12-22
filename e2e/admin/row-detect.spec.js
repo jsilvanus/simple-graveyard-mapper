@@ -151,6 +151,30 @@ test.describe.serial('editor: save and detect graves from the row form', () => {
     );
   });
 
+  test('magic wand drag draws a rectangle and proposes the row corners', async ({ page }) => {
+    await loginAs(page, 'dev-admin');
+    await publishFixture(page);
+    await page.goto(MAP);
+    const canvas = page.locator('svg.canvas');
+    await expect(canvas).toBeVisible();
+    await page.waitForSelector('[data-role="bg"]');
+    const bg = await page.evaluate(() => {
+      const els = [...document.querySelectorAll('[data-role="bg"]')];
+      const area = (el) => el.getBoundingClientRect().width * el.getBoundingClientRect().height;
+      const r = els.sort((a, b) => area(b) - area(a))[0].getBoundingClientRect();
+      return { x: r.x, y: r.y, width: r.width, height: r.height };
+    });
+    const at = (fx, fy) => ({ x: bg.x + bg.width * fx, y: bg.y + bg.height * fy });
+    await page.getByRole('button', { name: 'Taikasauva', exact: true }).click();
+    const a = at(0.05, 0.25);
+    const b = at(0.95, 0.7);
+    await page.mouse.move(a.x, a.y);
+    await page.mouse.down();
+    await page.mouse.move(b.x, b.y, { steps: 8 });
+    await page.mouse.up();
+    await expect(page.getByText('Rivi ehdotettu', { exact: false })).toBeVisible();
+  });
+
   test('detected lines survive publish and reload', async ({ page }) => {
     await loginAs(page, 'dev-admin');
     await publishFixture(page);

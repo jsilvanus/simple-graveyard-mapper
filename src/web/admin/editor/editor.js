@@ -32,6 +32,7 @@ import {
   rowFrame,
   straightenGray,
 } from '../core/graveRectDetect.js';
+import { findRowCorners } from '../core/cornerFinder.js';
 import {
   defaultCurve,
   formatRoadCenterline,
@@ -1712,7 +1713,16 @@ export function mountEditor(container, ctx) {
       return;
     }
     if (state.tool === 'wand') {
-      if (canWrite) void runMagicWand(v);
+      // A click runs the wand on release; a drag draws the rectangle for the corner finder.
+      if (canWrite) {
+        state.wandGesture = {
+          start: v,
+          sx: e.clientX,
+          sy: e.clientY,
+          pointerType: e.pointerType,
+          drag: false,
+        };
+      }
       return;
     }
     if (state.tool === 'roadwand') {
@@ -1806,6 +1816,10 @@ export function mountEditor(container, ctx) {
   /** @param {PointerEvent} e @param {{x:number,y:number}} v */
   function onMove(e, v) {
     if (!v) return;
+    if (state.wandGesture) {
+      updateWandGesture(e, v);
+      return;
+    }
     state.pointer = v;
     updateStatus();
     const d = state.drag;
@@ -1979,6 +1993,12 @@ export function mountEditor(container, ctx) {
   }
 
   function onCancel() {
+    if (state.wandGesture) {
+      const gesture = state.wandGesture;
+      state.wandGesture = null;
+      if (gesture.drag) state.draft = null;
+      renderOverlay();
+    }
     const drag = state.drag;
     if (!drag) return;
     if (drag.kind === 'road-curve') {
@@ -2003,7 +2023,13 @@ export function mountEditor(container, ctx) {
     render();
   }
 
-  function onUp() {
+  function onUp(e, v) {
+    if (state.wandGesture) {
+      const gesture = state.wandGesture;
+      state.wandGesture = null;
+      void finishWandGesture(gesture, v);
+      return;
+    }
     if (state.drag) {
       if (state.drag.kind === 'draft-vertex' && state.drag.closeOnClick) {
         const d = state.drag;
@@ -2730,6 +2756,81 @@ export function mountEditor(container, ctx) {
       y: target.item.dy + (patch.originBy + hit.y) * scale,
       kind: 'ink',
     };
+  }
+
+  /** Slop: a press that moves less than this (screen px) is a click, for mouse and touch. */
+  function updateWandGesture(e, v) {
+    const g = state.wandGesture;
+    const slop = g.pointerType === 'touch' ? 12 : 6;
+    if (!g.drag && Math.hypot(e.clientX - g.sx, e.clientY - g.sy) < slop) return;
+    g.drag = true;
+    const x0 = Math.min(g.start.x, v.x);
+    const x1 = Math.max(g.start.x, v.x);
+    const y0 = Math.min(g.start.y, v.y);
+    const y1 = Math.max(g.start.y, v.y);
+    state.draft = [
+      { x: x0, y: y0 },
+      { x: x1, y: y0 },
+      { x: x1, y: y1 },
+      { x: x0, y: y1 },
+    ];
+    state.draftClosed = true;
+    scheduleOverlayRender();
+  }
+
+  async function finishWandGesture(gesture, v) {
+    if (!gesture.drag) {
+      if (canWrite) await runMagicWand(gesture.start);
+      return;
+    }
+    await runWandRectangle(gesture.start, v ?? gesture.start);
+  }
+
+  /**
+   * The corner finder on a rough rectangle drawn with the wand. A confident result becomes the
+   * draft; a low-confidence one is still shown, with a warning, for the user to check.
+   */
+  async function runWandRectangle(a, b) {
+    const x0 = Math.min(a.x, b.x);
+    const x1 = Math.max(a.x, b.x);
+    const y0 = Math.min(a.y, b.y);
+    const y1 = Math.max(a.y, b.y);
+    const target = activeBgTarget();
+    if (!target) return showBanner(t('wandNoRow'));
+    const { item } = target;
+    const scale = item.scale || 1;
+    const centre = { x: (x0 + x1) / 2, y: (y0 + y1) / 2 };
+    const half = Math.max(x1 - x0, y1 - y0) / scale / 2 + 40;
+    const patch = await samplePatchAsync(centre, half);
+    if (!patch) return showBanner(t('wandNoRow'));
+    const toPatch = (p) => ({
+      x: (p.x - item.dx) / scale - patch.originBx,
+      y: (p.y - item.dy) / scale - patch.originBy,
+    });
+    const rough = [
+      toPatch({ x: x0, y: y0 }),
+      toPatch({ x: x1, y: y0 }),
+      toPatch({ x: x1, y: y1 }),
+      toPatch({ x: x0, y: y1 }),
+    ];
+    const found = findRowCorners({ data: patch.gray, width: patch.w, height: patch.h }, rough);
+    if (!found.corners) {
+      state.draft = null;
+      return showBanner(t('wandNoRow'));
+    }
+    state.draft = found.corners.map((c) => ({
+      x: item.dx + (patch.originBx + c.x) * scale,
+      y: item.dy + (patch.originBy + c.y) * scale,
+    }));
+    state.draftClosed = true;
+    state.wandProposal = { isPair: false, graveCount: 0 };
+    if (found.confident) {
+      setStatus(t('wandProposed'));
+    } else {
+      showBanner(t('wandCornerLow'));
+    }
+    renderOverlay();
+    renderPanels();
   }
 
   async function runMagicWand(v) {

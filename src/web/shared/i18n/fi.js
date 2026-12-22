@@ -252,6 +252,7 @@ export const strings = {
   toolPair: 'Rivipari',
   rowDetectTooSmall: 'Suorakulmio on liian pieni. Piirrä suurempi.',
   rowCountEstimated: 'Arvio rajoista. Tarkista määrä ennen tallennusta.',
+  wandCornerLow: 'Kulmien arvio on epävarma. Tarkista kulmat ennen tallennusta.',
   rowDetectButton: 'Tunnista haudat automaattisesti',
   rowDetectDone: 'Löytyi {n} haudan rajat. Säädä niitä kartalla tai peru.',
   rowDetectUncertain:

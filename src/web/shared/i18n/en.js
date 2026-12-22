@@ -252,6 +252,7 @@ export const strings = {
   toolPair: 'Row pair',
   rowDetectTooSmall: 'The rectangle is too small. Draw a larger one.',
   rowCountEstimated: 'Estimated from the corners. Check the count before saving.',
+  wandCornerLow: 'The corner estimate is uncertain. Check the corners before saving.',
   rowDetectButton: 'Auto-detect graves',
   rowDetectDone: 'Found the divider lines for {n} graves. Adjust them on the map, or undo.',
   rowDetectUncertain:

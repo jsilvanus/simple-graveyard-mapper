@@ -137,7 +137,8 @@ function angleScore(ink, poly, angle) {
     const d = prof[i] - prof[i - 1];
     score += d * d;
   }
-  return score;
+  // Per row, so a longer profile (a tilted box) does not score higher.
+  return prof.length > 1 ? score / prof.length : 0;
 }
 
 /**
@@ -243,8 +244,9 @@ export function findRowCorners(image, rough, options = {}) {
     if (xi < 0 || yi < 0 || xi >= width || yi >= height) return 0;
     return data[yi * width + xi] <= thr ? 1 : 0;
   };
+  // Failures give the rough box back as a zero-confidence suggestion, so the user can adjust it.
   const fail = (reason) => ({
-    corners: null,
+    corners: rough.map((p) => ({ x: p.x, y: p.y })),
     angleDeg: 0,
     confidence: 0,
     confident: false,
@@ -349,7 +351,9 @@ export function findRowCorners(image, rough, options = {}) {
   // outline is also a pair of horizontal lines. The pair whose middle is nearest the box centre
   // and whose lines are strongest is the row.
   const profile = [];
-  for (let Yc = Y0 - 2; Yc <= Y1 + 2; Yc += 1) {
+  // The rough box may sit slightly inside the row, so the search reaches past its edges.
+  const reach = 2 + 0.25 * (Y1 - Y0);
+  for (let Yc = Y0 - reach; Yc <= Y1 + reach; Yc += 1) {
     let sum = 0;
     let n = 0;
     for (let Xc = X0; Xc <= X1; Xc += 1) {
