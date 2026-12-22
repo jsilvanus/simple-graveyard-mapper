@@ -483,7 +483,8 @@ export const strings = {
   saved: 'Tallennettu',
   saving: 'Tallennetaan…',
   unsaved: 'Tallentamaton',
-  saveError: 'Tallennus epäonnistui. Yritetään uudelleen seuraavan muutoksen yhteydessä.',
+  saveError:
+    'Ei vielä tallennettu: viimeisin muutos ei päässyt palvelimelle. Pidä tämä ikkuna auki; tallennus yritetään automaattisesti uudelleen.',
   conflictTitle: 'Joku muu on tallentanut kartan.',
   conflictReload: 'Lataa uudelleen (hylkää omat muutokset)',
   conflictKeep: 'Säilytä omat muutokset',

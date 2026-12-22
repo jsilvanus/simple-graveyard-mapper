@@ -482,7 +482,8 @@ export const strings = {
   saved: 'Saved',
   saving: 'Saving…',
   unsaved: 'Unsaved',
-  saveError: 'Saving failed. It will be retried with the next change.',
+  saveError:
+    'Not saved yet: the last change did not reach the server. Keep this window open; saving is retried automatically.',
   conflictTitle: 'Someone else has saved the map.',
   conflictReload: 'Reload (discard your changes)',
   conflictKeep: 'Keep my changes',
