@@ -30,6 +30,7 @@ import {
   estimateGraveCount,
   dividerCandidates,
   fitGraveRow,
+  rowDetectCorners,
   rowFrame,
   runsAgainstAxis,
   straightenGray,
@@ -309,7 +310,7 @@ export function mountEditor(container, ctx) {
   const panels = createRowFeaturePanels({
     doc: () => doc,
     hasBackground: () => Boolean(activeBgTarget()),
-    estimateGraves: (points) => estimateGravesForPoints(points),
+    estimateGraves: (points, rowEl) => estimateGravesForPoints(points, rowEl),
     detectGraves: (rowId, points, count) => detectGravesForRow(rowId, points, count),
     base,
     tool: () => state.tool,
@@ -4757,19 +4758,13 @@ export function mountEditor(container, ctx) {
   }
 
   /**
-   * Detect the grave lines of a saved row, using the known grave count. The row is
-   * straightened from its four corners, the dividers are found in that frame, and
-   * each inner line is fitted to the nearest divider. The lines are stored as widths
-   * relative to the drawn row, so they sit on the row the user drew. Lines with no
-   * clear divider are reported as unclear; the rest is kept as found.
-   */
-  /**
    * Straightened strip of a drawn row and its divider candidates. Returns { frame, cands }, or
    * { reason } with the i18n key of why the row cannot be read.
-   */
-  /**
-   * Divider candidates of a row. `axis` is the row's stored start-to-end direction, in the same
-   * coordinates as `points`; it picks the long side of the frame (see rowFrame).
+   *
+   * The frame is read from the row's own four sides (rowDetectCorners), so tilted rows with extra
+   * points are right; the upright bounding box is the fallback. `axis` is the row's stored
+   * start-to-end direction, in the same coordinates as `points`; it picks the long side of the
+   * frame (see rowFrame). A new row has no stored ends, so it passes no axis.
    */
   async function rowCandidates(points, axis = null) {
     const target = activeBgTarget();
@@ -4792,15 +4787,14 @@ export function mountEditor(container, ctx) {
       x: (p.x - item.dx) / scale - patch.originBx,
       y: (p.y - item.dy) / scale - patch.originBy,
     });
-    const corners =
-      points.length === 4
-        ? points.map(toPatch)
-        : [
-            toPatch({ x: x0, y: y0 }),
-            toPatch({ x: x1, y: y0 }),
-            toPatch({ x: x1, y: y1 }),
-            toPatch({ x: x0, y: y1 }),
-          ];
+    const corners = (
+      rowDetectCorners(points) ?? [
+        { x: x0, y: y0 },
+        { x: x1, y: y0 },
+        { x: x1, y: y1 },
+        { x: x0, y: y1 },
+      ]
+    ).map(toPatch);
     const frame = rowFrame(corners, axis);
     if (!frame) return { reason: 'rowDetectTooSmall' };
     const straight = straightenGray(
@@ -4822,16 +4816,22 @@ export function mountEditor(container, ctx) {
     return { frame, cands };
   }
 
-  /** The grave count of a drawn row, from its dividers, or null when it cannot be read. */
-  async function estimateGravesForPoints(points) {
-    const r = await rowCandidates(points);
+  /**
+   * The grave count of a drawn row, from its dividers, or null when it cannot be read. For a
+   * saved row (`rowEl`) the stored ends give the axis, as in detection.
+   */
+  async function estimateGravesForPoints(points, rowEl = null) {
+    const axis = rowEl ? storedAxis(points, rowEl) : null;
+    const r = await rowCandidates(points, axis);
     if (r.reason) return null;
     return estimateGraveCount(r.cands, r.frame.outW);
   }
 
-  async function detectGravesForRow(rowId, points, count) {
-    // The element's own stored ends (not the points' order) set the direction of the widths.
-    const rowEl = resolve(doc, rowId);
+  /**
+   * Start-to-end direction of a saved row from its own stored ends (not the points' order), in
+   * the same coordinates as `points`.
+   */
+  function storedAxis(points, rowEl) {
     const ends = resolveRowEnds(
       points,
       Number(rowEl?.getAttribute('data-start')),
@@ -4839,7 +4839,19 @@ export function mountEditor(container, ctx) {
     );
     const sStart = sideMidpoint(points, ends.start);
     const sEnd = sideMidpoint(points, ends.end);
-    const axis = { x: sEnd.x - sStart.x, y: sEnd.y - sStart.y };
+    return { x: sEnd.x - sStart.x, y: sEnd.y - sStart.y };
+  }
+
+  /**
+   * Detect the grave lines of a saved row, using the known grave count. The row is
+   * straightened from its four corners, the dividers are found in that frame, and
+   * each inner line is fitted to the nearest divider. The lines are stored as widths
+   * relative to the drawn row, so they sit on the row the user drew. Lines with no
+   * clear divider are reported as unclear; the rest is kept as found.
+   */
+  async function detectGravesForRow(rowId, points, count) {
+    const rowEl = resolve(doc, rowId);
+    const axis = storedAxis(points, rowEl);
     const r = await rowCandidates(points, axis);
     if (r.reason) return showBanner(t(r.reason));
     const { frame, cands: dividers } = r;
