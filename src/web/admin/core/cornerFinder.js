@@ -141,6 +141,74 @@ function angleScore(ink, poly, angle) {
 }
 
 /**
+ * The row's two ends from the regular spacing of its vertical lines. The column profile has a
+ * peak at each divider and at each end. The longest run of peaks with near-equal gaps is the
+ * row; its first and last peaks are the ends.
+ *
+ * @param {{ X: number, share: number }[]} profile ink share per column, across the box
+ * @param {number} minShare
+ * @returns {{ left: number, right: number, gap: number, count: number } | null}
+ */
+export function findEndsByPattern(profile, minShare) {
+  // A line is a run of columns above the threshold; its centre is the line, its share the peak.
+  let lines = [];
+  let run = null;
+  for (const p of profile) {
+    if (p.share >= minShare) {
+      if (!run) run = { sum: 0, n: 0, share: 0 };
+      run.sum += p.X;
+      run.n++;
+      run.share = Math.max(run.share, p.share);
+    } else if (run) {
+      lines.push({ X: run.sum / run.n, share: run.share });
+      run = null;
+    }
+  }
+  if (run) lines.push({ X: run.sum / run.n, share: run.share });
+  if (lines.length < 4) return null;
+  const rawGaps = [];
+  for (let i = 1; i < lines.length; i++) rawGaps.push(lines[i].X - lines[i - 1].X);
+  const g = median(rawGaps);
+  if (!(g > 0)) return null;
+  // Small gaps are a second mark inside one line's neighbourhood (a tree symbol): keep the stronger.
+  const peaks = [];
+  for (const line of lines) {
+    const last = peaks[peaks.length - 1];
+    if (last && line.X - last.X < 0.6 * g) {
+      if (line.share > last.share) peaks[peaks.length - 1] = line;
+    } else peaks.push(line);
+  }
+  if (peaks.length < 4) return null;
+  const gaps = [];
+  for (let i = 1; i < peaks.length; i++) gaps.push(peaks[i].X - peaks[i - 1].X);
+  const gg = median(gaps);
+  const xs = peaks.map((p) => p.X);
+  const pg = gg;
+  const peaksX = xs;
+  let best = null;
+  for (let start = 0; start < peaksX.length; start++) {
+    let end = start;
+    // A gap of one spacing is the next divider; a gap of two spacings is one divider missed.
+    while (end + 1 < peaksX.length) {
+      const d = peaksX[end + 1] - peaksX[end];
+      if (Math.abs(d - pg) <= 0.25 * pg || Math.abs(d - 2 * pg) <= 0.25 * pg) end++;
+      else break;
+    }
+    const count = end - start + 1;
+    if (count >= 4 && (!best || count > best.count)) {
+      best = { left: peaksX[start], right: peaksX[end], gap: pg, count };
+    }
+  }
+  return best;
+}
+
+const median = (xs) => {
+  const s = [...xs].sort((a, b) => a - b);
+  const m = s.length >> 1;
+  return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
+};
+
+/**
  * Find the outline corners of one grave row.
  *
  * @param {{ data: Uint8Array, width: number, height: number }} image grey pixels, row-major
@@ -213,7 +281,6 @@ export function findRowCorners(image, rough, options = {}) {
   const Y1 = Math.max(...Y);
   // A rough box drawn around a slanted row is wider than the row in row coordinates,
   // so the search window must cover that excess.
-  const vMargin = options.margin ?? Math.max(10, 0.15 * (X1 - X0));
   const minShare = options.minShare ?? MIN_SHARE;
   const inkRC = (Xc, Yc) => {
     const p = toImage(Xc, Yc, u, v);
@@ -316,14 +383,28 @@ export function findRowCorners(image, rough, options = {}) {
   const topFit = fitLine(horizontal(pair.t, 3), minShare);
   const bottomFit = fitLine(horizontal(pair.b, 3), minShare);
   if (!topFit.ok || !bottomFit.ok) return fail('top or bottom edge not found');
-  // Vertical edges are searched between the top and bottom lines, away from the corners.
+  // Vertical edges: the ends are where the regular spacing of the row's vertical lines starts
+  // and stops. Between the top and bottom lines, with a margin from each.
   const xm = (X0 + X1) / 2;
   const topMid = topFit.a + topFit.b * xm;
   const botMid = bottomFit.a + bottomFit.b * xm;
   const yFrom = Math.min(topMid, botMid) + 0.2 * Math.abs(botMid - topMid);
   const yTo = Math.max(topMid, botMid) - 0.2 * Math.abs(botMid - topMid);
-  const leftFit = fitLine(vertical(X0, yFrom, yTo, vMargin), minShare);
-  const rightFit = fitLine(vertical(X1, yFrom, yTo, vMargin), minShare);
+  const ym = (yFrom + yTo) / 2;
+  const columns = [];
+  for (let Xc = X0 - 40; Xc <= X1 + 40; Xc += 1) {
+    let sum = 0;
+    let n = 0;
+    for (let Yc = yFrom; Yc <= yTo; Yc += 1) {
+      sum += inkRC(Xc, Yc);
+      n++;
+    }
+    columns.push({ X: Xc, share: n ? sum / n : 0 });
+  }
+  const ends = findEndsByPattern(columns, 0.3);
+  if (!ends) return fail('no regular row of vertical lines');
+  const leftFit = fitLine(vertical(ends.left, yFrom, yTo, 3), minShare);
+  const rightFit = fitLine(vertical(ends.right, yFrom, yTo, 3), minShare);
   if (!leftFit.ok || !rightFit.ok) return fail('left or right edge not found');
 
   // 3. Corners from the fitted lines.
@@ -345,7 +426,7 @@ export function findRowCorners(image, rough, options = {}) {
     const contrastScore = Math.min(1, Math.max(0, (contrast - 0.35) / 0.4));
     const fracScore = Math.min(1, frac / 0.7);
     const rmsScore = fit.rms <= RMS_OK ? 1 : fit.rms <= 2 ? 0.6 : 0.2;
-    const displacement = Math.abs(fit.a + fit.b * (rough_.t ?? 0) - (rough_.v ?? 0));
+    const displacement = Math.abs(fit.a + fit.b * rough_.t - rough_.v);
     const edgeAtMargin = 1;
     return {
       rms: fit.rms,
@@ -356,12 +437,18 @@ export function findRowCorners(image, rough, options = {}) {
       score: contrastScore * fracScore * rmsScore * edgeAtMargin,
     };
   };
+  // The regular run of lines must cover most of the rough box; a shorter run means the ends
+  // may be inside the row, so the ends' confidence is capped.
+  const coverage = (ends.right - ends.left) / (X1 - X0);
+  const coverageScore = Math.min(1, Math.max(0, (coverage - 0.5) / 0.4));
   const edges = {
-    top: edgeMetrics(topFit, SEGMENTS, { v: Y0 }),
-    bottom: edgeMetrics(bottomFit, SEGMENTS, { v: Y1 }),
-    left: edgeMetrics(leftFit, SEGMENTS, { v: X0 }),
-    right: edgeMetrics(rightFit, SEGMENTS, { v: X1 }),
+    top: edgeMetrics(topFit, SEGMENTS, { t: xm, v: pair.t }),
+    bottom: edgeMetrics(bottomFit, SEGMENTS, { t: xm, v: pair.b }),
+    left: edgeMetrics(leftFit, SEGMENTS, { t: ym, v: ends.left }),
+    right: edgeMetrics(rightFit, SEGMENTS, { t: ym, v: ends.right }),
   };
+  edges.left.score *= coverageScore;
+  edges.right.score *= coverageScore;
   const confidence = Math.min(
     edges.top.score,
     edges.bottom.score,
