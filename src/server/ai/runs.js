@@ -110,8 +110,11 @@ export function checkLimits({ plan, maxRunUsd, monthlyUsd, monthSpentUsd }) {
 }
 
 /**
- * Ends every running run of the tenant not touched for STALE_RUN_MS, unless this
- * process is still running it. The cost is taken as the reserved worst case.
+ * Ends the running runs of the tenant that have stopped:
+ * - a server run not touched for STALE_RUN_MS, unless this process is still running
+ *   it. Its cost is taken as the reserved worst case.
+ * - an agent run whose key has expired. It is `stopped` with its suggestions when
+ *   some crop was answered, and `failed` when none was; its key is cleared.
  *
  * @param {import('pg').PoolClient} client transaction with tenant context set
  * @param {{ tenantId: string, now?: number }} input
@@ -120,19 +123,32 @@ export function checkLimits({ plan, maxRunUsd, monthlyUsd, monthSpentUsd }) {
 export async function expireStaleRuns(client, { tenantId, now = Date.now() }) {
   const { rows } = await client.query(
     `SELECT id FROM ai_mapping_runs
-      WHERE tenant_id = $1 AND status = 'running' AND updated_at < $2`,
+      WHERE tenant_id = $1 AND status = 'running' AND executor = 'server' AND updated_at < $2`,
     [tenantId, new Date(now - STALE_RUN_MS)],
   );
   const ids = rows.map((row) => row.id).filter((id) => !ACTIVE.has(id));
-  if (ids.length === 0) return 0;
-  await client.query(
+  let ended = 0;
+  if (ids.length > 0) {
+    await client.query(
+      `UPDATE ai_mapping_runs
+          SET status = 'failed', error_code = 'interrupted', finished_at = now(),
+              updated_at = now(), cost_usd = reserved_usd
+        WHERE id = ANY($1::uuid[]) AND status = 'running'`,
+      [ids],
+    );
+    ended += ids.length;
+  }
+  const expired = await client.query(
     `UPDATE ai_mapping_runs
-        SET status = 'failed', error_code = 'interrupted', finished_at = now(),
-            updated_at = now(), cost_usd = reserved_usd
-      WHERE id = ANY($1::uuid[]) AND status = 'running'`,
-    [ids],
+        SET status = CASE WHEN crops_done > 0 THEN 'stopped' ELSE 'failed' END,
+            error_code = 'agent_expired', finished_at = now(), updated_at = now(),
+            agent_key_hash = NULL, agent_key_expires_at = NULL
+      WHERE tenant_id = $1 AND status = 'running' AND executor = 'agent'
+        AND agent_key_expires_at < $2`,
+    [tenantId, new Date(now)],
   );
-  return ids.length;
+  ended += expired.rowCount ?? 0;
+  return ended;
 }
 
 /**
@@ -164,6 +180,7 @@ export async function monthSpentUsd(client, { tenantId, now = new Date() }) {
 export function runView(row) {
   return {
     id: row.id,
+    executor: row.executor,
     status: row.status,
     crops_total: row.crops_total,
     crops_done: row.crops_done,
@@ -417,8 +434,9 @@ export function createRunner({ pool, storage, reader, logger }) {
 }
 
 /**
- * Clears the suggestions of runs older than the retention period. The runs and
- * their costs stay, so the monthly limit still counts them.
+ * Clears the suggestions of runs older than the retention period, with the answers
+ * an agent run keeps (crop results and known rows). The runs and their costs stay,
+ * so the monthly limit still counts them.
  *
  * @param {import('pg').Pool} pool
  * @param {{ now?: Date, days?: number }} [options]
@@ -436,8 +454,11 @@ export async function clearOldAiSuggestions(
   for (const tenant of tenants) {
     cleared += await withTenant(pool, tenant.id, async (client) => {
       const result = await client.query(
-        `UPDATE ai_mapping_runs SET suggestions = '[]'::jsonb
-          WHERE created_at < $1 AND suggestions <> '[]'::jsonb`,
+        `UPDATE ai_mapping_runs
+            SET suggestions = '[]'::jsonb, crop_results = '{}'::jsonb, known_rows = '[]'::jsonb
+          WHERE created_at < $1
+            AND (suggestions <> '[]'::jsonb OR crop_results <> '{}'::jsonb
+              OR known_rows <> '[]'::jsonb)`,
         [cutoff],
       );
       return result.rowCount ?? 0;
