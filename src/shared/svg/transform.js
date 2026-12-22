@@ -277,7 +277,7 @@ function childElementsOf(el) {
 }
 
 /** A group that the editor draws as a background picture or tileset. */
-function isBackgroundItem(el) {
+export function isBackgroundItem(el) {
   if (el.nodeName !== 'g') return false;
   const id = attr(el, 'id') ?? '';
   return (

@@ -46,6 +46,11 @@ const SEEDS = {
     VALUES ($1, $2, 'II.1.4', 'syy', 'owner@example.org')`,
   error_reports: `INSERT INTO error_reports (tenant_id, graveyard_id, message, contact_email)
     VALUES ($1, $2, 'virhe', 'owner@example.org')`,
+  ai_mapping_runs: `INSERT INTO ai_mapping_runs (tenant_id, graveyard_id, created_by, status,
+      source_kind, source_id, rect, model, effort, prompt_version, crop_px, crop_overlap_px,
+      crops_total, estimated_usd, reserved_usd)
+    VALUES ($1, $2, 'tester', 'done', 'asset', gen_random_uuid(), '{}'::jsonb,
+      'claude-opus-5-6', 'medium', 1, 1400, 350, 1, 0, 0)`,
   // MCP tables need a grant (and its client) to point at; created in the same statement.
   mcp_tenant_blocks: `WITH c AS (
       INSERT INTO mcp_clients (client_id, redirect_uris, kind)

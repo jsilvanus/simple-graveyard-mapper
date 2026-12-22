@@ -1,6 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createAutosave } from '../../../../src/web/admin/core/autosave.js';
+import {
+  RETRY_MAX_MS,
+  RETRY_MIN_MS,
+  createAutosave,
+} from '../../../../src/web/admin/core/autosave.js';
 
 /** Fake timers: setTimer stores callbacks, `run` fires the latest one. */
 function fakeTimers() {
@@ -144,4 +148,99 @@ test('other failures go to error and are retried on the next change', async () =
   assert.equal(ctl.status, 'dirty');
   timers.fire();
   assert.equal(saver.calls.length, 2);
+});
+
+test('a failed save retries by itself after a pause, and stops once it succeeds', async () => {
+  const delays = [];
+  const pending = new Map();
+  let next = 1;
+  const setTimer = (fn, ms) => {
+    const id = next++;
+    delays.push(ms);
+    pending.set(id, fn);
+    return id;
+  };
+  const clearTimer = (id) => pending.delete(id);
+  const fire = () => {
+    const [id, fn] = [...pending.entries()].at(-1) ?? [];
+    if (id === undefined) return false;
+    pending.delete(id);
+    fn();
+    return true;
+  };
+  const saver = deferredSaver();
+  const ctl = createAutosave({
+    save: saver.fn,
+    lockVersion: 1,
+    setTimer,
+    clearTimer,
+    debounceMs: 1000,
+  });
+  ctl.markDirty();
+  fire();
+  saver.calls[0].reject(Object.assign(new Error('Bad Gateway'), { status: 502 }));
+  await tick();
+  assert.equal(ctl.status, 'error');
+  assert.equal(pending.size, 1, 'a retry is scheduled without any new edit');
+  assert.equal(delays.at(-1), RETRY_MIN_MS);
+
+  fire();
+  assert.equal(saver.calls.length, 2);
+  saver.calls[1].resolve({ lock_version: 2 });
+  await tick();
+  assert.equal(ctl.status, 'clean');
+  assert.equal(ctl.lastError, null);
+  assert.equal(pending.size, 0);
+});
+
+test('repeated failures back off and stay under the maximum pause', async () => {
+  const delays = [];
+  const pending = new Map();
+  let next = 1;
+  const setTimer = (fn, ms) => {
+    const id = next++;
+    delays.push(ms);
+    pending.set(id, fn);
+    return id;
+  };
+  const clearTimer = (id) => pending.delete(id);
+  const saver = deferredSaver();
+  const ctl = createAutosave({
+    save: saver.fn,
+    lockVersion: 1,
+    setTimer,
+    clearTimer,
+    debounceMs: 1000,
+  });
+  ctl.markDirty();
+  for (let i = 0; i < 8; i++) {
+    const [id, fn] = [...pending.entries()].at(-1) ?? [];
+    if (id === undefined) break;
+    pending.delete(id);
+    fn();
+    const call = saver.calls.at(-1);
+    call.reject(Object.assign(new Error('down'), { status: 0 }));
+    await tick();
+  }
+  const retries = delays.slice(1);
+  assert.deepEqual(retries.slice(0, 4), [
+    RETRY_MIN_MS,
+    RETRY_MIN_MS * 2,
+    RETRY_MIN_MS * 4,
+    RETRY_MIN_MS * 8,
+  ]);
+  assert.ok(Math.max(...retries) <= RETRY_MAX_MS);
+  assert.equal(ctl.status, 'error');
+});
+
+test('a conflict is not retried by itself', async () => {
+  const timers = fakeTimers();
+  const saver = deferredSaver();
+  const ctl = createAutosave({ save: saver.fn, lockVersion: 1, ...timers, debounceMs: 1000 });
+  ctl.markDirty();
+  timers.fire();
+  saver.calls[0].reject(Object.assign(new Error('conflict'), { status: 409 }));
+  await tick();
+  assert.equal(ctl.status, 'conflict');
+  assert.equal(timers.pending, 0);
 });

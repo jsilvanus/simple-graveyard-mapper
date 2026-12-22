@@ -13,6 +13,7 @@ import { requestsPage } from './requests/index.js';
 import { tdmPage } from './pages/tdm.js';
 import { mcpPage } from './pages/mcp.js';
 import { rightsPage } from './pages/rights.js';
+import { aiMappingPage } from './pages/aiMapping.js';
 
 /**
  * @typedef {{
@@ -60,3 +61,4 @@ registerPage(requestsPage);
 registerPage(tdmPage);
 registerPage(mcpPage);
 registerPage(rightsPage);
+registerPage(aiMappingPage);

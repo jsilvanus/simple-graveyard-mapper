@@ -14,6 +14,7 @@ import { pathToFileURL } from 'node:url';
 import { withPlatformAdmin } from '../auth/db.js';
 import { withTenant } from '../db/withTenant.js';
 import { deleteExpiredSessions } from '../auth/session.js';
+import { clearOldAiSuggestions } from '../ai/runs.js';
 
 export const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -84,7 +85,8 @@ export function startRetentionSchedule({
         // MCP codes and tokens past their expiry (P12c) go in the same daily run.
         const oauth = await deleteExpiredOAuthRows(pool);
         const sessions = await deleteExpiredSessions(pool);
-        logger?.info({ cleared, oauth, sessions }, 'retention ran');
+        const aiSuggestions = await clearOldAiSuggestions(pool);
+        logger?.info({ cleared, oauth, sessions, aiSuggestions }, 'retention ran');
       })
       .catch((err) => logger?.error({ err }, 'contact retention failed'));
   const first = setTimeout(run, firstDelayMs);
@@ -107,11 +109,13 @@ if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.ar
     const cleared = await clearExpiredContacts(pool, { days: config.contactRetentionDays });
     const oauth = await deleteExpiredOAuthRows(pool);
     const sessions = await deleteExpiredSessions(pool);
+    const aiSuggestions = await clearOldAiSuggestions(pool);
     console.log(
       JSON.stringify({
         cleared,
         oauth,
         sessions,
+        aiSuggestions,
         days: config.contactRetentionDays,
       }),
     );

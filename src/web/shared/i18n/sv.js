@@ -483,7 +483,8 @@ export const strings = {
   saved: 'Sparad',
   saving: 'Sparar…',
   unsaved: 'Osparad',
-  saveError: 'Sparandet misslyckades. Ett nytt försök görs vid nästa ändring.',
+  saveError:
+    'Ännu inte sparat: den senaste ändringen nådde inte servern. Håll fönstret öppet; ett nytt försök görs automatiskt.',
   conflictTitle: 'Någon annan har sparat kartan.',
   conflictReload: 'Ladda om (förkasta dina ändringar)',
   conflictKeep: 'Behåll dina ändringar',
@@ -920,4 +921,22 @@ export const strings = {
   aiNotAllowed_month_limit: 'Månadsgränsen för AI är nådd. Försök nästa månad.',
   aiNotAllowed_too_many_crops: 'Området är för stort. Välj ett mindre område.',
   aiAreaTooSmall: 'Området är för litet. Rita ett större.',
+  'aiMapping.admin.title': 'AI-kartläggning',
+  'aiMapping.admin.hint':
+    'AI-kartläggning läser gravraderna i kartbilden och föreslår dem på kartan. Kartbilder skickas till en extern AI-tjänst (Anthropic, Claude).',
+  'aiMapping.admin.sendsImages':
+    'Bilderna skickas först när någon startar en körning, och bara från det valda området.',
+  'aiMapping.admin.retention': 'Tjänsten kan spara bilderna i högst 30 dagar.',
+  'aiMapping.admin.noRecords': 'Gravuppgifter eller namn från Sigma skickas inte.',
+  'aiMapping.admin.checkMap':
+    'En skannad karta kan ha namn skrivna på sig. Kontrollera kartan innan du kör.',
+  'aiMapping.admin.costs': 'Varje körning kostar pengar. Kostnaden visas innan körningen startar.',
+  'aiMapping.admin.notSetUp':
+    'AI-kartläggning har inte tagits i bruk på den här servern. Tjänstens nyckel är inte angiven.',
+  'aiMapping.admin.limits':
+    'En körning kan kosta högst {maxRun} USD och en månad högst {monthly} USD.',
+  'aiMapping.admin.enabled': 'Tillåt AI-kartläggning för den här församlingen',
+  'aiMapping.admin.save': 'Spara',
+  'aiMapping.admin.saved': 'Sparat.',
+  'aiMapping.admin.failed': 'Det gick inte att spara.',
 };

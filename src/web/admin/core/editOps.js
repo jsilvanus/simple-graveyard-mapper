@@ -544,6 +544,16 @@ export function moveElementsCommand(doc, refs, dx, dy, mergeKey) {
 }
 
 /**
+ * Puts `node` back before `next` when `next` is still a child of `parent`; when it
+ * was removed meanwhile (for example by another editor's merge), appends instead.
+ * Undo uses this, so a stored sibling that has gone never breaks the undo.
+ */
+export function insertBeforeOrAppend(parent, node, next) {
+  if (next && next.parentNode === parent) parent.insertBefore(node, next);
+  else parent.appendChild(node);
+}
+
+/**
  * Deletes an element; undo puts it back where it was.
  * @param {any} doc
  * @param {ElementRef} ref
@@ -559,7 +569,7 @@ export function removeElementCommand(doc, ref) {
       parent.removeChild(el);
     },
     undo() {
-      parent.insertBefore(el, next);
+      insertBeforeOrAppend(parent, el, next);
     },
   };
 }
@@ -1002,7 +1012,7 @@ export function removeBackgroundItemCommand(doc, itemId) {
       if (el.parentNode) el.parentNode.removeChild(el);
     },
     undo() {
-      parent.insertBefore(el, next);
+      insertBeforeOrAppend(parent, el, next);
     },
   };
 }

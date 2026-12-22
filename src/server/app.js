@@ -17,6 +17,7 @@ import { createWellKnownRouter } from './routes/tdm.js';
 import { createMcpRouter } from './routes/mcp.js';
 import { tdmHeaders } from './tdm/headers.js';
 import { createStorage } from './storage/index.js';
+import { readerFromConfig } from './ai/claude.js';
 
 /** Build output (vite build): browser bundles and the embed script. */
 const DEFAULT_DIST_DIR = fileURLToPath(new URL('../../dist/', import.meta.url));
@@ -45,6 +46,7 @@ function isLargeMapSaveRequest(req) {
  *   metrics: ReturnType<typeof import('./services/metrics.js').createMetrics>,
  *   storage?: ReturnType<typeof createStorage>, storage driver (defaults to config.storage)
  *   distDir?: string, absolute path of the build output (defaults to dist/)
+ *   aiReader?: { readRows: Function }, AI mapping reader (tests); defaults to one built from config when a key is set
  * }} deps
  * @returns {import('express').Express}
  */
@@ -55,6 +57,7 @@ export function buildApp({
   metrics,
   storage = createStorage(config.storage),
   distDir = DEFAULT_DIST_DIR,
+  aiReader = readerFromConfig(config, logger),
 }) {
   const app = express();
   app.disable('x-powered-by');
@@ -92,7 +95,7 @@ export function buildApp({
 
   app.use(sessionMiddleware({ config, pool }));
   app.use('/auth', createAuthRouter({ config, pool, logger }));
-  app.use('/api/admin', createAdminRouter({ config, pool, storage }));
+  app.use('/api/admin', createAdminRouter({ config, pool, storage, aiReader, logger }));
   app.use(
     '/api/public',
     createPublicRouter({

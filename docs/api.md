@@ -96,7 +96,7 @@ Admin endpoints (all need the admin right on the tenant, or platform admin):
 
 | Method and path             | Returns                                                                                                                                                                                                             |
 | --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `GET /t/:tenant/settings`   | `{ settings, notice }`.                                                                                                                                                                                             |
+| `GET /t/:tenant/settings`   | `{ settings, ai_mapping, notice }`. `ai_mapping` is `{ available, provider, model, max_run_usd, monthly_usd }` and never holds the key.                                                                             |
 | `PATCH /t/:tenant/settings` | Changes any subset of the fields (`null` clears one); `400` names the invalid field. Writes one `tenant.settings_update` audit event naming the changed fields, never their values. Returns `{ settings, notice }`. |
 | `GET /t/:tenant/tdm-notice` | `{ notice }` for staff pages (view right): the graves list and the import preview.                                                                                                                                  |
 
@@ -197,6 +197,22 @@ are stored, so `II.12.7.*` is stored as `II.12.7` and duplicates are refused.
   staff decision.
 - Public search and locate exclude graves covered by any entry. Import counts
   covered rows as `denied`.
+
+## AI grave mapping
+
+Base path `/api/admin/t/:tenant/g/:graveyard/ai-mapping`. Every route needs the
+`map` right. `403` when the parish switch is off, `503` when the server has no key.
+Details and limits are in [AI grave mapping](ai-mapping.md).
+
+| Route                                                                                                 | Returns                                                                                                                                                              |
+| ----------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET`                                                                                                 | `{ available, enabled, provider, model, max_run_usd, monthly_usd, month_spent_usd, active_run_id }`                                                                  |
+| `POST /estimate` body `{ source: { kind: 'tileset' \| 'asset', id }, rect: { x, y, width, height } }` | `{ crops, estimated_usd, highest_usd, max_run_usd, month_left_usd, allowed, reason }`. `reason`: `null`, `run_limit`, `month_limit`, `too_many_crops`.               |
+| `POST /runs` same body plus `confirmed_usd`                                                           | `201 { run }`. `422` with `details.reason` when a limit refuses it; `409` when the estimate changed or a run is active.                                              |
+| `GET /runs/:id`                                                                                       | `{ run: { id, status, crops_total, crops_done, estimated_usd, cost_usd, error_code, source, rect, suggestions, created_at } }`. `404` across graveyards and tenants. |
+| `POST /runs/:id/cancel`                                                                               | `{ run }` with status `cancelled`. `409` when the run is not running.                                                                                                |
+
+Suggestions: `{ id, rect: { x0, y0, x1, y1 }, angle_deg, graves, label, number_low, number_high, first_grave, certainty, cut_off }`, in pixels of the background image.
 
 ## Operations
 

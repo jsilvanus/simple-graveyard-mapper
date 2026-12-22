@@ -484,7 +484,8 @@ export const strings = {
   saved: 'Tallennettu',
   saving: 'Tallennetaan…',
   unsaved: 'Tallentamaton',
-  saveError: 'Tallennus epäonnistui. Yritetään uudelleen seuraavan muutoksen yhteydessä.',
+  saveError:
+    'Ei vielä tallennettu: viimeisin muutos ei päässyt palvelimelle. Pidä tämä ikkuna auki; tallennus yritetään automaattisesti uudelleen.',
   conflictTitle: 'Joku muu on tallentanut kartan.',
   conflictReload: 'Lataa uudelleen (hylkää omat muutokset)',
   conflictKeep: 'Säilytä omat muutokset',
@@ -918,4 +919,23 @@ export const strings = {
   aiNotAllowed_month_limit: 'Kuukauden tekoälyraja on täynnä. Yritä seuraavana kuukautena.',
   aiNotAllowed_too_many_crops: 'Alue on liian suuri. Valitse pienempi alue.',
   aiAreaTooSmall: 'Alue on liian pieni. Piirrä isompi.',
+  'aiMapping.admin.title': 'AI-kartoitus',
+  'aiMapping.admin.hint':
+    'AI-kartoitus lukee hautarivit kartan kuvasta ja ehdottaa niitä kartalle. Kartan kuvia lähetetään ulkopuoliseen tekoälypalveluun (Anthropic, Claude).',
+  'aiMapping.admin.sendsImages':
+    'Kuvat lähetetään vasta, kun joku aloittaa ajon, ja vain valitulta alueelta.',
+  'aiMapping.admin.retention': 'Palvelu voi säilyttää kuvat enintään 30 päivää.',
+  'aiMapping.admin.noRecords': 'Hautatietoja tai Sigmassa olevia nimiä ei lähetetä.',
+  'aiMapping.admin.checkMap':
+    'Skannatussa kartassa voi olla kirjoitettuja nimiä. Tarkista kartta ennen ajoa.',
+  'aiMapping.admin.costs':
+    'Jokainen ajo maksaa rahaa. Kustannus näytetään ennen ajon aloittamista.',
+  'aiMapping.admin.notSetUp':
+    'AI-kartoitusta ei ole otettu käyttöön tällä palvelimella. Palvelun avainta ei ole asetettu.',
+  'aiMapping.admin.limits':
+    'Yhden ajon enimmäiskustannus on {maxRun} USD ja kuukauden enimmäiskustannus {monthly} USD.',
+  'aiMapping.admin.enabled': 'Salli AI-kartoitus tälle seurakunnalle',
+  'aiMapping.admin.save': 'Tallenna',
+  'aiMapping.admin.saved': 'Tallennettu.',
+  'aiMapping.admin.failed': 'Tallentaminen epäonnistui.',
 };

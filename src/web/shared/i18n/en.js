@@ -483,7 +483,8 @@ export const strings = {
   saved: 'Saved',
   saving: 'Saving…',
   unsaved: 'Unsaved',
-  saveError: 'Saving failed. It will be retried with the next change.',
+  saveError:
+    'Not saved yet: the last change did not reach the server. Keep this window open; saving is retried automatically.',
   conflictTitle: 'Someone else has saved the map.',
   conflictReload: 'Reload (discard your changes)',
   conflictKeep: 'Keep my changes',
@@ -920,4 +921,21 @@ export const strings = {
   aiNotAllowed_month_limit: 'The monthly AI limit is used up. Try next month.',
   aiNotAllowed_too_many_crops: 'The area is too large. Choose a smaller area.',
   aiAreaTooSmall: 'The area is too small. Draw a larger one.',
+  'aiMapping.admin.title': 'AI mapping',
+  'aiMapping.admin.hint':
+    'AI mapping reads the grave rows from the map image and suggests them on the map. Map images are sent to an outside AI service (Anthropic, Claude).',
+  'aiMapping.admin.sendsImages':
+    'Images are sent only when someone starts a run, and only from the chosen area.',
+  'aiMapping.admin.retention': 'The service may keep the images for up to 30 days.',
+  'aiMapping.admin.noRecords': 'No grave records or names from Sigma are sent.',
+  'aiMapping.admin.checkMap':
+    'A scanned map may have names written on it. Check the map before you run it.',
+  'aiMapping.admin.costs': 'Each run costs money. The cost is shown before the run starts.',
+  'aiMapping.admin.notSetUp':
+    'AI mapping has not been set up on this server. The service key is not set.',
+  'aiMapping.admin.limits': 'A run may cost up to {maxRun} USD and a month up to {monthly} USD.',
+  'aiMapping.admin.enabled': 'Allow AI mapping for this parish',
+  'aiMapping.admin.save': 'Save',
+  'aiMapping.admin.saved': 'Saved.',
+  'aiMapping.admin.failed': 'Saving failed.',
 };

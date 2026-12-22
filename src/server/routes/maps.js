@@ -515,22 +515,17 @@ export function createMapRouter({ pool, storage }) {
         // Promote PNG preview to permanent (if same content) or regenerate as permanent.
         // The preview module is loaded inside the guard: a failure there must never
         // stop a publish.
+        // A new preview is rendered after this transaction commits (see below),
+        // so publishing never waits for it.
+        let needsPreview = false;
         try {
-          const { promotePreviewToPermanent, generatePreview } = await import('../previews/job.js');
+          const { promotePreviewToPermanent } = await import('../previews/job.js');
           const promoted = await promotePreviewToPermanent(client, req.graveyard.id, result.svg);
-          if (!promoted.promoted && !promoted.reusingExisting) {
-            // Generate new permanent preview for published version
-            await generatePreview(pool, req.tenant.id, req.graveyard.id, {
-              version: 'published',
-              isPublished: true,
-              generatedBy: req.user.sub,
-            });
-          }
+          needsPreview = !promoted.promoted && !promoted.reusingExisting;
         } catch (err) {
-          // PNG generation errors should not block publish
           req.log?.warn(
             { err, graveyardId: req.graveyard.id },
-            'preview generation failed on publish',
+            'preview promotion failed on publish',
           );
         }
 
@@ -542,9 +537,10 @@ export function createMapRouter({ pool, storage }) {
           target: req.params.graveyard,
           after: { version_no: result.version.version_no, sha256: result.sha256 },
         });
-        return result;
+        return { ...result, needsPreview };
       });
       invalidateGraveyardMaps(req.graveyard.id);
+      schedulePublishedPreview(req, published.needsPreview);
       res.status(201).json({ version: published.version, warnings: published.warnings });
     }),
   );
@@ -626,22 +622,17 @@ export function createMapRouter({ pool, storage }) {
         // Promote PNG preview to permanent (if same content) or regenerate as permanent.
         // The preview module is loaded inside the guard: a failure there must never
         // stop a publish.
+        // A new preview is rendered after this transaction commits (see below),
+        // so publishing never waits for it.
+        let needsPreview = false;
         try {
-          const { promotePreviewToPermanent, generatePreview } = await import('../previews/job.js');
+          const { promotePreviewToPermanent } = await import('../previews/job.js');
           const promoted = await promotePreviewToPermanent(client, req.graveyard.id, result.svg);
-          if (!promoted.promoted && !promoted.reusingExisting) {
-            // Generate new permanent preview for published version
-            await generatePreview(pool, req.tenant.id, req.graveyard.id, {
-              version: 'published',
-              isPublished: true,
-              generatedBy: req.user.sub,
-            });
-          }
+          needsPreview = !promoted.promoted && !promoted.reusingExisting;
         } catch (err) {
-          // PNG generation errors should not block publish
           req.log?.warn(
             { err, graveyardId: req.graveyard.id },
-            'preview generation failed on publish',
+            'preview promotion failed on publish',
           );
         }
 
@@ -657,9 +648,10 @@ export function createMapRouter({ pool, storage }) {
             sha256: result.sha256,
           },
         });
-        return result;
+        return { ...result, needsPreview };
       });
       invalidateGraveyardMaps(req.graveyard.id);
+      schedulePublishedPreview(req, published.needsPreview);
       res.status(201).json({ version: published.version, warnings: published.warnings });
     }),
   );
@@ -902,6 +894,31 @@ export function createMapRouter({ pool, storage }) {
     }),
   );
 
+  /**
+   * After a publish has committed: render the new version's preview in the
+   * background. Never awaited, never throws; a failure is logged and the
+   * version simply has no preview.
+   */
+  function schedulePublishedPreview(req, needsPreview) {
+    if (!needsPreview) return;
+    import('../previews/job.js').then(
+      ({ generatePreview, schedulePreview }) =>
+        schedulePreview(
+          () =>
+            generatePreview(pool, req.tenant.id, req.graveyard.id, {
+              version: 'published',
+              isPublished: true,
+              generatedBy: req.user.sub,
+              storage,
+            }),
+          req.log,
+          'publish',
+        ),
+      (err) =>
+        req.log?.warn({ err, graveyardId: req.graveyard.id }, 'preview module failed to load'),
+    );
+  }
+
   // Tilesets (.sigma archives).
 
   router.post(
@@ -913,7 +930,7 @@ export function createMapRouter({ pool, storage }) {
       if (!req.file) throw new HttpError(400, 'A file field named "file" is required');
       const rawName = typeof req.file.originalname === 'string' ? req.file.originalname : '';
       const defaultName = rawName.replace(/\.sigma$/i, '').trim() || 'Tileset';
-      const tileset = await withTenant(pool, req.tenant.id, async (client) => {
+      const { tileset, reused } = await withTenant(pool, req.tenant.id, async (client) => {
         const stored = await storeTileset(client, {
           tenantId: req.tenant.id,
           graveyardId: req.graveyard.id,
@@ -936,10 +953,11 @@ export function createMapRouter({ pool, storage }) {
             tile_count: stored.tileset.manifest?.tiles?.length ?? 0,
           },
         });
-        return stored.tileset;
+        return { tileset: stored.tileset, reused: stored.reused };
       });
       const cleanup = await cleanUpMissingBackgrounds(req);
-      res.status(201).json({ tileset, cleanup });
+      // 200 when the same file was already stored, so nothing new was created.
+      res.status(reused ? 200 : 201).json({ tileset, reused, cleanup });
     }),
   );
 
@@ -1059,6 +1077,7 @@ export function createMapRouter({ pool, storage }) {
       const result = await generatePreview(pool, req.tenant.id, req.graveyard.id, {
         force: true,
         generatedBy: req.user.sub,
+        storage,
       });
 
       await withTenant(pool, req.tenant.id, async (client) => {

@@ -103,7 +103,7 @@ import {
 import { calculateCascadingUpdates } from '../core/rowCascadeOps.js';
 import { createCanvas, parseForCanvas } from './canvas.js';
 import { createCollaborativeIndicator, highlightUserElement } from './collaborativeIndicators.js';
-import { mergeRemoteMap } from './collaborationSync.js';
+import { mergeOthersIntoDocument, serverMapDecision } from './collaborationSync.js';
 import { createUserProfile } from '../userProfile.js';
 import { createSpatialSelection } from './spatialSelection.js';
 import { createExportDialog } from './exportDialog.js';
@@ -517,19 +517,75 @@ export function mountEditor(container, ctx) {
     await initializeSpatialSelection();
   }
 
+  // True while a save request is in flight. A sync that arrives meanwhile waits for it.
+  let saveInFlight = false;
+  let syncAfterSave = false;
+
+  /**
+   * Merges what others saved into the live document, in place, so the undo steps
+   * that hold its nodes stay valid. Returns 'merged', 'conflict' (nothing changed)
+   * or 'replaced' (the merge failed: the server copy takes its place and the undo
+   * history is cleared).
+   */
+  function mergeOthersInPlace(acknowledgedSvg, remoteSvg) {
+    // Taken before the merge, so a failed merge can give back this editor's unsaved edits.
+    const before = serialize(doc);
+    try {
+      const result = mergeOthersIntoDocument(doc, { acknowledgedSvg, remoteSvg });
+      if (result.conflicts.length > 0) return { status: 'conflict', remoteIds: [] };
+      return { status: 'merged', remoteIds: result.remoteIds };
+    } catch (err) {
+      console.error('Merging other editors\u2019 changes failed:', err);
+      doc = parse(before);
+      history.clear();
+      render();
+      renderPanels();
+      return { status: 'conflict', remoteIds: [] };
+    }
+  }
+
   async function saveWorking(lockVersion) {
     const baseSvg = state.workingBaseSvg ?? serialize(doc);
     const nextSvg = serialize(doc);
-    const res = await api(`${base}map/working`, {
-      method: 'PUT',
-      body: { svg: nextSvg, lock_version: lockVersion, base_svg: baseSvg },
-      // No abort signal: a save started just before leaving the editor must
-      // still reach the server.
-    });
-    state.validation = res.validation ?? { errors: [], warnings: [] };
-    if (typeof res.svg === 'string') state.workingBaseSvg = res.svg;
-    renderValidation();
-    return res;
+    saveInFlight = true;
+    try {
+      const res = await api(`${base}map/working`, {
+        method: 'PUT',
+        body: { svg: nextSvg, lock_version: lockVersion, base_svg: baseSvg },
+        // No abort signal: a save started just before leaving the editor must
+        // still reach the server.
+      });
+      state.validation = res.validation ?? { errors: [], warnings: [] };
+      if (typeof res.svg === 'string') {
+        if (state.drag) {
+          // A gesture keeps the document. The base stays at the sent map, and the
+          // next save or sync brings in what others saved.
+          state.workingBaseSvg = nextSvg;
+        } else {
+          // Others' rows saved meanwhile are merged in, so the next save does not
+          // count them as deleted.
+          const result = mergeOthersInPlace(nextSvg, res.svg);
+          if (result.status === 'conflict') {
+            state.workingBaseSvg = nextSvg;
+          } else {
+            state.workingBaseSvg = res.svg;
+            if (result.remoteIds.length > 0) {
+              ensureRoadLayer();
+              render();
+              renderPanels();
+            }
+          }
+        }
+      }
+      renderValidation();
+      return res;
+    } finally {
+      saveInFlight = false;
+      if (syncAfterSave) {
+        syncAfterSave = false;
+        void syncFromServer();
+      }
+    }
   }
 
   async function saveDraftSnapshot(note = '') {
@@ -4646,6 +4702,21 @@ export function mountEditor(container, ctx) {
     status.textContent = `x ${state.pointer.x.toFixed(2)} · y ${state.pointer.y.toFixed(2)} · ${t('zoomLabel')} ${Math.round(vp.zoom * 100)} %${distanceInfo} · ${saveState}${state.message ? ' · ' + state.message : ''}`;
     if (autosave?.status === 'conflict') showConflict();
     else if (banner.dataset.kind === 'conflict') hideBanner();
+    if (autosave?.status === 'error') showSaveError();
+    else if (banner.dataset.kind === 'save-error') hideBanner();
+  }
+
+  /**
+   * A warning that stays until a save succeeds: the map is not on the server yet.
+   * There is no close button, so it cannot be dismissed while changes are unsaved.
+   */
+  function showSaveError() {
+    const text = saveErrorText(autosave.lastError);
+    if (banner.dataset.kind === 'save-error' && banner.textContent === text) return;
+    banner.hidden = false;
+    banner.dataset.kind = 'save-error';
+    banner.dataset.float = '';
+    banner.replaceChildren(el('span', { text, role: 'alert' }));
   }
 
   function setStatus(text) {
@@ -4873,44 +4944,42 @@ export function mountEditor(container, ctx) {
     syncInProgress = true;
     try {
       const data = await api(`${base}map/working`, { signal: ctx.signal });
-      if (expectedLock !== null && data.lock_version < expectedLock) return;
-      if (data.lock_version === autosave?.lockVersion) return;
+      const decision = serverMapDecision({
+        serverLock: data.lock_version,
+        localLock: autosave?.lockVersion ?? 0,
+        expectedLock,
+        saveInFlight,
+        gestureActive: Boolean(state.drag),
+      });
+      if (decision === 'ignore' || decision === 'wait-gesture') return;
+      if (decision === 'wait-save') {
+        // The sync runs after the save; the periodic check also asks again.
+        syncAfterSave = true;
+        return;
+      }
 
       const acknowledgedSvg = state.workingBaseSvg ?? serialize(doc);
-      const localSvg = serialize(doc);
-
-      if (!autosave?.hasUnsaved) {
-        doc = parse(data.svg);
-        ensureRoadLayer();
-        state.workingBaseSvg = data.svg;
-        state.validation = data.validation ?? { errors: [], warnings: [] };
-        autosave.acceptServerVersion(data.lock_version);
-        render();
-        renderPanels();
-      } else {
-        const result = mergeRemoteMap({
-          acknowledgedSvg,
-          localSvg,
-          remoteSvg: data.svg,
-        });
-        if (result.conflicts.length > 0) {
-          showConflict();
-          collaborativeIndicator.setSyncStatus('Conflict');
-          return;
-        }
-        doc = parse(result.svg);
-        ensureRoadLayer();
-        state.workingBaseSvg = data.svg;
-        state.validation = data.validation ?? { errors: [], warnings: [] };
+      const result = mergeOthersInPlace(acknowledgedSvg, data.svg);
+      if (result.status === 'conflict') {
+        showConflict();
+        collaborativeIndicator.setSyncStatus('Conflict');
+        return;
+      }
+      state.workingBaseSvg = data.svg;
+      state.validation = data.validation ?? { errors: [], warnings: [] };
+      ensureRoadLayer();
+      if (autosave?.hasUnsaved) {
         autosave.acceptServerVersion(data.lock_version, true);
-        render();
-        renderPanels();
-        for (const id of result.remoteIds) {
-          const element = [...walkElements(doc.documentElement)].find(
-            (candidate) => candidate.getAttribute('id') === id,
-          );
-          highlightUserElement(element, data.updated_by);
-        }
+      } else {
+        autosave.acceptServerVersion(data.lock_version);
+      }
+      render();
+      renderPanels();
+      // Highlight the drawn element, not the document node: only the canvas copy has
+      // the dataset and styles that the highlight uses.
+      for (const id of result.remoteIds) {
+        const element = document.querySelector(`svg.canvas [id="${CSS.escape(id)}"]`);
+        highlightUserElement(element, data.updated_by);
       }
     } catch (err) {
       if (!(err instanceof ApiError)) console.error('Live map sync failed:', err);
@@ -5596,6 +5665,14 @@ export function mountEditor(container, ctx) {
   const keyup = (e) => onKeyUp(e);
   window.addEventListener('keydown', keydown, { signal: ctx.signal });
   window.addEventListener('keyup', keyup, { signal: ctx.signal });
+  // Back online: send the changes that failed to save while the connection was down.
+  window.addEventListener(
+    'online',
+    () => {
+      if (autosave?.hasUnsaved) void autosave.flushNow();
+    },
+    { signal: ctx.signal },
+  );
   // Closing or reloading the tab with changes the server has not got yet.
   window.addEventListener(
     'beforeunload',
