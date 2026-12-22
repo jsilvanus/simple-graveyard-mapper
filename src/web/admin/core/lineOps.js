@@ -15,7 +15,13 @@ import {
 import { KIND_LAYER, SVG_NAMESPACE } from '../../../shared/svg/schema.js';
 import { walkElements } from '../../../shared/svg/xml.js';
 import { formatPoints, getPoints, resolve, setAttributesCommand, uniqueId } from './editOps.js';
-import { identifyTransverseEdges } from './graveOps.js';
+import {
+  chooseRowEnds,
+  fourSides,
+  oppositeEdge,
+  resolveRowEnds,
+} from '../../../shared/svg/rowEnds.js';
+import { loadGraveWidthsFromRow } from './graveOps.js';
 
 /** Minimum distance from a grave point to any row edge is not enforced; rows only need edges. */
 export const GRAVE_RADIUS = 1;
@@ -56,26 +62,7 @@ export function longestEdgePair(points) {
 }
 
 function rowEndEdges(points) {
-  const identified = identifyTransverseEdges(null, points);
-  if (identified) return identified;
-  if (points.length === 4) {
-    const pairs = [
-      [0, 2],
-      [1, 3],
-    ];
-    const length = ([first, second]) =>
-      Math.hypot(
-        points[(first + 1) % points.length].x - points[first].x,
-        points[(first + 1) % points.length].y - points[first].y,
-      ) +
-      Math.hypot(
-        points[(second + 1) % points.length].x - points[second].x,
-        points[(second + 1) % points.length].y - points[second].y,
-      );
-    const [start, end] = length(pairs[0]) <= length(pairs[1]) ? pairs[0] : pairs[1];
-    return { start, end };
-  }
-  return shortestEdgePair(points);
+  return chooseRowEnds(points);
 }
 
 /**
@@ -146,6 +133,7 @@ export function createRowCommand(doc, { section, line, lineLabel = '', points })
       ...(lineLabel ? { 'data-line-label': lineLabel } : {}),
       'data-side': 'single',
       'data-start': String(start),
+      'data-ends': 'shape',
       'data-end': String(end),
       'data-entry-edge': String(start),
       'data-headstone-edge': String(end),
@@ -219,6 +207,7 @@ export function createMultiRowsCommand(
           if (label) el.setAttribute('data-line-label', label);
           el.setAttribute('data-side', 'single');
           el.setAttribute('data-start', String(start));
+          el.setAttribute('data-ends', 'shape');
           el.setAttribute('data-end', String(end));
           el.setAttribute('data-entry-edge', String(start));
           el.setAttribute('data-headstone-edge', String(end));
@@ -404,6 +393,7 @@ export function splitRowCommand(doc, id) {
         el.setAttribute('data-line', line);
         el.setAttribute('data-side', c.side);
         el.setAttribute('data-start', String(c.start));
+        el.setAttribute('data-ends', 'shape');
         el.setAttribute('data-end', String(c.end));
         el.setAttribute('data-midline', formatPoints(parts.midline));
         el.setAttribute('points', formatPoints(c.points));
@@ -502,14 +492,26 @@ export function migrateLegacySplitRowsCommand(doc) {
     const [section, line] = key.split('\u0000');
     const points = mergeSplitPolygon(pair.a, pair.b);
     if (points.length < 3) continue;
-    const { start, end } = longestEdgePair(points);
+    const { start, end } = chooseRowEnds(points);
+    const longest = longestEdgePair(points);
     const counts = [pair.a, pair.b]
       .map((node) => Number(node.getAttribute('data-grave-count')))
       .filter((count) => Number.isInteger(count) && count >= 1);
     const graveCount = counts.length ? Math.max(...counts) : null;
     const widths =
       pair.a.getAttribute('data-grave-widths') ?? pair.b.getAttribute('data-grave-widths');
-    migrations.push({ pair, section, line, points, start, end, graveCount, widths });
+    migrations.push({
+      pair,
+      section,
+      line,
+      points,
+      start,
+      end,
+      entry: longest.start,
+      headstone: longest.end,
+      graveCount,
+      widths,
+    });
     migratedPairNodes.add(pair.a);
     migratedPairNodes.add(pair.b);
   }
@@ -548,8 +550,9 @@ export function migrateLegacySplitRowsCommand(doc) {
         el.setAttribute('data-side', 'single');
         el.setAttribute('data-start', String(migration.start));
         el.setAttribute('data-end', String(migration.end));
-        el.setAttribute('data-entry-edge', String(migration.start));
-        el.setAttribute('data-headstone-edge', String(migration.end));
+        el.setAttribute('data-ends', 'shape');
+        el.setAttribute('data-entry-edge', String(migration.entry));
+        el.setAttribute('data-headstone-edge', String(migration.headstone));
         if (migration.graveCount) {
           el.setAttribute('data-grave-count', String(migration.graveCount));
         }
@@ -588,6 +591,44 @@ export function migrateLegacySplitRowsCommand(doc) {
 }
 
 /**
+ * The grave widths for the row's graves, in reverse order, so each line stays on
+ * its grave. Rows with no stored widths are left as they are.
+ */
+function reversedWidths(node) {
+  const raw = node.getAttribute('data-grave-widths');
+  if (raw === null) return {};
+  const count = Number(node.getAttribute('data-grave-count')) || 0;
+  const widths = loadGraveWidthsFromRow(node, count);
+  const used = count > 0 ? widths.slice(0, count) : widths;
+  return { 'data-grave-widths': used.reverse().join(',') };
+}
+
+/** The side an edge belongs to: four-sided rows group edges by side, others use the edge itself. */
+function sideOf(points, edge) {
+  const sides = fourSides(points);
+  return sides ? sides.side[edge] : edge;
+}
+
+/** The longest edge of side `side`, or -1 when no edge belongs to it. */
+function longestEdgeOfSide(points, side) {
+  const sides = fourSides(points);
+  let best = -1;
+  let bestLength = -1;
+  for (let j = 0; j < points.length; j++) {
+    if (sides && sides.side[j] !== side) continue;
+    if (!sides && j !== side) continue;
+    const a = points[j];
+    const b = points[(j + 1) % points.length];
+    const length = Math.hypot(b.x - a.x, b.y - a.y);
+    if (length > bestLength) {
+      best = j;
+      bestLength = length;
+    }
+  }
+  return best;
+}
+
+/**
  * Swaps the start and end edges of a row (the arrow reverses).
  * @param {any} doc
  * @param {string} id
@@ -597,7 +638,12 @@ export function flipRowCommand(doc, id) {
   if (!node) throw new Error('row not found');
   const start = node.getAttribute('data-start');
   const end = node.getAttribute('data-end');
-  return setAttributesCommand(doc, id, { 'data-start': end, 'data-end': start }, 'Vaihda suunta');
+  return setAttributesCommand(
+    doc,
+    id,
+    { 'data-start': end, 'data-end': start, 'data-ends': 'manual', ...reversedWidths(node) },
+    'Vaihda suunta',
+  );
 }
 
 /**
@@ -612,12 +658,22 @@ export function rotateRowEdgesCommand(doc, id) {
   if (!node) throw new Error('row not found');
   const pts = getPoints(node);
   if (pts.length < 3) throw new Error('row needs at least 3 points');
-  const start = (Number(node.getAttribute('data-start') ?? 0) + 1) % pts.length;
-  const end = (Number(node.getAttribute('data-end') ?? 0) + 1) % pts.length;
+  // Step by side: the start moves to the longest edge of the next side, and the
+  // end is the edge opposite it. Four-point rows give the same as stepping by one.
+  const current = resolveRowEnds(
+    pts,
+    Number(node.getAttribute('data-start')),
+    Number(node.getAttribute('data-end')),
+  );
+  const sides = fourSides(pts);
+  const nextSide = sides ? (sides.side[current.start] + 1) % sides.corners.length : null;
+  const start =
+    nextSide === null ? (current.start + 1) % pts.length : longestEdgeOfSide(pts, nextSide);
+  const end = oppositeEdge(pts, start);
   return setAttributesCommand(
     doc,
     id,
-    { 'data-start': String(start), 'data-end': String(end) },
+    { 'data-start': String(start), 'data-end': String(end), 'data-ends': 'manual' },
     'Kierrä sivut',
   );
 }
@@ -672,27 +728,23 @@ export function setGraveStartEdgeCommand(doc, id, edgeIndex) {
   if (!Number.isInteger(edgeIndex) || edgeIndex < 0 || edgeIndex >= pts.length) {
     throw new Error(`edge index must be 0..${pts.length - 1}`);
   }
-  const midpoint = (i) => {
-    const a = pts[i];
-    const b = pts[(i + 1) % pts.length];
-    return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
-  };
-  const start = midpoint(edgeIndex);
-  let endEdge = pts.length === 4 ? (edgeIndex + 2) % pts.length : (edgeIndex + 1) % pts.length;
-  let farthest = -1;
-  for (let i = 0; i < pts.length; i++) {
-    if (i === edgeIndex) continue;
-    const candidate = midpoint(i);
-    const distance = Math.hypot(candidate.x - start.x, candidate.y - start.y);
-    if (distance > farthest) {
-      farthest = distance;
-      endEdge = i;
-    }
-  }
+  const current = resolveRowEnds(
+    pts,
+    Number(node.getAttribute('data-start')),
+    Number(node.getAttribute('data-end')),
+  );
+  // Clicking the side of the old end means the numbering now starts from the other
+  // end, so the widths turn round. Any edge on that side counts, not only the edge number.
+  const onOldEnd = sideOf(pts, edgeIndex) === sideOf(pts, current.end);
   return setAttributesCommand(
     doc,
     id,
-    { 'data-start': String(edgeIndex), 'data-end': String(endEdge) },
+    {
+      'data-start': String(edgeIndex),
+      'data-end': String(oppositeEdge(pts, edgeIndex)),
+      'data-ends': 'manual',
+      ...(onOldEnd ? reversedWidths(node) : {}),
+    },
     'Aloita hautanumerointi t\u00e4lt\u00e4 sivulta',
   );
 }

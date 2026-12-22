@@ -1,4 +1,5 @@
 import { numberTokens } from './numbers.js';
+import { chooseRowEnds, isUsableRowEnds, orientRowEnds, sideMidpoint } from './rowEnds.js';
 import { DRAWN_ELEMENTS, KIND_LAYER } from './schema.js';
 import { ensureLayer } from './layers.js';
 import { isBackgroundItem, planGroupTransform } from './transform.js';
@@ -114,45 +115,52 @@ export function repairDocument(doc) {
     changes.push({ rule: 1, id, message: 'Group transform moved into its shapes.' });
   }
 
-  // Rule 5: keep row edge indices inside the polygon and different from each other.
+  // Rule 5: row ends. Stored ends that are usable are kept. Missing, invalid or
+  // adjacent ends are set from the shape. Rows saved wrong by an earlier error are
+  // corrected only when every test in `wrongByEarlierError` holds.
   for (const el of all) {
     const kind = attr(el, 'data-kind');
     if (kind !== 'line' && kind !== 'row') continue;
     const id = attr(el, 'id') ?? undefined;
-    const n = Math.floor(numberTokens(attr(el, 'points')).length / 2);
+    const points = pointsOf(el);
+    const n = points.length;
     if (n < 3) continue;
-    const rawStart = attr(el, 'data-start');
-    const rawEnd = attr(el, 'data-end');
-    const start = index(rawStart);
-    const end = index(rawEnd);
-    // A row with no stored ends gets the ends its shape implies, and they are
-    // stored from now on, so its grave direction no longer depends on its size.
-    const derived =
-      rawStart === null && rawEnd === null && n === 4
-        ? shapeEnds(numberTokens(attr(el, 'points')))
-        : null;
-    const validStart = derived ? derived.start : start !== null && start < n ? start : 0;
-    let validEnd = derived
-      ? derived.end
-      : end !== null && end < n && end !== validStart
-        ? end
-        : null;
-    if (validEnd === null) validEnd = (validStart + Math.floor(n / 2)) % n;
-    if (validStart !== start || validEnd !== end) {
-      el.setAttribute('data-start', String(validStart));
-      el.setAttribute('data-end', String(validEnd));
-      changes.push({
-        rule: 5,
-        id,
-        message: derived
+    const start = index(attr(el, 'data-start'));
+    const end = index(attr(el, 'data-end'));
+    const usable = isUsableRowEnds(points, start, end);
+
+    let next = null;
+    let message = null;
+    let reverseWidths = false;
+    if (!usable) {
+      next = orientRowEnds(points, chooseRowEnds(points));
+      message =
+        start === null && end === null
           ? 'Row had no start and end edges; they were set from its shape.'
-          : 'Row start and end edges were out of range or equal; they were reset.',
-      });
+          : 'Row start and end edges were out of range, equal or adjacent; they were set from its shape.';
+    } else if (wrongByEarlierError(el, points, start, end)) {
+      next = orientRowEnds(points, chooseRowEnds(points));
+      message =
+        'Row was divided along its length because of an earlier error; its ends were corrected.';
+      // Widths were measured from the edge the detection chose. Only when the
+      // corrected start is a different edge do they need turning round.
+      reverseWidths = n === 4 && next.start !== measuredFromEdge(points);
     }
+
+    if (next) {
+      el.setAttribute('data-start', String(next.start));
+      el.setAttribute('data-end', String(next.end));
+      el.setAttribute('data-ends', 'shape');
+      if (reverseWidths) reverseGraveWidths(el);
+      changes.push({ rule: 5, id, message });
+    }
+
     for (const name of ['data-headstone-edge', 'data-entry-edge']) {
       const value = index(attr(el, name));
       if (value !== null && value >= n) {
-        el.setAttribute(name, String(name === 'data-entry-edge' ? validStart : validEnd));
+        // Out of range: fall back to the row's start for entry, end for headstone.
+        const fallback = name === 'data-entry-edge' ? (next?.start ?? start) : (next?.end ?? end);
+        el.setAttribute(name, String(fallback ?? 0));
         changes.push({ rule: 5, id, message: `${name} was out of range and was reset.` });
       }
     }
@@ -165,21 +173,64 @@ function index(value) {
   return Number(value);
 }
 
-/**
- * The ends a four-sided row implies from its shape: the shorter opposite pair
- * of edges, so that grave strips run along the row's long axis. A tie gives
- * edges 0 and 2, the same default as before.
- */
-function shapeEnds(numbers) {
+function pointsOf(el) {
+  const numbers = numberTokens(attr(el, 'points'));
   const pts = [];
-  for (let i = 0; i + 1 < numbers.length && pts.length < 4; i += 2) {
-    pts.push({ x: numbers[i], y: numbers[i + 1] });
+  for (let i = 0; i + 1 < numbers.length; i += 2)
+    pts.push({ x: Number(numbers[i]), y: Number(numbers[i + 1]) });
+  return pts;
+}
+
+/**
+ * Rows divided along their length by the old choice of ends (D2/D3). Only a row
+ * that looks exactly like what the old code saved on creation is changed: no
+ * `data-ends`, entry and headstone equal to start and end, and a geometry that
+ * clearly calls for the other pair.
+ */
+function wrongByEarlierError(el, points, start, end) {
+  if (attr(el, 'data-ends') !== null) return false;
+  if (index(attr(el, 'data-entry-edge')) !== start) return false;
+  if (index(attr(el, 'data-headstone-edge')) !== end) return false;
+  const n = points.length;
+  if (n === 4) {
+    const len = (i) => edgeLength(points, i);
+    const stored = len(start) + len((start + 2) % 4);
+    const other = len((start + 1) % 4) + len((start + 3) % 4);
+    return stored >= 2 * other;
   }
-  const len = (i) => Math.hypot(pts[(i + 1) % 4].x - pts[i].x, pts[(i + 1) % 4].y - pts[i].y);
-  const first = len(0) + len(2);
-  const second = len(1) + len(3);
-  const tolerance = Math.max(1, first, second) * 1e-9;
-  return first <= second + tolerance ? { start: 0, end: 2 } : { start: 1, end: 3 };
+  // Five or more points: the stored direction must differ from the shape's by more than 45 degrees.
+  const stored = sideMidpoint(points, end);
+  const from = sideMidpoint(points, start);
+  const dx = stored.x - from.x;
+  const dy = stored.y - from.y;
+  const chosen = chooseRowEnds(points);
+  const wantFrom = sideMidpoint(points, chosen.start);
+  const wantTo = sideMidpoint(points, chosen.end);
+  const ex = wantTo.x - wantFrom.x;
+  const ey = wantTo.y - wantFrom.y;
+  const lengths = Math.hypot(dx, dy) * Math.hypot(ex, ey);
+  if (lengths === 0) return false;
+  // Absolute value: a row running the right way but with its ends swapped is
+  // 180 degrees off and must not count as wrong.
+  return Math.abs(dx * ex + dy * ey) / lengths < Math.cos(Math.PI / 4);
+}
+
+function edgeLength(points, i) {
+  const a = points[i];
+  const b = points[(i + 1) % points.length];
+  return Math.hypot(b.x - a.x, b.y - a.y);
+}
+
+/** The edge the grave widths were measured from by detection, for a four-point row. */
+function measuredFromEdge(points) {
+  return edgeLength(points, 0) >= edgeLength(points, 1) ? 3 : 0;
+}
+
+/** Grave widths were written in edge order; reverse them with the new direction. */
+function reverseGraveWidths(el) {
+  const raw = attr(el, 'data-grave-widths');
+  if (raw === null) return;
+  el.setAttribute('data-grave-widths', raw.split(',').filter(Boolean).reverse().join(','));
 }
 
 const BG_ITEM_ATTRS = ['data-asset', 'data-tileset', 'data-name', 'data-dx', 'data-dy', 'data-scale', 'data-opacity'];
