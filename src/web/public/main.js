@@ -47,7 +47,12 @@ if (host) {
         apiBase,
         tenant,
         graveyard,
-        onLocate: (locate) => view.highlightGrave(locate),
+        onLocate: (locate, mode) => {
+          if (mode === 'stepped') return view.presentStepped(locate);
+          view.highlightGrave(locate);
+          return undefined;
+        },
+        onNextStep: () => view.nextStep(),
         onClear: () => view.clearGrave(),
         getLocation: () => view.lastClick(),
       });
