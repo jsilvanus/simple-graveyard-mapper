@@ -6,7 +6,6 @@
  */
 
 import sharp from 'sharp';
-import { chromium } from 'playwright';
 import crypto from 'crypto';
 
 /**
@@ -26,6 +25,9 @@ export async function generatePngFromSvg(svgContent, options = {}) {
   const preparedSvg = prepareSvgForPreview(svgContent);
   const dataUrl = `data:image/svg+xml;base64,${Buffer.from(preparedSvg).toString('base64')}`;
 
+  // Playwright is a dev dependency: it is loaded only when a preview is made,
+  // so the module (and publishing, which imports it) works without it.
+  const { chromium } = await import('playwright');
   let browser;
   try {
     browser = await chromium.launch({ headless: true });
