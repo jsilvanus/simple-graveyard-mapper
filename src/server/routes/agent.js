@@ -56,8 +56,10 @@ export function createAgentRouter({ pool, storage }) {
   router.get(
     BASE,
     handle(async (req, res) => {
-      const progress = await withAgentRun(pool, addressOf(req), async (_client, { run }) =>
-        progressOf(run),
+      const progress = await withAgentRun(
+        pool,
+        { ...addressOf(req), allowFinished: true },
+        async (_client, { run }) => progressOf(run),
       );
       res.json(progress);
     }),

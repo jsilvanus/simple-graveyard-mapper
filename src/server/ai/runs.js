@@ -148,6 +148,14 @@ export async function expireStaleRuns(client, { tenantId, now = Date.now() }) {
     [tenantId, new Date(now)],
   );
   ended += expired.rowCount ?? 0;
+  // A finished agent run only loses its key when the key expires.
+  await client.query(
+    `UPDATE ai_mapping_runs
+        SET agent_key_hash = NULL, agent_key_expires_at = NULL, updated_at = now()
+      WHERE tenant_id = $1 AND status = 'done' AND executor = 'agent'
+        AND agent_key_expires_at < $2`,
+    [tenantId, new Date(now)],
+  );
   return ended;
 }
 

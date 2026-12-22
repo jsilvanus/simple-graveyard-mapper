@@ -27,22 +27,47 @@ describe('the API prompt', () => {
 });
 
 describe('agent instructions', () => {
-  it('has the run address once, without a doubled slash, and the key once', () => {
+  it('has the run address without a doubled slash, and the key once', () => {
     assert.ok(text.includes(`https://sigma.example/api/agent/t/parish/g/north/runs/${RUN_ID}`));
     assert.ok(!text.includes('//api/agent'));
-    assert.equal(text.split(KEY).length - 1, 1, 'the key appears once, in the setup block');
+    assert.equal(text.split(KEY).length - 1, 1, 'the key appears once, in the setup command');
   });
 
   it('names the expiry in ISO time', () => {
     assert.ok(text.includes('2027-01-02T03:04:05.000Z'));
   });
 
-  it('sends the key only as a bearer header and shows the four calls', () => {
-    assert.ok(text.includes('Authorization: Bearer $KEY'));
-    assert.ok(text.includes('-o crop-N.png'));
-    assert.ok(text.includes('--data-binary @crop-N.json'));
-    assert.ok(text.includes('$RUN/crops/N/known'));
-    assert.ok(text.includes('"$RUN"'));
+  it('keeps the key in a header file and sends the four calls with the full address', () => {
+    const run = `https://sigma.example/api/agent/t/parish/g/north/runs/${RUN_ID}`;
+    assert.ok(text.includes(`'Authorization: Bearer ${KEY}' > sigma-crops/auth.txt`));
+    assert.ok(text.includes('-H @sigma-crops/auth.txt'));
+    assert.ok(text.includes(`curl -s -H @sigma-crops/auth.txt "${run}"`));
+    assert.ok(text.includes(`"${run}/crops/N"`));
+    assert.ok(text.includes(`"${run}/crops/N/known"`));
+    assert.ok(text.includes('--data-binary @sigma-crops/crop-N.json'));
+    assert.ok(!text.includes('$KEY') && !text.includes('$RUN'), 'no shell variables');
+  });
+
+  it('uses relative paths only, and never a cd between commands', () => {
+    assert.ok(!/(^|\s)\/(tmp|home|root)\//m.test(text));
+    assert.ok(text.includes('a `cd` does not carry over'));
+  });
+
+  it('tells the agent that a 204 goes back to the run status for the next crop', () => {
+    assert.ok(/204[^\n]*\n[^\n]*call 1/.test(text));
+    assert.ok(!text.includes('empty answer'));
+  });
+
+  it('tells the agent to skip known rows at the same place whatever the count', () => {
+    assert.ok(/same place[\s\S]*count differs/.test(text));
+  });
+
+  it('carries the agent-only advice after the shared rules', () => {
+    const shared = text.indexOf(SHARED_RULES);
+    const advice = text.indexOf('## Rules for this job');
+    assert.ok(shared > 0 && advice > shared);
+    assert.ok(text.includes('One strip of cells is one row'));
+    assert.ok(text.includes('zoom in'));
   });
 
   it('carries the shared crop rules and a full example answer', () => {
@@ -51,10 +76,10 @@ describe('agent instructions', () => {
     assert.ok(text.includes('"rows": []'));
   });
 
-  it('tells the agent what to do on 401 and to delete its images, and not to keep the key', () => {
+  it('tells the agent what to do on 401 and to delete the scratch folder at the end', () => {
     assert.ok(text.includes('401'));
-    assert.ok(text.includes('delete the images'));
-    assert.ok(text.includes('Do not write the key into any file'));
+    assert.ok(text.includes('delete the whole `sigma-crops` folder'));
+    assert.ok(text.includes('never commit the folder'));
   });
 
   it('gives no name from a plan, and stays in English', () => {

@@ -17,9 +17,20 @@ DO $$
 BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'ai_mapping_runs_agent_check') THEN
     ALTER TABLE ai_mapping_runs ADD CONSTRAINT ai_mapping_runs_agent_check CHECK (
-      -- The key and its expiry exist exactly while an agent run is running.
-      ((executor = 'agent' AND status = 'running')
-        = (agent_key_hash IS NOT NULL AND agent_key_expires_at IS NOT NULL))
+      (
+        -- Server runs never hold a key.
+        (executor = 'server' AND agent_key_hash IS NULL AND agent_key_expires_at IS NULL)
+        -- A running agent run holds its key until it ends.
+        OR (executor = 'agent' AND status = 'running'
+          AND agent_key_hash IS NOT NULL AND agent_key_expires_at IS NOT NULL)
+        -- A finished agent run keeps its key until it expires, so the agent can still
+        -- read that the run is finished; the key is then cleared.
+        OR (executor = 'agent' AND status = 'done'
+          AND (agent_key_hash IS NULL) = (agent_key_expires_at IS NULL))
+        -- Any other ended agent run has no key.
+        OR (executor = 'agent' AND status NOT IN ('running', 'done')
+          AND agent_key_hash IS NULL AND agent_key_expires_at IS NULL)
+      )
       -- Only agent runs have crops and no effort; server runs keep their effort.
       AND ((executor = 'agent') = (crops IS NOT NULL))
       AND ((executor = 'agent') = (effort IS NULL))

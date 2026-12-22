@@ -102,8 +102,19 @@ describe('progress of a run', () => {
   });
 
   it('has no next crop when every crop is answered', () => {
-    const progress = progressOf({ crops: [{ width: 1, height: 1 }], crop_results: { 0: [] } });
+    const progress = progressOf({
+      status: 'running',
+      crops: [{ width: 1, height: 1 }],
+      crop_results: { 0: [] },
+    });
     assert.equal(progress.next, null);
     assert.equal(progress.crops_done, 1);
+    assert.equal(progress.finished, false, 'finished is true only once the run is done');
+  });
+
+  it('says finished only for a done run', () => {
+    const run = { crops: [{ width: 1, height: 1 }], crop_results: { 0: [] } };
+    assert.equal(progressOf({ ...run, status: 'done' }).finished, true);
+    assert.equal(progressOf({ ...run, status: 'stopped' }).finished, false);
   });
 });

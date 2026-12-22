@@ -88,8 +88,10 @@ connector. The admin gets one text and gives it to the agent.
    the run's status, one crop image (PNG), the known rows that meet the crop, and
    its answer (`PUT .../crops/:n`). The answer is checked as for a server run.
    A blank crop is answered by the server with `204` and no rows.
-3. When every crop has an answer the run is `done`, the key stops working, and the
-   suggestions are shown for review. The agent never changes the map.
+3. When every crop has an answer the run is `done` and the suggestions are shown for
+   review. The agent never changes the map. The key stays valid until it expires, so a
+   lost reply to the last answer can be checked: `GET` the run says `finished: true`,
+   and every other call gets `409`.
 
 ### What leaves the server, and to whom
 
@@ -115,7 +117,9 @@ connector. The admin gets one text and gives it to the agent.
 - Every agent request is refused with the same `401` (wrong or old key, another
   run, graveyard or tenant, a cancelled run, switch off, or expiry). The agent
   routes read no cookie, allow no cross-origin use, send `Cache-Control: no-store`
-  and allow 120 requests a minute per address.
+  and allow 120 requests a minute per address. They are mounted before the site
+  password gate: the key the run was made with is the check, and a gated site still
+  answers a valid key.
 - Agent runs are counted in the audit as `ai.mapping.start` (with
   `executor: 'agent'`) and `ai.mapping.finish`; a new key is `ai.mapping.agent_key`.
   The audit is written under the person who created the run.

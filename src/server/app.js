@@ -84,6 +84,10 @@ export function buildApp({
 
   app.use(createHealthRouter({ pool }));
   app.use(createMetricsRouter({ config, metrics }));
+  // The agent's routes (AI mapping by Claude Code): bearer key only. Mounted before the
+  // site password gate, which an agent does not have, and before the session, which
+  // never sees their requests. The key the run was made with is the stronger check.
+  app.use(createAgentRouter({ pool, storage }));
   app.use(createAppGateRouter({ config }));
   app.use(createStaticRouter({ distDir }));
   app.use(createWellKnownRouter({ pool, baseUrl: config.baseUrl }));
@@ -96,10 +100,6 @@ export function buildApp({
       oauthIssuer: config.mcp?.oauthIssuer,
     }),
   );
-
-  // The agent's routes (AI mapping by Claude Code): bearer key only, so they are
-  // mounted before the session, which never sees their requests.
-  app.use(createAgentRouter({ pool, storage }));
 
   app.use(sessionMiddleware({ config, pool }));
   app.use('/auth', createAuthRouter({ config, pool, logger }));

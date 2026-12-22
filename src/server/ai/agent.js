@@ -94,9 +94,11 @@ export function knownRowsForCrop(knownRows, crop) {
 
 /**
  * The progress of an agent run, in plain facts. The crops are the frozen ones of
- * the run; `next` is the lowest crop not answered yet, or null.
+ * the run; `next` is the lowest crop not answered yet, or null; `finished` is true
+ * once the run is done.
  *
- * @param {{ crops: { width: number, height: number }[], crop_results: Record<string, unknown> }} run
+ * @param {{ status: string, crops: { width: number, height: number }[],
+ *   crop_results: Record<string, unknown> }} run
  */
 export function progressOf(run) {
   const answered = (n) => Object.hasOwn(run.crop_results, String(n));
@@ -111,6 +113,7 @@ export function progressOf(run) {
     crops_total: crops.length,
     crops_done: crops.filter((crop) => crop.done).length,
     next: pending ? pending.n : null,
+    finished: run.status === 'done',
     crops,
   };
 }

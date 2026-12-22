@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
+import { Writable } from 'node:stream';
 import { after, before, describe, it } from 'node:test';
 import sharp from 'sharp';
 import { createStorage } from '../../src/server/storage/index.js';
 import { clearOldAiSuggestions } from '../../src/server/ai/runs.js';
 import { hashAgentKey, newAgentKey } from '../../src/server/ai/agent.js';
+import { createLogger } from '../../src/server/logger.js';
 import { ownerPool, prepareDatabase } from './helpers.js';
 import { cookieFor, makeTenant, startApp, suffix } from './auth-harness.js';
 
@@ -458,7 +460,7 @@ describe('AI mapping by an agent', () => {
       assert.equal((await adminRun(created.run.id)).suggestions.length, 1);
     });
 
-    it('finishes the run with the last answer: the run is done and its key is gone', async () => {
+    it('finishes the run with the last answer; the key stays until it expires', async () => {
       const last = await agent('PUT', `${agentPath(runs.two.run.id)}/crops/2`, {
         key: runs.two.key,
         body: { rows: [] },
@@ -467,11 +469,53 @@ describe('AI mapping by an agent', () => {
       assert.equal(last.body.finished, true);
       assert.equal(last.body.next, null);
       assert.equal(last.body.crops_done, 3);
-      assertUnauthorized(await agent('GET', agentPath(runs.two.run.id), { key: runs.two.key }));
       const finished = await adminRun(runs.two.run.id);
       assert.equal(finished.status, 'done');
       assert.equal(finished.suggestions.length, 1);
       assert.equal(finished.error_code, null);
+      const { rows } = await owner.query(
+        'SELECT agent_key_hash IS NOT NULL AS held FROM ai_mapping_runs WHERE id = $1',
+        [runs.two.run.id],
+      );
+      assert.equal(rows[0].held, true, 'the key is held while it is valid');
+    });
+
+    it('answers a finished run: GET says finished, every other call is 409', async () => {
+      const id = runs.two.run.id;
+      const progress = await agent('GET', agentPath(id), { key: runs.two.key });
+      assert.equal(progress.status, 200);
+      assert.equal(progress.body.finished, true);
+      assert.equal(progress.body.crops_done, 3);
+      const replay = await agent('PUT', `${agentPath(id)}/crops/2`, {
+        key: runs.two.key,
+        body: { rows: [] },
+      });
+      assert.equal(replay.status, 409);
+      assert.equal(replay.body?.error, 'The run is finished');
+      const crop = await agent('GET', `${agentPath(id)}/crops/0`, { key: runs.two.key });
+      assert.equal(crop.status, 409);
+      assert.equal(crop.body?.error, 'The run is finished');
+      const known = await agent('GET', `${agentPath(id)}/crops/0/known`, { key: runs.two.key });
+      assert.equal(known.status, 409);
+      assert.equal(known.body?.error, 'The run is finished');
+      assertUnauthorized(await agent('GET', agentPath(id), { key: newAgentKey() }));
+    });
+
+    it('answers a finished run with 401 once its key has expired, and clears the key', async () => {
+      await owner.query(
+        `UPDATE ai_mapping_runs SET agent_key_expires_at = now() - interval '1 minute' WHERE id = $1`,
+        [runs.two.run.id],
+      );
+      assertUnauthorized(await agent('GET', agentPath(runs.two.run.id), { key: runs.two.key }));
+      await adminRun(runs.two.run.id);
+      await admin('GET', base(), cookies.mapper);
+      const { rows } = await owner.query(
+        'SELECT agent_key_hash, agent_key_expires_at, status FROM ai_mapping_runs WHERE id = $1',
+        [runs.two.run.id],
+      );
+      assert.equal(rows[0].status, 'done');
+      assert.equal(rows[0].agent_key_hash, null);
+      assert.equal(rows[0].agent_key_expires_at, null);
     });
 
     it('answers a blank crop with 204 and no rows, and finishes a one-crop run', async () => {
@@ -484,7 +528,9 @@ describe('AI mapping by an agent', () => {
       const finished = await adminRun(created.run.id);
       assert.equal(finished.status, 'done');
       assert.deepEqual(finished.suggestions, []);
-      assertUnauthorized(await agent('GET', agentPath(created.run.id), { key: created.key }));
+      const progress = await agent('GET', agentPath(created.run.id), { key: created.key });
+      assert.equal(progress.status, 200);
+      assert.equal(progress.body.finished, true);
     });
   });
 
@@ -645,6 +691,116 @@ describe('AI mapping by an agent', () => {
       assert.deepEqual(rows[0].suggestions, []);
       assert.deepEqual(rows[0].crop_results, {});
       assert.deepEqual(rows[0].known_rows, []);
+    });
+  });
+
+  describe('logs, the site gate and the rate limit', () => {
+    /** Log lines written by the app under test, as text. */
+    const logLines = [];
+    /** @type {Awaited<ReturnType<typeof startApp>>} */
+    let logApp;
+    /** @type {Awaited<ReturnType<typeof startApp>>} */
+    let gatedApp;
+    /** @type {Awaited<ReturnType<typeof startApp>>} */
+    let limitApp;
+
+    before(async () => {
+      const sink = new Writable({
+        write(chunk, _encoding, done) {
+          logLines.push(chunk.toString('utf8'));
+          done();
+        },
+      });
+      logApp = await startApp({
+        env: { ANTHROPIC_API_KEY: FAKE_KEY },
+        aiReader: { readRows: async () => ({ rows: [], usage: {} }) },
+        logger: createLogger('info', sink),
+      });
+      gatedApp = await startApp({ env: { GATE_PASSWORD: 'gate-test-password-123' } });
+      limitApp = await startApp();
+    });
+
+    after(async () => {
+      await logApp?.close();
+      await gatedApp?.close();
+      await limitApp?.close();
+    });
+
+    /** A request to one of the apps, with its own headers and JSON body. */
+    async function rawAgent(target, method, path, { key, body } = {}) {
+      const headers = {};
+      if (key !== undefined) headers.authorization = `Bearer ${key}`;
+      if (body !== undefined) headers['content-type'] = 'application/json';
+      const res = await fetch(`${target.base}${path}`, {
+        method,
+        headers,
+        body: body === undefined ? undefined : JSON.stringify(body),
+      });
+      const text = await res.text();
+      let json = null;
+      try {
+        json = JSON.parse(text);
+      } catch {
+        json = null;
+      }
+      return { status: res.status, headers: res.headers, body: json, text };
+    }
+
+    it('keeps the key out of the request log, for 200, 204, 400 and 401 replies', async () => {
+      const created = await createAgentRun({ ...area(assets.wide, WIDE) });
+      const id = created.run.id;
+      const ok = await rawAgent(logApp, 'GET', agentPath(id), { key: created.key });
+      assert.equal(ok.status, 200);
+      assert.equal(ok.headers.get('cache-control'), 'no-store');
+      const bad = await rawAgent(logApp, 'PUT', `${agentPath(id)}/crops/0`, {
+        key: created.key,
+        body: { rows: 'nope' },
+      });
+      assert.equal(bad.status, 400);
+      assertUnauthorized(await rawAgent(logApp, 'GET', agentPath(id), { key: newAgentKey() }));
+      const blank = await rawAgent(logApp, 'GET', `${agentPath(id)}/crops/1`, {
+        key: created.key,
+      });
+      assert.ok([200, 204].includes(blank.status));
+      assert.ok(logLines.length > 0, 'the requests were logged');
+      assert.ok(!logLines.join('').includes(created.key), 'the key is not in the log');
+      assert.ok(!logLines.join('').includes('sgm_'), 'no key-shaped text in the log');
+    });
+
+    it('serves a valid key through a site password gate, and gives JSON 401 without one', async () => {
+      // The south graveyard: the north one has a run from the test above.
+      const created = await createAgentRun(
+        { ...area(assets.wideSouth, WIDE) },
+        { graveyard: 'south' },
+      );
+      const id = created.run.id;
+      const viaGate = await rawAgent(gatedApp, 'GET', agentPath(id, slug, 'south'), {
+        key: created.key,
+      });
+      assert.equal(viaGate.status, 200, 'the gate does not stand in front of the agent');
+      assert.equal(viaGate.body.crops_total, 3);
+      const noKey = await rawAgent(gatedApp, 'GET', agentPath(id, slug, 'south'));
+      assert.equal(noKey.status, 401);
+      assert.equal(noKey.body?.error, UNAUTHORIZED);
+      assert.ok(noKey.headers.get('content-type').includes('application/json'));
+      const gatedPage = await rawAgent(gatedApp, 'GET', `/api/admin/t/${slug}/g/north/ai-mapping`);
+      assert.notEqual(gatedPage.status, 200, 'other routes stay behind the gate');
+    });
+
+    it('allows 120 agent requests a minute per address, then answers 429', async () => {
+      const path = agentPath(randomUUID());
+      const statuses = [];
+      let limited = null;
+      for (let i = 0; i < 125 && !limited; i += 1) {
+        const res = await rawAgent(limitApp, 'GET', path, { key: newAgentKey() });
+        statuses.push(res.status);
+        if (res.status === 429) limited = res;
+      }
+      assert.ok(limited, 'the 429 came');
+      assert.equal(statuses.length, 121);
+      assert.ok(statuses.slice(0, 120).every((status) => status === 401));
+      assert.ok(Number(limited.headers.get('retry-after')) >= 1);
+      assert.equal(limited.headers.get('cache-control'), 'no-store');
     });
   });
 });
