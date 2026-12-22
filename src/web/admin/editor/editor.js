@@ -100,7 +100,7 @@ import {
 import { calculateCascadingUpdates } from '../core/rowCascadeOps.js';
 import { createCanvas, parseForCanvas } from './canvas.js';
 import { createCollaborativeIndicator, highlightUserElement } from './collaborativeIndicators.js';
-import { mergeOthersIntoDocument, serverMapDecision } from './collaborationSync.js';
+import { keepMineMerge, mergeOthersIntoDocument, serverMapDecision } from './collaborationSync.js';
 import { createUserProfile } from '../userProfile.js';
 import { createSpatialSelection } from './spatialSelection.js';
 import { createExportDialog } from './exportDialog.js';
@@ -503,9 +503,9 @@ export function mountEditor(container, ctx) {
 
   /**
    * Merges what others saved into the live document, in place, so the undo steps
-   * that hold its nodes stay valid. Returns 'merged', 'conflict' (nothing changed)
-   * or 'replaced' (the merge failed: the server copy takes its place and the undo
-   * history is cleared).
+   * that hold its nodes stay valid. Returns 'merged', or 'conflict' when nothing
+   * changed: either the merge found a conflict, or it failed and the document was
+   * restored to its state before the merge (undo history cleared).
    */
   function mergeOthersInPlace(acknowledgedSvg, remoteSvg) {
     // Taken before the merge, so a failed merge can give back this editor's unsaved edits.
@@ -4767,8 +4767,26 @@ export function mountEditor(container, ctx) {
   async function keepMine() {
     if (!confirm(t('conflictKeepConfirm'))) return;
     const data = await api(`${base}map/working`, { signal: ctx.signal });
+    // Only this editor's version of the conflicting elements is kept. The other
+    // editor's rows and the rest of the others' changes are merged in, so the save
+    // does not delete them.
+    const merged = keepMineMerge({
+      baseSvg: state.workingBaseSvg ?? data.svg,
+      localSvg: serialize(doc),
+      serverSvg: data.svg,
+    });
+    if (merged.conflicts.length > 0) {
+      showConflict();
+      return;
+    }
+    doc = parse(merged.svg);
+    history.clear();
+    ensureRoadLayer();
     state.workingBaseSvg = data.svg;
+    state.validation = data.validation ?? state.validation;
     hideBanner();
+    render();
+    renderPanels();
     await autosave.keepMine(data.lock_version);
   }
 
