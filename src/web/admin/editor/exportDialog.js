@@ -2,16 +2,16 @@
  * Export dialog for sigma file download.
  * Modal UI for configuring export options (type, backgrounds, edit history).
  */
-import { api, mapPath } from '../api.js';
+import { api, apiUrl } from '../api.js';
 
 /**
  * Create export dialog element.
  *
- * @param {string} _graveyardId - Graveyard UUID
+ * @param {string} mapBase - Map API prefix, from mapPath(tenant, graveyard)
  * @param {string} _graveyardName - Display name
  * @returns {HTMLElement} Dialog element
  */
-export function createExportDialog(_graveyardId, _graveyardName) {
+export function createExportDialog(mapBase, _graveyardName) {
   const dialog = document.createElement('dialog');
   dialog.className = 'export-dialog modal-dialog';
 
@@ -355,7 +355,7 @@ export function createExportDialog(_graveyardId, _graveyardName) {
       previewValue.textContent = 'Calculating...';
       previewValue.className = 'preview-value loading';
 
-      const result = await api(`${mapPath()}/export-preview`, {
+      const result = await api(`${mapBase}export-preview`, {
         method: 'GET',
         query: {
           edit_log_depth: options.edit_log_depth,
@@ -464,7 +464,7 @@ export function createExportDialog(_graveyardId, _graveyardName) {
 
     try {
       // Send export request as blob
-      const response = await fetch(`${mapPath()}/export`, {
+      const response = await fetch(apiUrl(`${mapBase}export`), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(options),
@@ -510,11 +510,11 @@ export function createExportDialog(_graveyardId, _graveyardName) {
 /**
  * Show export dialog in page.
  *
- * @param {string} graveyardId - Graveyard UUID
+ * @param {string} mapBase - Map API prefix, from mapPath(tenant, graveyard)
  * @param {string} graveyardName - Display name
  */
-export function showExportDialog(graveyardId, graveyardName) {
-  const dialog = createExportDialog(graveyardId, graveyardName);
+export function showExportDialog(mapBase, graveyardName) {
+  const dialog = createExportDialog(mapBase, graveyardName);
   document.body.appendChild(dialog);
   dialog.showModal();
 }
@@ -523,10 +523,10 @@ export function showExportDialog(graveyardId, graveyardName) {
  * Add export button to toolbar.
  *
  * @param {HTMLElement} toolbar - Toolbar element
- * @param {string} graveyardId - Graveyard UUID
+ * @param {string} mapBase - Map API prefix, from mapPath(tenant, graveyard)
  * @param {string} graveyardName - Display name
  */
-export function addExportButton(toolbar, graveyardId, graveyardName) {
+export function addExportButton(toolbar, mapBase, graveyardName) {
   const exportBtn = document.createElement('button');
   exportBtn.id = 'export-btn';
   exportBtn.className = 'toolbar-btn';
@@ -535,7 +535,7 @@ export function addExportButton(toolbar, graveyardId, graveyardName) {
   exportBtn.innerHTML = '⬇️ Export';
 
   exportBtn.addEventListener('click', () => {
-    showExportDialog(graveyardId, graveyardName);
+    showExportDialog(mapBase, graveyardName);
   });
 
   toolbar.appendChild(exportBtn);

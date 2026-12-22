@@ -5,7 +5,10 @@
  * lists all problems at once, so a misconfigured deploy fails at start-up.
  */
 
+import { listedPrice } from './ai/prices.js';
+
 const NODE_ENVS = ['development', 'test', 'production'];
+const AI_EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
 const AUTH_MODES = ['oidc', 'local', 'both', 'dev'];
 const STORAGE_DRIVERS = ['local', 's3'];
 const LOG_LEVELS = ['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent'];
@@ -243,6 +246,11 @@ export function loadConfig(env = process.env) {
     problems.push('STAFF_NOTIFY_EMAIL must be one or more comma-separated email addresses');
   }
   const retentionDisabled = readBool('RETENTION_DISABLED', false);
+  // Daily cleanup of background tilesets no map uses any more: off, list (default), remove.
+  const unusedTilesetCleanup = (read('UNUSED_TILESET_CLEANUP') ?? 'list').trim().toLowerCase();
+  if (!['off', 'list', 'remove'].includes(unusedTilesetCleanup)) {
+    problems.push('UNUSED_TILESET_CLEANUP must be off, list or remove');
+  }
   const gatePassword = read('GATE_PASSWORD');
 
   // Discovery registration defaults on in production when TUNNUS_URL is set, and
@@ -264,9 +272,63 @@ export function loadConfig(env = process.env) {
     problems.push('OIDC_CLIENT_SECRET is required when discovery registration is enabled');
   }
 
+  // AI grave mapping (docs/ai-mapping.md). The key is only read here; it is never
+  // echoed into a problem message, a log line or a response.
+  const readDecimal = (key, fallback, { max }) => {
+    const raw = read(key);
+    if (raw === undefined) return fallback;
+    const value = /^\d+(\.\d+)?$/.test(raw) ? Number(raw) : Number.NaN;
+    if (!Number.isFinite(value) || value <= 0 || value > max) {
+      problems.push(`${key} must be a positive number up to ${max}`);
+      return fallback;
+    }
+    return value;
+  };
+
+  const aiApiKey = read('ANTHROPIC_API_KEY');
+  const aiModel = read('AI_MODEL') ?? 'claude-opus-5-6';
+  if (aiModel.length > 100) problems.push('AI_MODEL must be at most 100 characters');
+  const aiEffort = readOneOf('AI_EFFORT', AI_EFFORTS, 'medium');
+  const aiCropPx = readInt('AI_CROP_PX', 1400, { min: 600, max: 1900 });
+  const aiCropOverlapPx = readInt('AI_CROP_OVERLAP_PX', 350, { min: 0, max: 600 });
+  if (aiCropOverlapPx >= aiCropPx / 2) {
+    problems.push('AI_CROP_OVERLAP_PX must be less than half of AI_CROP_PX');
+  }
+  const aiMaxRunUsd = readDecimal('AI_MAX_RUN_USD', 2, { max: 1000 });
+  const aiMonthlyUsd = readDecimal('AI_MONTHLY_USD', 20, { max: 1000 });
+
+  const priceInputRaw = read('AI_PRICE_INPUT_USD');
+  const priceOutputRaw = read('AI_PRICE_OUTPUT_USD');
+  if (Boolean(priceInputRaw) !== Boolean(priceOutputRaw)) {
+    problems.push('AI_PRICE_INPUT_USD and AI_PRICE_OUTPUT_USD must be set together');
+  }
+  const priceOverride =
+    priceInputRaw && priceOutputRaw
+      ? {
+          input: readDecimal('AI_PRICE_INPUT_USD', 0, { max: 1000 }),
+          output: readDecimal('AI_PRICE_OUTPUT_USD', 0, { max: 1000 }),
+        }
+      : null;
+  const aiPrices = priceOverride ?? listedPrice(aiModel);
+  if (aiApiKey && !aiPrices) {
+    problems.push(
+      'AI_MODEL is not in the price table: set AI_PRICE_INPUT_USD and AI_PRICE_OUTPUT_USD',
+    );
+  }
+
   if (problems.length > 0) throw new ConfigError(problems);
 
   return Object.freeze({
+    ai: Object.freeze({
+      apiKey: aiApiKey,
+      model: aiModel,
+      effort: aiEffort,
+      cropPx: aiCropPx,
+      cropOverlapPx: aiCropOverlapPx,
+      maxRunUsd: aiMaxRunUsd,
+      monthlyUsd: aiMonthlyUsd,
+      prices: aiPrices ? Object.freeze({ ...aiPrices }) : null,
+    }),
     nodeEnv,
     isProduction,
     port,
@@ -294,5 +356,6 @@ export function loadConfig(env = process.env) {
       staffNotifyEmail: staffRecipients.length > 0 ? staffRecipients.join(',') : undefined,
     }),
     retentionDisabled,
+    unusedTilesetCleanup,
   });
 }

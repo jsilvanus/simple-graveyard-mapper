@@ -8,7 +8,9 @@
  *  - `saving`   one request in flight (never two at once)
  *  - `conflict` the server answered 409: someone else saved. Autosave stops
  *               until the user chooses reload or keep mine.
- *  - `error`    the last save failed for another reason; retried on the next change
+ *  - `error`    the last save failed for another reason; retried by itself with
+ *               backoff until a save succeeds, and at once on a change or when
+ *               the caller asks (for example when the browser is back online)
  */
 
 /**
@@ -17,6 +19,9 @@
  */
 
 export const DEFAULT_DEBOUNCE_MS = 2000;
+/** After a failed save, retry by itself: 2 s, then doubling up to 30 s. */
+export const RETRY_MIN_MS = 2000;
+export const RETRY_MAX_MS = 30000;
 
 /**
  * @param {{
@@ -45,6 +50,7 @@ export function createAutosave({
   let inFlight = null;
   /** @type {unknown} */
   let lastError;
+  let retryMs = 0;
 
   const set = (next, extra = {}) => {
     status = next;
@@ -67,6 +73,16 @@ export function createAutosave({
     }, debounceMs);
   };
 
+  /** Retries a failed save after a growing pause, until one succeeds. */
+  const scheduleRetry = () => {
+    retryMs = retryMs ? Math.min(retryMs * 2, RETRY_MAX_MS) : RETRY_MIN_MS;
+    cancelTimer();
+    timer = setTimer(() => {
+      timer = null;
+      void flush();
+    }, retryMs);
+  };
+
   /** Runs one save if none is in flight and there is something to save. */
   async function flush() {
     if (inFlight) return inFlight;
@@ -83,6 +99,8 @@ export function createAutosave({
         const result = await save(version);
         version = result.lock_version;
         savedGeneration = startGeneration;
+        lastError = null;
+        retryMs = 0;
         if (generation !== savedGeneration) {
           set('dirty');
           schedule();
@@ -95,6 +113,7 @@ export function createAutosave({
           set('conflict', { error });
         } else {
           set('error', { error });
+          scheduleRetry();
         }
       } finally {
         inFlight = null;
@@ -154,6 +173,10 @@ export function createAutosave({
       cancelTimer();
     },
 
+    /** The error from the last failed save, or null after a save succeeds. */
+    get lastError() {
+      return lastError;
+    },
     get status() {
       return status;
     },

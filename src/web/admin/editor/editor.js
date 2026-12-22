@@ -5,6 +5,7 @@
  * draws and forwards pointer events.
  */
 
+import { resolveRowEnds, sideMidpoint } from '../../../shared/svg/rowEnds.js';
 import {
   centreLine,
   findOverlaps,
@@ -29,9 +30,14 @@ import {
   estimateGraveCount,
   dividerCandidates,
   fitGraveRow,
+  rowDetectCorners,
   rowFrame,
+  runsAgainstAxis,
   straightenGray,
+  widthsFromLines,
 } from '../core/graveRectDetect.js';
+import { findRowCorners } from '../core/cornerFinder.js';
+import { createAiMapping } from './aiMapping.js';
 import {
   defaultCurve,
   formatRoadCenterline,
@@ -56,7 +62,6 @@ import {
   setEntryEdgeCommand,
   setHeadstoneEdgeCommand,
   setGraveStartEdgeCommand,
-  shortestEdgePair,
 } from '../core/lineOps.js';
 import {
   addBackgroundItemCommand,
@@ -91,11 +96,22 @@ import {
   requestDeviceGPS,
   parseGPS,
 } from '../core/gpsOps.js';
-import { getGraveLayout, generateGravesForRow, loadGraveWidthsFromRow } from '../core/graveOps.js';
+import {
+  getGraveLayout,
+  generateGravesForRow,
+  loadGraveWidthsFromRow,
+  moveGraveDivider,
+} from '../core/graveOps.js';
 import { calculateCascadingUpdates } from '../core/rowCascadeOps.js';
 import { createCanvas, parseForCanvas } from './canvas.js';
 import { createCollaborativeIndicator, highlightUserElement } from './collaborativeIndicators.js';
-import { mergeRemoteMap } from './collaborationSync.js';
+import {
+  keepMineMerge,
+  mergeOthersIntoDocument,
+  moveOwnNewNumbers,
+  otherAddedIds,
+  serverMapDecision,
+} from './collaborationSync.js';
 import { createUserProfile } from '../userProfile.js';
 import { createSpatialSelection } from './spatialSelection.js';
 import { createExportDialog } from './exportDialog.js';
@@ -294,7 +310,7 @@ export function mountEditor(container, ctx) {
   const panels = createRowFeaturePanels({
     doc: () => doc,
     hasBackground: () => Boolean(activeBgTarget()),
-    estimateGraves: (points) => estimateGravesForPoints(points),
+    estimateGraves: (points, rowEl) => estimateGravesForPoints(points, rowEl),
     detectGraves: (rowId, points, count) => detectGravesForRow(rowId, points, count),
     base,
     tool: () => state.tool,
@@ -365,10 +381,27 @@ export function mountEditor(container, ctx) {
     onPointerMove: onMove,
     onPointerUp: onUp,
     onPointerCancel: onCancel,
+    shouldCapture: (e) => (state.tool === 'wand' || state.tool === 'aiarea') && e.button === 0,
     onViewChange: () => {
       updateStatus();
       positionFloatingRowForm();
     },
+  });
+  // AI row suggestions: the panel, the area tool and the dashed overlay (see aiMapping.js).
+  const aiMapping = createAiMapping({
+    base,
+    canWrite,
+    stage,
+    signal: ctx.signal,
+    doc: () => doc,
+    tool: () => state.tool,
+    setTool: (tool) => setTool(tool),
+    activeTarget: () => activeBgTarget(),
+    samplePatchAsync: (v, half) => samplePatchAsync(v, half),
+    rowCandidates: (points, axis) => rowCandidates(points, axis),
+    commit: (command) => commit(command),
+    requestRender: () => scheduleOverlayRender(),
+    zoom: () => canvas.viewport.zoom,
   });
   const floatingRowForm = el('div', {
     class: 'floating-row-form',
@@ -492,19 +525,106 @@ export function mountEditor(container, ctx) {
     await initializeSpatialSelection();
   }
 
+  // True while a save request is in flight. A sync that arrives meanwhile waits for it.
+  let saveInFlight = false;
+  let syncAfterSave = false;
+
+  /**
+   * Merges what others saved into the live document, in place, so the undo steps
+   * that hold its nodes stay valid. Returns 'merged', or 'conflict' when nothing
+   * changed: either the merge found a conflict, or it failed and the document was
+   * restored to its state before the merge (undo history cleared).
+   */
+  function mergeOthersInPlace(acknowledgedSvg, remoteSvg, ownBaseSvg = acknowledgedSvg) {
+    // Taken before the merge, so a failed merge can give back this editor's unsaved edits.
+    const before = serialize(doc);
+    // This editor's new elements: those not in the base it had before its own change.
+    const ownBaseIds = new Set(
+      [...walkElements(parse(ownBaseSvg).documentElement)].map((el) => el.getAttribute('id')),
+    );
+    const ownNewIds = [...walkElements(doc.documentElement)]
+      .map((el) => el.getAttribute('id'))
+      .filter((id) => id && !ownBaseIds.has(id));
+    try {
+      const result = mergeOthersIntoDocument(doc, { acknowledgedSvg, remoteSvg });
+      if (result.conflicts.length > 0) {
+        return { status: 'conflict', remoteIds: [], movedIds: [], rowMoves: [] };
+      }
+      // A row another editor added with the same number: this editor's new rows move.
+      const otherNewIds = otherAddedIds(acknowledgedSvg, remoteSvg, ownNewIds);
+      const moved = moveOwnNewNumbers(doc, { ownNewIds, otherNewIds });
+      return {
+        status: 'merged',
+        remoteIds: result.remoteIds,
+        movedIds: moved.changed,
+        rowMoves: moved.rowMoves,
+      };
+    } catch (err) {
+      console.error('Merging other editors\u2019 changes failed:', err);
+      doc = parse(before);
+      history.clear();
+      render();
+      renderPanels();
+      return { status: 'conflict', remoteIds: [], movedIds: [], rowMoves: [] };
+    }
+  }
+
+  /**
+   * Tells this editor's user, and saves the moved numbers, after others' rows took their numbers.
+   * Any moved element (a row, a road) is saved, but only a row gets the banner.
+   */
+  function noticeMovedRows(rowMoves, movedIds = []) {
+    if (rowMoves.length === 0 && movedIds.length === 0) return;
+    if (rowMoves.length > 0) {
+      const first = rowMoves[0];
+      showBanner(t('rowNumberMoved', { from: first.from, to: first.to }));
+    }
+    autosave?.markDirty();
+  }
+
   async function saveWorking(lockVersion) {
     const baseSvg = state.workingBaseSvg ?? serialize(doc);
     const nextSvg = serialize(doc);
-    const res = await api(`${base}map/working`, {
-      method: 'PUT',
-      body: { svg: nextSvg, lock_version: lockVersion, base_svg: baseSvg },
-      // No abort signal: a save started just before leaving the editor must
-      // still reach the server.
-    });
-    state.validation = res.validation ?? { errors: [], warnings: [] };
-    if (typeof res.svg === 'string') state.workingBaseSvg = res.svg;
-    renderValidation();
-    return res;
+    saveInFlight = true;
+    try {
+      const res = await api(`${base}map/working`, {
+        method: 'PUT',
+        body: { svg: nextSvg, lock_version: lockVersion, base_svg: baseSvg },
+        // No abort signal: a save started just before leaving the editor must
+        // still reach the server.
+      });
+      state.validation = res.validation ?? { errors: [], warnings: [] };
+      if (typeof res.svg === 'string') {
+        if (state.drag) {
+          // A gesture keeps the document. The base stays at the sent map, and the
+          // next save or sync brings in what others saved.
+          state.workingBaseSvg = nextSvg;
+        } else {
+          // Others' rows saved meanwhile are merged in, so the next save does not
+          // count them as deleted.
+          const result = mergeOthersInPlace(nextSvg, res.svg, baseSvg);
+          if (result.status === 'conflict') {
+            state.workingBaseSvg = nextSvg;
+          } else {
+            state.workingBaseSvg = res.svg;
+            if (result.remoteIds.length > 0 || result.movedIds.length > 0) {
+              ensureRoadLayer();
+              render();
+              renderPanels();
+            }
+            noticeMovedRows(result.rowMoves, result.movedIds);
+          }
+        }
+      }
+      renderValidation();
+      return res;
+    } finally {
+      saveInFlight = false;
+      if (syncAfterSave) {
+        syncAfterSave = false;
+        void syncFromServer();
+      }
+    }
   }
 
   async function saveDraftSnapshot(note = '') {
@@ -1005,6 +1125,7 @@ export function mountEditor(container, ctx) {
       mark.setAttribute('class', 'handle first');
       canvas.overlay.append(mark);
     }
+    aiMapping.drawOverlay(canvas.overlay, canvas.viewport.zoom);
     if (state.draft && state.draft.length > 0) {
       const isClosedPoly =
         state.draftClosed &&
@@ -1250,17 +1371,17 @@ export function mountEditor(container, ctx) {
         canvas.overlay.append(preview);
       }
       if (selectedShape.getAttribute('data-kind') === 'line') {
-        const defaults = pts.length >= 3 ? shortestEdgePair(pts) : { start: 0, end: 1 };
-        const startIdx = validEdgeIndex(
-          selectedShape.getAttribute('data-start'),
-          pts.length,
-          defaults.start,
-        );
-        const endIdx = validEdgeIndex(
-          selectedShape.getAttribute('data-end'),
-          pts.length,
-          defaults.end === defaults.start ? (defaults.start + 1) % pts.length : defaults.end,
-        );
+        const storedEdge = (name) =>
+          selectedShape.getAttribute(name) === null
+            ? null
+            : Number(selectedShape.getAttribute(name));
+        // The arrow uses the same ends as the graves, so it always matches them.
+        const ends =
+          pts.length >= 3
+            ? resolveRowEnds(pts, storedEdge('data-start'), storedEdge('data-end'))
+            : { start: 0, end: 1 };
+        const startIdx = ends.start;
+        const endIdx = ends.end;
         const cl = centreLine(pts, startIdx, endIdx);
         if (cl) {
           const dirLine = document.createElementNS(NS, 'line');
@@ -1390,6 +1511,7 @@ export function mountEditor(container, ctx) {
 
   function onDown(e, v, target) {
     if (!v) return;
+    if (aiMapping.onPointerDown(e, v, target)) return;
     const doublePress = isDoublePress(e, v);
     const startIcon = target?.closest?.('[data-grave-start-side][data-owner]');
     if (startIcon && canWrite) {
@@ -1712,7 +1834,16 @@ export function mountEditor(container, ctx) {
       return;
     }
     if (state.tool === 'wand') {
-      if (canWrite) void runMagicWand(v);
+      // A click runs the wand on release; a drag draws the rectangle for the corner finder.
+      if (canWrite) {
+        state.wandGesture = {
+          start: v,
+          sx: e.clientX,
+          sy: e.clientY,
+          pointerType: e.pointerType,
+          drag: false,
+        };
+      }
       return;
     }
     if (state.tool === 'roadwand') {
@@ -1806,6 +1937,11 @@ export function mountEditor(container, ctx) {
   /** @param {PointerEvent} e @param {{x:number,y:number}} v */
   function onMove(e, v) {
     if (!v) return;
+    if (aiMapping.onPointerMove(e, v)) return;
+    if (state.wandGesture) {
+      updateWandGesture(e, v);
+      return;
+    }
     state.pointer = v;
     updateStatus();
     const d = state.drag;
@@ -1895,14 +2031,8 @@ export function mountEditor(container, ctx) {
       if (!row || d.max <= d.min) return;
       const projection = v.x * d.axis.x + v.y * d.axis.y;
       const total = d.widths.reduce((sum, width) => sum + width, 0);
-      const before = d.widths.slice(0, d.graveIndex).reduce((sum, width) => sum + width, 0);
-      const pair = d.widths[d.graveIndex] + d.widths[d.graveIndex + 1];
-      const cumulative = Math.max(
-        before + 0.15,
-        Math.min(before + pair - 0.15, ((projection - d.min) / (d.max - d.min)) * total),
-      );
-      d.widths[d.graveIndex] = cumulative - before;
-      d.widths[d.graveIndex + 1] = pair - d.widths[d.graveIndex];
+      const target = ((projection - d.min) / (d.max - d.min)) * total;
+      d.widths.splice(0, d.widths.length, ...moveGraveDivider(d.widths, d.graveIndex, target));
       state.graves = getGraveLayout(row, d.widths.length, d.widths).graves;
       d.last = v;
       scheduleOverlayRender();
@@ -1979,6 +2109,13 @@ export function mountEditor(container, ctx) {
   }
 
   function onCancel() {
+    aiMapping.onPointerCancel();
+    if (state.wandGesture) {
+      const gesture = state.wandGesture;
+      state.wandGesture = null;
+      if (gesture.drag) state.draft = null;
+      renderOverlay();
+    }
     const drag = state.drag;
     if (!drag) return;
     if (drag.kind === 'road-curve') {
@@ -2003,7 +2140,14 @@ export function mountEditor(container, ctx) {
     render();
   }
 
-  function onUp() {
+  function onUp(e, v) {
+    if (aiMapping.onPointerUp(e, v)) return;
+    if (state.wandGesture) {
+      const gesture = state.wandGesture;
+      state.wandGesture = null;
+      void finishWandGesture(gesture, v);
+      return;
+    }
     if (state.drag) {
       if (state.drag.kind === 'draft-vertex' && state.drag.closeOnClick) {
         const d = state.drag;
@@ -2071,7 +2215,7 @@ export function mountEditor(container, ctx) {
         if (rowEl) {
           history.execute(
             setAttributesCommand(doc, state.selectedRow, {
-              'data-grave-widths': state.drag.widths.map((width) => width.toFixed(3)).join(','),
+              'data-grave-widths': state.drag.widths.map((width) => width.toFixed(4)).join(','),
             }),
             doc,
           );
@@ -2732,6 +2876,79 @@ export function mountEditor(container, ctx) {
     };
   }
 
+  /** Slop: a press that moves less than this (screen px) is a click, for mouse and touch. */
+  function updateWandGesture(e, v) {
+    const g = state.wandGesture;
+    const slop = g.pointerType === 'touch' ? 12 : 6;
+    if (!g.drag && Math.hypot(e.clientX - g.sx, e.clientY - g.sy) < slop) return;
+    g.drag = true;
+    const x0 = Math.min(g.start.x, v.x);
+    const x1 = Math.max(g.start.x, v.x);
+    const y0 = Math.min(g.start.y, v.y);
+    const y1 = Math.max(g.start.y, v.y);
+    state.draft = [
+      { x: x0, y: y0 },
+      { x: x1, y: y0 },
+      { x: x1, y: y1 },
+      { x: x0, y: y1 },
+    ];
+    state.draftClosed = true;
+    scheduleOverlayRender();
+  }
+
+  async function finishWandGesture(gesture, v) {
+    if (!gesture.drag) {
+      if (canWrite) await runMagicWand(gesture.start);
+      return;
+    }
+    await runWandRectangle(gesture.start, v ?? gesture.start);
+  }
+
+  /**
+   * The corner finder on a rough rectangle drawn with the wand. Its corners always become the
+   * draft, and the banner always asks the person to check them: even a confident answer can be
+   * wrong, for example when only a part of a row is meant (see findRowCorners).
+   */
+  async function runWandRectangle(a, b) {
+    const x0 = Math.min(a.x, b.x);
+    const x1 = Math.max(a.x, b.x);
+    const y0 = Math.min(a.y, b.y);
+    const y1 = Math.max(a.y, b.y);
+    const target = activeBgTarget();
+    if (!target) return showBanner(t('wandNoRow'));
+    const { item } = target;
+    const scale = item.scale || 1;
+    const centre = { x: (x0 + x1) / 2, y: (y0 + y1) / 2 };
+    const half = Math.max(x1 - x0, y1 - y0) / scale / 2 + 40;
+    const patch = await samplePatchAsync(centre, half);
+    if (!patch) return showBanner(t('wandNoRow'));
+    const toPatch = (p) => ({
+      x: (p.x - item.dx) / scale - patch.originBx,
+      y: (p.y - item.dy) / scale - patch.originBy,
+    });
+    const rough = [
+      toPatch({ x: x0, y: y0 }),
+      toPatch({ x: x1, y: y0 }),
+      toPatch({ x: x1, y: y1 }),
+      toPatch({ x: x0, y: y1 }),
+    ];
+    const found = findRowCorners({ data: patch.gray, width: patch.w, height: patch.h }, rough);
+    if (!found.corners) {
+      state.draft = null;
+      return showBanner(t('wandNoRow'));
+    }
+    state.draft = found.corners.map((c) => ({
+      x: item.dx + (patch.originBx + c.x) * scale,
+      y: item.dy + (patch.originBy + c.y) * scale,
+    }));
+    state.draftClosed = true;
+    state.wandProposal = { isPair: false, graveCount: 0 };
+    setStatus(t('wandProposed'));
+    showBanner(t('wandCornerCheck'));
+    renderOverlay();
+    renderPanels();
+  }
+
   async function runMagicWand(v) {
     const patch = await samplePatchAsync(v, 450);
     if (!patch) {
@@ -3128,6 +3345,7 @@ export function mountEditor(container, ctx) {
       return;
     }
     state.tool = tool;
+    aiMapping.onToolChange(tool);
     state.selectedHandle = null;
     state.draft = null;
     state.pendingPoint = null;
@@ -3328,6 +3546,7 @@ export function mountEditor(container, ctx) {
           onclick: () => setTool('wand'),
         }),
       ]),
+      aiMapping.button,
       toolbarDropdown(t('toolRoad'), [
         ['roadwand', 'toolRoadWand'],
         ['road', 'toolRoad'],
@@ -3390,7 +3609,7 @@ export function mountEditor(container, ctx) {
         text: '⬇️ Export',
         title: 'Export map as sigma file',
         onclick: () => {
-          currentExportDialog = createExportDialog(ctx.graveyard, ctx.graveyardName || 'Graveyard');
+          currentExportDialog = createExportDialog(base, ctx.graveyardName || 'Graveyard');
           document.body.appendChild(currentExportDialog);
           currentExportDialog.showModal();
         },
@@ -3401,44 +3620,35 @@ export function mountEditor(container, ctx) {
         title: 'Import map from sigma file',
         disabled: canWrite ? undefined : '',
         onclick: () => {
-          currentImportDialog = createImportDialog(
-            ctx.graveyard,
-            ctx.graveyardName || 'Graveyard',
-            {
-              onImportStart: () => {
-                console.log('Import started');
-              },
-              onConflicts: (response) => {
-                console.log('Conflicts detected:', response);
-                showConflictResolver(
-                  createConflictResolver(
-                    ctx.graveyard,
-                    response.import_session_id,
-                    response.conflicts,
-                    {
-                      onResolved: (finalResponse) => {
-                        console.log('Import complete:', finalResponse);
-                        document.location.reload();
-                      },
-                      onError: (error) => {
-                        console.error('Conflict resolution error:', error);
-                      },
-                      onCancel: () => {
-                        console.log('Conflict resolution cancelled');
-                      },
-                    },
-                  ),
-                );
-              },
-              onSuccess: (response) => {
-                console.log('Import successful:', response);
-                document.location.reload();
-              },
-              onError: (error) => {
-                console.error('Import error:', error);
-              },
+          currentImportDialog = createImportDialog(base, ctx.graveyardName || 'Graveyard', {
+            onImportStart: () => {
+              console.log('Import started');
             },
-          );
+            onConflicts: (response) => {
+              console.log('Conflicts detected:', response);
+              showConflictResolver(
+                createConflictResolver(base, response.import_session_id, response.conflicts, {
+                  onResolved: (finalResponse) => {
+                    console.log('Import complete:', finalResponse);
+                    document.location.reload();
+                  },
+                  onError: (error) => {
+                    console.error('Conflict resolution error:', error);
+                  },
+                  onCancel: () => {
+                    console.log('Conflict resolution cancelled');
+                  },
+                }),
+              );
+            },
+            onSuccess: (response) => {
+              console.log('Import successful:', response);
+              document.location.reload();
+            },
+            onError: (error) => {
+              console.error('Import error:', error);
+            },
+          });
           document.body.appendChild(currentImportDialog);
           showImportDialog(currentImportDialog);
         },
@@ -4281,10 +4491,11 @@ export function mountEditor(container, ctx) {
           }
           try {
             const points = state.draft;
-            commit(createSectionCommand(doc, { label, points }));
+            const sectionCmd = createSectionCommand(doc, { label, points });
+            commit(sectionCmd);
             const assignCmd = assignSectionContentsCommand(doc, label, points);
             if (assignCmd) commit(assignCmd);
-            state.selection = resolveNewId(label);
+            state.selection = sectionCmd.id;
             state.draft = null;
             state.draftClosed = false;
             setTool('select');
@@ -4311,13 +4522,6 @@ export function mountEditor(container, ctx) {
     );
     if (state.draftClosed) setTimeout(() => input.focus(), 0);
     return form;
-  }
-
-  function resolveNewId(label) {
-    const exact = `s-${label}`;
-    if (resolve(doc, exact)) return exact;
-    for (let n = 2; n < 1000; n++) if (resolve(doc, `${exact}-${n}`)) return `${exact}-${n}`;
-    return null;
   }
 
   function relabelForm(node) {
@@ -4406,19 +4610,55 @@ export function mountEditor(container, ctx) {
     }
     const allWarnings = [...warnings, ...overlapWarnings];
     if (errors.length + allWarnings.length === 0) return el('p', { text: t('validationNone') });
-    const item = (issue, kind) =>
-      el('li', { class: kind }, [
-        el('button', {
-          type: 'button',
-          class: 'linkish',
-          text: `${kind === 'error' ? '⛔' : '⚠'} ${issue.message}`,
-          onclick: () => selectById(issue.id),
-        }),
-      ]);
+    const item = (issue, kind) => {
+      const ids = Array.isArray(issue.ids) ? issue.ids : issue.id ? [issue.id] : [];
+      const label = `${kind === 'error' ? '⛔' : '⚠'} ${issue.message}`;
+      const focus = el('button', {
+        type: 'button',
+        class: 'linkish',
+        text: label,
+        disabled: ids.length ? undefined : '',
+        title: ids.length ? undefined : t('validationNoShape'),
+        onclick: () => {
+          // A duplicate pair shows both rows: the first is selected, the second is named.
+          selectById(ids[0]);
+          if (ids.length > 1) showBanner(ids.map((x) => `#${x}`).join(', '));
+        },
+      });
+      const buttons = [focus];
+      const removable = ids[0] && resolve(doc, ids[0]) && kind === 'error' && canWrite;
+      if (removable && !isGroupWithShapes(resolve(doc, ids[0]))) {
+        buttons.push(
+          el('button', {
+            type: 'button',
+            class: 'danger',
+            text: t('validationRemove'),
+            title: t('validationRemoveHint'),
+            onclick: () => {
+              // Highlight first so the person sees what goes; Undo brings it back.
+              selectById(ids[0]);
+              const node = resolve(doc, ids[0]);
+              if (!node) return;
+              commit(removeElementCommand(doc, ids[0]));
+              showBanner(t('validationRemoved', { id: ids[0] }));
+              state.selection = null;
+              render();
+              renderPanels();
+            },
+          }),
+        );
+      }
+      return el('li', { class: kind }, buttons);
+    };
     return el('ul', { class: 'issues' }, [
       ...errors.map((i) => item(i, 'error')),
       ...allWarnings.map((i) => item(i, 'warning')),
     ]);
+  }
+
+  /** A group that still holds drawn shapes must not be removed from the check page. */
+  function isGroupWithShapes(node) {
+    return node?.nodeName === 'g' && [...node.childNodes].some((c) => c.nodeType === 1);
   }
 
   function selectById(id) {
@@ -4460,6 +4700,12 @@ export function mountEditor(container, ctx) {
     renderRight();
   }
 
+  /** The save-failed message, with the server's reason when it gave one. */
+  function saveErrorText(error) {
+    const reason = error?.message ? String(error.message) : '';
+    return reason ? `${t('saveError')} ${reason}` : t('saveError');
+  }
+
   function updateStatus() {
     const vp = canvas.viewport;
     const unsaved = autosave?.hasUnsaved ? t('unsaved') : '';
@@ -4469,7 +4715,7 @@ export function mountEditor(container, ctx) {
           dirty: unsaved,
           saving: t('saving'),
           conflict: t('conflictTitle'),
-          error: t('saveError'),
+          error: saveErrorText(autosave.lastError),
         }[autosave.status] ?? '')
       : '';
 
@@ -4487,6 +4733,21 @@ export function mountEditor(container, ctx) {
     status.textContent = `x ${state.pointer.x.toFixed(2)} · y ${state.pointer.y.toFixed(2)} · ${t('zoomLabel')} ${Math.round(vp.zoom * 100)} %${distanceInfo} · ${saveState}${state.message ? ' · ' + state.message : ''}`;
     if (autosave?.status === 'conflict') showConflict();
     else if (banner.dataset.kind === 'conflict') hideBanner();
+    if (autosave?.status === 'error') showSaveError();
+    else if (banner.dataset.kind === 'save-error') hideBanner();
+  }
+
+  /**
+   * A warning that stays until a save succeeds: the map is not on the server yet.
+   * There is no close button, so it cannot be dismissed while changes are unsaved.
+   */
+  function showSaveError() {
+    const text = saveErrorText(autosave.lastError);
+    if (banner.dataset.kind === 'save-error' && banner.textContent === text) return;
+    banner.hidden = false;
+    banner.dataset.kind = 'save-error';
+    banner.dataset.float = '';
+    banner.replaceChildren(el('span', { text, role: 'alert' }));
   }
 
   function setStatus(text) {
@@ -4495,17 +4756,15 @@ export function mountEditor(container, ctx) {
   }
 
   /**
-   * Detect the grave lines of a saved row, using the known grave count. The row is
-   * straightened from its four corners, the dividers are found in that frame, and
-   * each inner line is fitted to the nearest divider. The lines are stored as widths
-   * relative to the drawn row, so they sit on the row the user drew. Lines with no
-   * clear divider are reported as unclear; the rest is kept as found.
-   */
-  /**
    * Straightened strip of a drawn row and its divider candidates. Returns { frame, cands }, or
    * { reason } with the i18n key of why the row cannot be read.
+   *
+   * The frame is read from the row's own four sides (rowDetectCorners), so tilted rows with extra
+   * points are right; the upright bounding box is the fallback. `axis` is the row's stored
+   * start-to-end direction, in the same coordinates as `points`; it picks the long side of the
+   * frame (see rowFrame). A new row has no stored ends, so it passes no axis.
    */
-  async function rowCandidates(points) {
+  async function rowCandidates(points, axis = null) {
     const target = activeBgTarget();
     if (!target) return { reason: 'wandNoRow' };
     const { item } = target;
@@ -4526,16 +4785,15 @@ export function mountEditor(container, ctx) {
       x: (p.x - item.dx) / scale - patch.originBx,
       y: (p.y - item.dy) / scale - patch.originBy,
     });
-    const corners =
-      points.length === 4
-        ? points.map(toPatch)
-        : [
-            toPatch({ x: x0, y: y0 }),
-            toPatch({ x: x1, y: y0 }),
-            toPatch({ x: x1, y: y1 }),
-            toPatch({ x: x0, y: y1 }),
-          ];
-    const frame = rowFrame(corners);
+    const corners = (
+      rowDetectCorners(points) ?? [
+        { x: x0, y: y0 },
+        { x: x1, y: y0 },
+        { x: x1, y: y1 },
+        { x: x0, y: y1 },
+      ]
+    ).map(toPatch);
+    const frame = rowFrame(corners, axis);
     if (!frame) return { reason: 'rowDetectTooSmall' };
     const straight = straightenGray(
       patch.gray,
@@ -4556,26 +4814,51 @@ export function mountEditor(container, ctx) {
     return { frame, cands };
   }
 
-  /** The grave count of a drawn row, from its dividers, or null when it cannot be read. */
-  async function estimateGravesForPoints(points) {
-    const r = await rowCandidates(points);
+  /**
+   * The grave count of a drawn row, from its dividers, or null when it cannot be read. For a
+   * saved row (`rowEl`) the stored ends give the axis, as in detection.
+   */
+  async function estimateGravesForPoints(points, rowEl = null) {
+    const axis = rowEl ? storedAxis(points, rowEl) : null;
+    const r = await rowCandidates(points, axis);
     if (r.reason) return null;
     return estimateGraveCount(r.cands, r.frame.outW);
   }
 
+  /**
+   * Start-to-end direction of a saved row from its own stored ends (not the points' order), in
+   * the same coordinates as `points`.
+   */
+  function storedAxis(points, rowEl) {
+    const ends = resolveRowEnds(
+      points,
+      Number(rowEl?.getAttribute('data-start')),
+      Number(rowEl?.getAttribute('data-end')),
+    );
+    const sStart = sideMidpoint(points, ends.start);
+    const sEnd = sideMidpoint(points, ends.end);
+    return { x: sEnd.x - sStart.x, y: sEnd.y - sStart.y };
+  }
+
+  /**
+   * Detect the grave lines of a saved row, using the known grave count. The row is
+   * straightened from its four corners, the dividers are found in that frame, and
+   * each inner line is fitted to the nearest divider. The lines are stored as widths
+   * relative to the drawn row, so they sit on the row the user drew. Lines with no
+   * clear divider are reported as unclear; the rest is kept as found.
+   */
   async function detectGravesForRow(rowId, points, count) {
-    const r = await rowCandidates(points);
+    const rowEl = resolve(doc, rowId);
+    const axis = storedAxis(points, rowEl);
+    const r = await rowCandidates(points, axis);
     if (r.reason) return showBanner(t(r.reason));
     const { frame, cands: dividers } = r;
     const fit = fitGraveRow(dividers, frame.outW, count);
-    // Edges run from the drawn start (0) to the drawn end (outW); lines stay in order.
-    const edges = [0];
-    for (const line of fit.lines) {
-      edges.push(Math.min(frame.outW - 1, Math.max(edges[edges.length - 1] + 1, line)));
-    }
-    edges.push(frame.outW);
-    const widths = edges.slice(1).map((e, i) => ((e - edges[i]) / frame.outW).toFixed(4));
-    const before = resolve(doc, rowId)?.getAttribute('data-grave-widths') ?? null;
+    // Same unit as manual widths: the mean width is 2.1 (see DEFAULT_GRAVE_WIDTH).
+    const widths = widthsFromLines(fit.lines, frame.outW, count, runsAgainstAxis(frame, axis)).map(
+      (w) => w.toFixed(4),
+    );
+    const before = rowEl?.getAttribute('data-grave-widths') ?? null;
     commit(
       setAttributesCommand(
         doc,
@@ -4661,8 +4944,26 @@ export function mountEditor(container, ctx) {
   async function keepMine() {
     if (!confirm(t('conflictKeepConfirm'))) return;
     const data = await api(`${base}map/working`, { signal: ctx.signal });
+    // Only this editor's version of the conflicting elements is kept. The other
+    // editor's rows and the rest of the others' changes are merged in, so the save
+    // does not delete them.
+    const merged = keepMineMerge({
+      baseSvg: state.workingBaseSvg ?? data.svg,
+      localSvg: serialize(doc),
+      serverSvg: data.svg,
+    });
+    if (merged.conflicts.length > 0) {
+      showConflict();
+      return;
+    }
+    doc = parse(merged.svg);
+    history.clear();
+    ensureRoadLayer();
     state.workingBaseSvg = data.svg;
+    state.validation = data.validation ?? state.validation;
     hideBanner();
+    render();
+    renderPanels();
     await autosave.keepMine(data.lock_version);
   }
 
@@ -4720,44 +5021,43 @@ export function mountEditor(container, ctx) {
     syncInProgress = true;
     try {
       const data = await api(`${base}map/working`, { signal: ctx.signal });
-      if (expectedLock !== null && data.lock_version < expectedLock) return;
-      if (data.lock_version === autosave?.lockVersion) return;
+      const decision = serverMapDecision({
+        serverLock: data.lock_version,
+        localLock: autosave?.lockVersion ?? 0,
+        expectedLock,
+        saveInFlight,
+        gestureActive: Boolean(state.drag),
+      });
+      if (decision === 'ignore' || decision === 'wait-gesture') return;
+      if (decision === 'wait-save') {
+        // The sync runs after the save; the periodic check also asks again.
+        syncAfterSave = true;
+        return;
+      }
 
       const acknowledgedSvg = state.workingBaseSvg ?? serialize(doc);
-      const localSvg = serialize(doc);
-
-      if (!autosave?.hasUnsaved) {
-        doc = parse(data.svg);
-        ensureRoadLayer();
-        state.workingBaseSvg = data.svg;
-        state.validation = data.validation ?? { errors: [], warnings: [] };
-        autosave.acceptServerVersion(data.lock_version);
-        render();
-        renderPanels();
-      } else {
-        const result = mergeRemoteMap({
-          acknowledgedSvg,
-          localSvg,
-          remoteSvg: data.svg,
-        });
-        if (result.conflicts.length > 0) {
-          showConflict();
-          collaborativeIndicator.setSyncStatus('Conflict');
-          return;
-        }
-        doc = parse(result.svg);
-        ensureRoadLayer();
-        state.workingBaseSvg = data.svg;
-        state.validation = data.validation ?? { errors: [], warnings: [] };
+      const result = mergeOthersInPlace(acknowledgedSvg, data.svg);
+      if (result.status === 'conflict') {
+        showConflict();
+        collaborativeIndicator.setSyncStatus('Conflict');
+        return;
+      }
+      state.workingBaseSvg = data.svg;
+      state.validation = data.validation ?? { errors: [], warnings: [] };
+      ensureRoadLayer();
+      if (autosave?.hasUnsaved) {
         autosave.acceptServerVersion(data.lock_version, true);
-        render();
-        renderPanels();
-        for (const id of result.remoteIds) {
-          const element = [...walkElements(doc.documentElement)].find(
-            (candidate) => candidate.getAttribute('id') === id,
-          );
-          highlightUserElement(element, data.updated_by);
-        }
+      } else {
+        autosave.acceptServerVersion(data.lock_version);
+      }
+      render();
+      renderPanels();
+      noticeMovedRows(result.rowMoves, result.movedIds);
+      // Highlight the drawn element, not the document node: only the canvas copy has
+      // the dataset and styles that the highlight uses.
+      for (const id of result.remoteIds) {
+        const element = document.querySelector(`svg.canvas [id="${CSS.escape(id)}"]`);
+        highlightUserElement(element, data.updated_by);
       }
     } catch (err) {
       if (!(err instanceof ApiError)) console.error('Live map sync failed:', err);
@@ -5438,17 +5738,19 @@ export function mountEditor(container, ctx) {
     scheduleOverlayRender();
   }
 
-  function validEdgeIndex(value, pointCount, fallback) {
-    if (value === null || String(value).trim() === '') return fallback;
-    const index = Number(value);
-    return Number.isInteger(index) && index >= 0 && index < pointCount ? index : fallback;
-  }
-
   // Wire up.
   const keydown = (e) => onKey(e);
   const keyup = (e) => onKeyUp(e);
   window.addEventListener('keydown', keydown, { signal: ctx.signal });
   window.addEventListener('keyup', keyup, { signal: ctx.signal });
+  // Back online: send the changes that failed to save while the connection was down.
+  window.addEventListener(
+    'online',
+    () => {
+      if (autosave?.hasUnsaved) void autosave.flushNow();
+    },
+    { signal: ctx.signal },
+  );
   // Closing or reloading the tab with changes the server has not got yet.
   window.addEventListener(
     'beforeunload',
@@ -5463,12 +5765,14 @@ export function mountEditor(container, ctx) {
   // Initial panels before data arrives.
   renderToolbar();
   setStatus(t('loading'));
+  void aiMapping.refresh();
 
   return () => {
     // Leaving the editor (for example by navigating within the app) must not
     // drop the last changes that were still waiting for the debounce timer.
     autosave?.flushNow().catch(() => {});
     autosave?.dispose();
+    aiMapping.destroy();
     collaborativeIndicator.dispose();
     drawers.dispose();
     canvas.destroy();

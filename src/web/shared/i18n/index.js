@@ -80,6 +80,18 @@ export function hasKey(key) {
  * @param {string} [lang]
  * @returns {string}
  */
+/** Date and time of a value in the language's locale, to the minute. */
+export function formatDateTime(value, lang = current) {
+  const locale = LOCALES[lang] ?? LOCALES[DEFAULT_LANG];
+  return new Intl.DateTimeFormat(locale, {
+    day: 'numeric',
+    month: 'numeric',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  }).format(new Date(value));
+}
+
 export function formatDate(value, lang = current) {
   const locale = LOCALES[lang] ?? LOCALES[DEFAULT_LANG];
   return new Intl.DateTimeFormat(locale, {

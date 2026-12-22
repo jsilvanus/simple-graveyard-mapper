@@ -1,3 +1,4 @@
+import { fourSides } from '../../../shared/svg/rowEnds.js';
 /**
  * Rectangle-based grave cell detection (prototype).
  *
@@ -386,6 +387,8 @@ export function straightenGray(gray, w, h, origin, u, v, outW, outH) {
 const LINE_GAP_WEIGHT = 2;
 const UNCLEAR_COST = 1.0;
 const MIN_DIVIDER_SHARE = 0.45;
+/** A line must keep at least this share of a typical grave from the start, the end and its neighbours. */
+const MIN_GAP = 0.5;
 
 /**
  * Choose the count-1 inner lines of one row from the divider candidates, all at once.
@@ -409,7 +412,6 @@ export function fitGraveRow(dividers, length, count) {
     .filter((c) => c.strength >= MIN_DIVIDER_SHARE)
     .sort((p, q) => p.x - q.x);
   let b = length / n;
-  let a = 0;
   let chosen = new Array(n).fill(null);
   for (let pass = 0; pass < 3; pass++) {
     chosen = solveLines(cands, n, length, b);
@@ -430,18 +432,25 @@ export function fitGraveRow(dividers, length, count) {
       const denom = m * sxx - sx * sx;
       if (denom !== 0) {
         b = (m * sxy - sx * sy) / denom;
-        a = (sy - b * sx) / m;
       }
     }
   }
+  // Unclear lines sit evenly between the nearest chosen lines; 0 and length are anchors.
   const lines = [];
   const unclear = [];
   for (let j = 1; j < n; j++) {
-    if (chosen[j] != null) lines.push(chosen[j]);
-    else {
-      lines.push(a + b * j);
-      unclear.push(j);
+    if (chosen[j] != null) {
+      lines.push(chosen[j]);
+      continue;
     }
+    unclear.push(j);
+    let lo = j - 1;
+    while (lo > 0 && chosen[lo] == null) lo--;
+    let hi = j + 1;
+    while (hi < n && chosen[hi] == null) hi++;
+    const from = lo === 0 ? 0 : chosen[lo];
+    const to = hi === n ? length : chosen[hi];
+    lines.push(from + ((to - from) * (j - lo)) / (hi - lo));
   }
   return { lines, unclear };
 }
@@ -463,9 +472,11 @@ function solveLines(cands, n, length, b) {
       const startErr = x / b - j;
       let v = cands[k].strength - LINE_GAP_WEIGHT * startErr * startErr - (j - 1) * UNCLEAR_COST;
       let from = null;
+      if (x < MIN_GAP * b * j) continue;
       for (let jp = 1; jp < j; jp++) {
         for (let kp = 0; kp < M; kp++) {
           if (best[jp][kp] === -Infinity || cands[kp].x >= x) continue;
+          if (x - cands[kp].x < MIN_GAP * b * (j - jp)) continue;
           const err = (x - cands[kp].x) / b - (j - jp);
           const score =
             best[jp][kp] +
@@ -488,6 +499,7 @@ function solveLines(cands, n, length, b) {
     for (let k = 0; k < M; k++) {
       if (best[j][k] === -Infinity) continue;
       const x = cands[k].x;
+      if (length - x < MIN_GAP * b * (n - j)) continue;
       const endErr = (length - x) / b - (n - j);
       const total = best[j][k] - LINE_GAP_WEIGHT * endErr * endErr - (n - 1 - j) * UNCLEAR_COST;
       if (total > bestTotal) {
@@ -504,10 +516,15 @@ function solveLines(cands, n, length, b) {
 /**
  * Straight frame of a row from its four corners: u runs along the long sides,
  * v across them. Returns the start corner, the two unit axes and the size in pixels.
+ *
+ * With `axis` (the row's stored start-to-end direction), u runs along the side (0→1 or 1→2)
+ * better aligned with it, instead of the longer side.
  */
-export function rowFrame(c) {
+export function rowFrame(c, axis = null) {
   const dist = (p, q) => Math.hypot(q.x - p.x, q.y - p.y);
-  const longA = dist(c[0], c[1]) >= dist(c[1], c[2]);
+  const longA = axis
+    ? Math.abs(cosTo(c[0], c[1], axis)) >= Math.abs(cosTo(c[1], c[2], axis))
+    : dist(c[0], c[1]) >= dist(c[1], c[2]);
   const origin = longA ? c[0] : c[1];
   const dir = longA ? c[1] : c[2];
   const other = longA ? c[3] : c[0];
@@ -535,6 +552,51 @@ export function rowFrame(c) {
     outW,
     outH,
   };
+}
+
+/**
+ * The four corners of a drawn row, in order, read from its own sides. A row with extra points
+ * along its sides (a middle point on a short side, say) is read from those sides, not from the
+ * upright bounding box. Returns null when the points do not form four straight sides.
+ *
+ * @param {{ x: number, y: number }[]} points
+ * @returns {{ x: number, y: number }[] | null}
+ */
+export function rowDetectCorners(points) {
+  const sides = fourSides(points);
+  return sides ? sides.corners.map((i) => points[i]) : null;
+}
+
+/** Cosine of the angle between the side p→q and the direction `axis`. */
+function cosTo(p, q, axis) {
+  const len = Math.hypot(q.x - p.x, q.y - p.y) || 1;
+  return ((q.x - p.x) * axis.x + (q.y - p.y) * axis.y) / len;
+}
+
+/** True when the frame's u runs against the row's stored start-to-end direction. */
+export function runsAgainstAxis(frame, axis) {
+  return frame.u.x * axis.x + frame.u.y * axis.y < 0;
+}
+
+/**
+ * Widths (in the same unit as the row's count) of the graves between the divider lines, in
+ * stored order. Lines are positions along the frame; `reversed` lists the widths from the other
+ * end, so the stored first width is the row's stored start.
+ *
+ * @param {number[]} lines divider positions in frame pixels, in order
+ * @param {number} outW frame length in pixels
+ * @param {number} count graves in the row
+ * @param {boolean} [reversed]
+ * @returns {number[]}
+ */
+export function widthsFromLines(lines, outW, count, reversed = false) {
+  const edges = [0];
+  for (const line of lines) {
+    edges.push(Math.min(outW - 1, Math.max(edges[edges.length - 1] + 1, line)));
+  }
+  edges.push(outW);
+  const widths = edges.slice(1).map((e, i) => ((e - edges[i]) / outW) * count * 2.1);
+  return reversed ? widths.reverse() : widths;
 }
 
 /**

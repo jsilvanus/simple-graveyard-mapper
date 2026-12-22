@@ -58,13 +58,13 @@ function el(tag, attrs = {}, children = []) {
 /**
  * Create conflict resolver dialog.
  *
- * @param {string} graveyardId - Graveyard UUID
+ * @param {string} mapBase - Map API prefix, from mapPath(tenant, graveyard)
  * @param {string} importSessionId - Import session UUID
  * @param {Array} conflicts - Conflict objects from import response
  * @param {Object} callbacks - { onResolved, onError, onCancel }
  * @returns {HTMLElement} Dialog element
  */
-export function createConflictResolver(graveyardId, importSessionId, conflicts, callbacks = {}) {
+export function createConflictResolver(mapBase, importSessionId, conflicts, callbacks = {}) {
   const dialog = document.createElement('dialog');
   dialog.className = 'conflict-resolver modal-dialog modal-large';
 
@@ -202,7 +202,7 @@ export function createConflictResolver(graveyardId, importSessionId, conflicts, 
         resolution: resolution,
       };
 
-      const response = await api.post(`/graveyard/${graveyardId}/map/resolve-conflict`, payload);
+      const response = await api(`${mapBase}resolve-conflict`, { method: 'POST', body: payload });
 
       resolutions.set(conflict.element_id, resolution);
       resolvedCount++;

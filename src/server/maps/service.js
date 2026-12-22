@@ -958,6 +958,11 @@ function descendantIds(svg, parentId) {
   return ids;
 }
 
+/** Repairs a stored SVG text the same way GET map/working does, so both sides of a save compare alike. */
+function repairStoredText(text) {
+  return serialize(inspectStored(text).doc);
+}
+
 /**
  * Save working copy using diff-based event sourcing.
  * Compares old SVG with new SVG, converts differences into edit log entries,
@@ -986,7 +991,10 @@ export async function saveWorkingWithDiff(
     [graveyardId],
   );
   const serverWorking = lockedRows[0] ?? null;
-  const baseSvg = hasClientBase ? currentSvg : serverWorking?.svg || emptyMapSvg();
+  // Repair both sides the same way the editor sees them (GET map/working repairs
+  // too), so repaired rows are not mistaken for changes by someone else.
+  const serverSvg = serverWorking ? repairStoredText(serverWorking.svg) : null;
+  const baseSvg = repairStoredText(hasClientBase ? currentSvg : serverSvg || emptyMapSvg());
   const diffs = computeDiff(baseSvg, newSvg);
 
   if (!hasClientBase && expectedLock !== undefined) {
@@ -996,36 +1004,54 @@ export async function saveWorkingWithDiff(
     }
   }
 
+  // The changes this save still has to make on the server copy (all of them without a base).
+  let pendingDiffs = diffs;
   let mergedSvg = newSvg;
   if (hasClientBase && serverWorking) {
-    const serverDiffs = computeDiff(baseSvg, serverWorking.svg);
+    const serverDiffs = computeDiff(baseSvg, serverSvg);
     const localElements = new Set(diffs.map((diff) => diff.elementId).filter(Boolean));
     const serverElements = new Set(serverDiffs.map((diff) => diff.elementId).filter(Boolean));
+    // Elements where the server copy and this save disagree now. An element both sides
+    // changed in the same way (for example, a save sent again after its answer was lost)
+    // is not a conflict, and its change is already on the server.
+    const disagreeing = new Set(
+      computeDiff(serverSvg, newSvg)
+        .map((diff) => diff.elementId)
+        .filter(Boolean),
+    );
     const conflictingElement =
-      serverDiffs.find((diff) => diff.elementId && localElements.has(diff.elementId)) ??
+      serverDiffs.find(
+        (diff) =>
+          diff.elementId && localElements.has(diff.elementId) && disagreeing.has(diff.elementId),
+      ) ??
       serverDiffs.find((serverDiff) => {
         if (serverDiff.operation !== 'delete' || !serverDiff.elementId) return false;
         const removedSubtree = descendantIds(baseSvg, serverDiff.elementId);
-        return [...removedSubtree].some((id) => localElements.has(id));
+        return [...removedSubtree].some((id) => localElements.has(id) && disagreeing.has(id));
       }) ??
       diffs.find((localDiff) => {
         if (localDiff.operation !== 'delete' || !localDiff.elementId) return false;
         const removedSubtree = descendantIds(baseSvg, localDiff.elementId);
-        return [...removedSubtree].some((id) => serverElements.has(id));
+        return [...removedSubtree].some((id) => serverElements.has(id) && disagreeing.has(id));
       });
     if (conflictingElement) {
       throw staleLock(serverWorking.lock_version);
     }
 
-    if (serverDiffs.length > 0 || diffs.length > 0) {
-      const replay = replayEdits(serverWorking.svg, diffs);
+    // Only this save's changes the server does not have yet are replayed.
+    pendingDiffs = diffs.filter((diff) => !diff.elementId || disagreeing.has(diff.elementId));
+    if (pendingDiffs.length > 0) {
+      const replay = replayEdits(serverSvg, pendingDiffs);
       if (!replay.success) {
         throw new HttpError(409, 'The working copy could not be merged safely');
       }
-      mergedSvg = replay.svg || serverWorking.svg;
+      mergedSvg = replay.svg || serverSvg;
     } else {
-      mergedSvg = serverWorking.svg;
+      mergedSvg = serverSvg;
     }
+    // The merge replays edit-log entries, which can bring back attributes the
+    // save path had already repaired, so the merged text is checked again.
+    mergedSvg = prepareSvg(mergedSvg).text;
   }
 
   let lockVersion;
@@ -1041,7 +1067,7 @@ export async function saveWorkingWithDiff(
     lockVersion = inserted.rows[0].lock_version;
     baseVersionNo = inserted.rows[0].base_version_no;
   } else {
-    const noChanges = diffs.length === 0 && hasClientBase;
+    const noChanges = pendingDiffs.length === 0 && hasClientBase;
     if (!noChanges) {
       const updated = await client.query(
         `UPDATE map_working_copies
@@ -1064,8 +1090,8 @@ export async function saveWorkingWithDiff(
   // 3. Append each local diff as an edit. No-op saves and legacy full-document
   // replacements do not create an edit event.
   if (serverWorking || diffs.length > 0) {
-    for (const diff of diffs) {
-      if (hasClientBase && diffs.length === 0) continue;
+    // Only the pending changes are logged: a save sent again must not log its changes twice.
+    for (const diff of pendingDiffs) {
       await appendEdit(client, {
         tenantId,
         graveyardId,

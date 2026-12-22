@@ -16,6 +16,7 @@ import { createStorage } from '../storage/index.js';
 import { HttpError } from '../middleware/errors.js';
 import { SLUG_PATTERN } from '../services/tenancy.js';
 import { createMapRouter } from './maps.js';
+import { aiMappingInfo, createAiMappingRouter } from './aiMapping.js';
 import { createGraveRouter } from './graves.js';
 import { createFeatureRouter } from './features.js';
 import { createRequestRouter } from './requests.js';
@@ -216,7 +217,13 @@ async function findGraveyard(client, slug) {
  * }} deps
  * @returns {import('express').Router}
  */
-export function createAdminRouter({ config, pool, storage = createStorage(config.storage) }) {
+export function createAdminRouter({
+  config,
+  pool,
+  storage = createStorage(config.storage),
+  aiReader,
+  logger,
+}) {
   const router = Router();
   router.use(requireSameOrigin(config.baseUrl));
   router.use(requireAuth);
@@ -339,6 +346,7 @@ export function createAdminRouter({ config, pool, storage = createStorage(config
         const settings = await readSettings(pool, req.tenant.id);
         res.json({
           settings,
+          ai_mapping: aiMappingInfo({ config, reader: aiReader }),
           notice: resolveNotice({
             baseUrl: config.baseUrl,
             tenant: req.tenant.slug,
@@ -774,6 +782,7 @@ export function createAdminRouter({ config, pool, storage = createStorage(config
   });
 
   router.use(createMapRouter({ pool, storage }));
+  router.use(createAiMappingRouter({ config, pool, storage, reader: aiReader, logger }));
   router.use(createGraveRouter({ pool }));
   router.use(createFeatureRouter({ pool }));
   router.use(createRequestRouter({ pool }));

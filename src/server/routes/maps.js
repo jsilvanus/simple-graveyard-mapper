@@ -11,6 +11,7 @@ import { withTenant } from '../db/withTenant.js';
 import { HttpError } from '../middleware/errors.js';
 import { emptyMapSvg, inspectStored, rethrowSvgError } from '../maps/documents.js';
 import { MAX_ASSET_BYTES, MAX_SIGMA_BYTES, storeAsset, storeTileset } from '../maps/assets.js';
+import { removeMissingBackgroundRefs } from '../maps/backgroundCleanup.js';
 import {
   diffRefsWithMap,
   findVersion,
@@ -245,12 +246,15 @@ export function createMapRouter({ pool, storage }) {
     handle(async (req, res) => {
       const body = await withTenant(pool, req.tenant.id, async (client) => {
         const working = await findWorking(client, req.graveyard.id);
-        const svg = working ? working.svg : emptyMapSvg();
+        // Return the repaired copy: a stored group transform would otherwise be
+        // drawn at the origin by the editor until the next save.
+        const inspected = inspectStored(working ? working.svg : emptyMapSvg());
+        const svg = serialize(inspected.doc);
         return {
           svg,
           lock_version: working ? working.lock_version : 0,
           base_version_no: working ? working.base_version_no : null,
-          validation: inspectStored(svg).validation,
+          validation: inspected.validation,
           // Multi-user editing: provide metadata about last save
           // so editor can warn if another user has edited recently
           updated_by: working ? working.updated_by : null,
@@ -326,6 +330,66 @@ export function createMapRouter({ pool, storage }) {
         user_picture_url: req.user.pictureUrl ?? null,
       });
       res.status(204).end();
+    }),
+  );
+
+  // Default highlight colours of the public map. A setting of the graveyard, not of a
+  // version: changing it needs no publish, and published versions stay as they are.
+  const colourSchema = z
+    .object({
+      section: z
+        .string()
+        .regex(/^#[0-9a-fA-F]{6}$/)
+        .optional(),
+      line: z
+        .string()
+        .regex(/^#[0-9a-fA-F]{6}$/)
+        .optional(),
+      grave: z
+        .string()
+        .regex(/^#[0-9a-fA-F]{6}$/)
+        .optional(),
+    })
+    .strict();
+
+  router.get(
+    `${base}/map/highlight-colors`,
+    view,
+    handle(async (req, res) => {
+      const colors = await withTenant(pool, req.tenant.id, async (client) => {
+        const { rows } = await client.query(
+          'SELECT highlight_colors FROM graveyards WHERE id = $1',
+          [req.graveyard.id],
+        );
+        return rows[0]?.highlight_colors ?? {};
+      });
+      res.json({ colors });
+    }),
+  );
+
+  router.put(
+    `${base}/map/highlight-colors`,
+    mapRight,
+    express.json({ limit: 2048 }),
+    handle(async (req, res) => {
+      const body = parseBody(colourSchema, req.body);
+      await withTenant(pool, req.tenant.id, async (client) => {
+        await client.query('UPDATE graveyards SET highlight_colors = $2::jsonb WHERE id = $1', [
+          req.graveyard.id,
+          JSON.stringify(body),
+        ]);
+        await record(client, {
+          tenantId: req.tenant.id,
+          graveyardId: req.graveyard.id,
+          actorSub: req.user.sub,
+          action: 'map.highlight_colors',
+          target: req.params.graveyard,
+          before: null,
+          after: body,
+        });
+      });
+      invalidateGraveyardMaps(req.graveyard.id);
+      res.json({ colors: body });
     }),
   );
 
@@ -448,23 +512,20 @@ export function createMapRouter({ pool, storage }) {
           note: body.note,
         });
 
-        // Promote PNG preview to permanent (if same content) or regenerate as permanent
-        const { promotePreviewToPermanent, generatePreview } = await import('../previews/job.js');
+        // Promote PNG preview to permanent (if same content) or regenerate as permanent.
+        // The preview module is loaded inside the guard: a failure there must never
+        // stop a publish.
+        // A new preview is rendered after this transaction commits (see below),
+        // so publishing never waits for it.
+        let needsPreview = false;
         try {
+          const { promotePreviewToPermanent } = await import('../previews/job.js');
           const promoted = await promotePreviewToPermanent(client, req.graveyard.id, result.svg);
-          if (!promoted.promoted && !promoted.reusingExisting) {
-            // Generate new permanent preview for published version
-            await generatePreview(pool, req.tenant.id, req.graveyard.id, {
-              version: 'published',
-              isPublished: true,
-              generatedBy: req.user.sub,
-            });
-          }
+          needsPreview = !promoted.promoted && !promoted.reusingExisting;
         } catch (err) {
-          // PNG generation errors should not block publish
           req.log?.warn(
             { err, graveyardId: req.graveyard.id },
-            'preview generation failed on publish',
+            'preview promotion failed on publish',
           );
         }
 
@@ -476,9 +537,10 @@ export function createMapRouter({ pool, storage }) {
           target: req.params.graveyard,
           after: { version_no: result.version.version_no, sha256: result.sha256 },
         });
-        return result;
+        return { ...result, needsPreview };
       });
       invalidateGraveyardMaps(req.graveyard.id);
+      schedulePublishedPreview(req, published.needsPreview);
       res.status(201).json({ version: published.version, warnings: published.warnings });
     }),
   );
@@ -557,23 +619,20 @@ export function createMapRouter({ pool, storage }) {
           note: body.note,
         });
 
-        // Promote PNG preview to permanent (if same content) or regenerate as permanent
-        const { promotePreviewToPermanent, generatePreview } = await import('../previews/job.js');
+        // Promote PNG preview to permanent (if same content) or regenerate as permanent.
+        // The preview module is loaded inside the guard: a failure there must never
+        // stop a publish.
+        // A new preview is rendered after this transaction commits (see below),
+        // so publishing never waits for it.
+        let needsPreview = false;
         try {
+          const { promotePreviewToPermanent } = await import('../previews/job.js');
           const promoted = await promotePreviewToPermanent(client, req.graveyard.id, result.svg);
-          if (!promoted.promoted && !promoted.reusingExisting) {
-            // Generate new permanent preview for published version
-            await generatePreview(pool, req.tenant.id, req.graveyard.id, {
-              version: 'published',
-              isPublished: true,
-              generatedBy: req.user.sub,
-            });
-          }
+          needsPreview = !promoted.promoted && !promoted.reusingExisting;
         } catch (err) {
-          // PNG generation errors should not block publish
           req.log?.warn(
             { err, graveyardId: req.graveyard.id },
-            'preview generation failed on publish',
+            'preview promotion failed on publish',
           );
         }
 
@@ -589,9 +648,10 @@ export function createMapRouter({ pool, storage }) {
             sha256: result.sha256,
           },
         });
-        return result;
+        return { ...result, needsPreview };
       });
       invalidateGraveyardMaps(req.graveyard.id);
+      schedulePublishedPreview(req, published.needsPreview);
       res.status(201).json({ version: published.version, warnings: published.warnings });
     }),
   );
@@ -834,6 +894,31 @@ export function createMapRouter({ pool, storage }) {
     }),
   );
 
+  /**
+   * After a publish has committed: render the new version's preview in the
+   * background. Never awaited, never throws; a failure is logged and the
+   * version simply has no preview.
+   */
+  function schedulePublishedPreview(req, needsPreview) {
+    if (!needsPreview) return;
+    import('../previews/job.js').then(
+      ({ generatePreview, schedulePreview }) =>
+        schedulePreview(
+          () =>
+            generatePreview(pool, req.tenant.id, req.graveyard.id, {
+              version: 'published',
+              isPublished: true,
+              generatedBy: req.user.sub,
+              storage,
+            }),
+          req.log,
+          'publish',
+        ),
+      (err) =>
+        req.log?.warn({ err, graveyardId: req.graveyard.id }, 'preview module failed to load'),
+    );
+  }
+
   // Tilesets (.sigma archives).
 
   router.post(
@@ -845,7 +930,7 @@ export function createMapRouter({ pool, storage }) {
       if (!req.file) throw new HttpError(400, 'A file field named "file" is required');
       const rawName = typeof req.file.originalname === 'string' ? req.file.originalname : '';
       const defaultName = rawName.replace(/\.sigma$/i, '').trim() || 'Tileset';
-      const tileset = await withTenant(pool, req.tenant.id, async (client) => {
+      const { tileset, reused } = await withTenant(pool, req.tenant.id, async (client) => {
         const stored = await storeTileset(client, {
           tenantId: req.tenant.id,
           graveyardId: req.graveyard.id,
@@ -868,11 +953,67 @@ export function createMapRouter({ pool, storage }) {
             tile_count: stored.tileset.manifest?.tiles?.length ?? 0,
           },
         });
-        return stored.tileset;
+        return { tileset: stored.tileset, reused: stored.reused };
       });
-      res.status(201).json({ tileset });
+      const cleanup = await cleanUpMissingBackgrounds(req);
+      // 200 when the same file was already stored, so nothing new was created.
+      res.status(reused ? 200 : 201).json({ tileset, reused, cleanup });
     }),
   );
+
+  /**
+   * After a tileset upload: drop background references whose files are gone.
+   * Runs in its own transaction, after the upload has committed. Any failure
+   * is logged and reported, but never fails the upload.
+   */
+  async function cleanUpMissingBackgrounds(req) {
+    const tenantId = req.tenant.id;
+    const graveyardId = req.graveyard.id;
+    try {
+      const result = await withTenant(pool, tenantId, async (client) => {
+        const cleaned = await removeMissingBackgroundRefs(client, {
+          tenantId,
+          graveyardId,
+          userSub: req.user.sub,
+          storage,
+        });
+        if (cleaned.removed.length > 0) {
+          await record(client, {
+            tenantId,
+            graveyardId,
+            actorSub: req.user.sub,
+            action: 'background.cleanup',
+            target: req.params.graveyard,
+            after: {
+              removed: cleaned.removed.length,
+              refs: cleaned.removed.map((r) => ({ kind: r.kind, id: r.id })),
+              lock_version: cleaned.lock_version,
+            },
+          });
+        }
+        return cleaned;
+      });
+      if (result.removed.length > 0) {
+        publishMapEvent(tenantId, graveyardId, {
+          type: 'map-changed',
+          lock_version: result.lock_version,
+          updated_by: req.user.sub,
+          updated_by_name: req.user.name,
+          updated_by_picture_url: req.user.pictureUrl ?? null,
+          updated_at: new Date().toISOString(),
+        });
+      }
+      return {
+        removed: result.removed.length,
+        historyMissing: result.historyMissing,
+        skipped: false,
+      };
+    } catch (err) {
+      // Storage or database trouble: keep everything, report that the cleanup was skipped.
+      console.error('Background cleanup skipped:', err?.message ?? err);
+      return { removed: 0, historyMissing: { versions: [], drafts: [] }, skipped: true };
+    }
+  }
 
   router.get(
     `${base}/tilesets/:id`,
@@ -936,6 +1077,7 @@ export function createMapRouter({ pool, storage }) {
       const result = await generatePreview(pool, req.tenant.id, req.graveyard.id, {
         force: true,
         generatedBy: req.user.sub,
+        storage,
       });
 
       await withTenant(pool, req.tenant.id, async (client) => {
@@ -1369,7 +1511,7 @@ export function createMapRouter({ pool, storage }) {
 
   // POST /map/import - Import graveyard from .sigma file
   router.post(
-    '/import',
+    `${base}/import`,
     mapRight,
     multer({ storage: multer.memoryStorage(), limits: { fileSize: MAX_SIGMA_BYTES } }).single(
       'sigma_file',
@@ -1405,7 +1547,9 @@ export function createMapRouter({ pool, storage }) {
             sigmaBuffer: req.file.buffer,
             mergeMode: options.merge_mode,
             localSvg: working.svg,
-            localEditLog: await getEditHistory(client, req.graveyard.id, 500),
+            localEditLog: (
+              await getEditHistory(client, { graveyardId: req.graveyard.id, limit: 500 })
+            ).edits,
             parse,
             serialize,
             computeDiff,
@@ -1486,7 +1630,8 @@ export function createMapRouter({ pool, storage }) {
             graveyardId: req.graveyard.id,
             actorSub: req.user.sub,
             action: 'map.import',
-            details: {
+            target: req.params.graveyard,
+            after: {
               merge_mode: options.merge_mode,
               imported_elements: result.newElementCount || result.importedElements,
               file_name: req.file.originalname,
@@ -1509,7 +1654,7 @@ export function createMapRouter({ pool, storage }) {
 
   // POST /map/resolve-conflict - Resolve import conflicts
   router.post(
-    '/resolve-conflict',
+    `${base}/resolve-conflict`,
     mapRight,
     express.json(),
     handle(async (req, res) => {

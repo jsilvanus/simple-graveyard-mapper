@@ -76,7 +76,7 @@ test.describe.serial('editor: lines, grave points and features (P7)', () => {
     await click(0.3, 0.5);
     await page.getByLabel('Rivin numero').fill('12');
     await page.getByRole('button', { name: 'Lisää rivi', exact: true }).click();
-    await expect(page.locator('.layers [id="l-II-12-single"]')).toHaveCount(1);
+    await expect(page.locator('.layers [id^="l-II-12-single"]')).toHaveCount(1);
 
     // Count and flip on side a.
     await expect(page.getByLabel('Hautapaikkoja riviin')).toBeVisible();
@@ -111,7 +111,8 @@ test.describe.serial('editor: lines, grave points and features (P7)', () => {
         WHERE g.slug = 'main' AND l.section = 'II' AND l.line = 12
         ORDER BY l.side`,
     );
-    expect(lines.map((r) => r.id)).toEqual(['l-II-12-single']);
+    // Ids carry a random suffix (newElementId), so compare the stable part.
+    expect(lines.map((r) => r.id.replace(/-[a-z0-9]{8}$/, ''))).toEqual(['l-II-12-single']);
     expect(lines[0].grave_count).toBe(10);
     expect(lines[0].start_index).not.toBe(lines[0].end_index);
 

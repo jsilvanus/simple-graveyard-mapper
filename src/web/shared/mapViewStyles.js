@@ -88,13 +88,19 @@ export const MAP_VIEW_CSS = `
 /* Highlight colours by level. Blue and orange stay apart for colour-blind readers; the grave
    stays red and is drawn as a marker. */
 .sm-svg .sm-hl-section {
-  fill: rgba(0, 114, 178, 0.26) !important;
-  stroke: #00609a !important;
+  fill: var(--sm-hl-section, #0072b2) !important;
+  fill-opacity: 0.26 !important;
+  stroke: var(--sm-hl-section, #0072b2) !important;
 }
 .sm-svg .sm-hl-line {
-  fill: rgba(230, 159, 0, 0.42) !important;
-  stroke: #8a5a00 !important;
+  fill: var(--sm-hl-line, #e69f00) !important;
+  fill-opacity: 0.42 !important;
+  stroke: var(--sm-hl-line, #e69f00) !important;
 }
+.sm-colors { display: grid; gap: 0.5rem; padding: 0.75rem; border: 1px solid var(--muted, #6b6b66); border-radius: 6px; background: var(--panel, #fff); }
+.sm-colors[hidden] { display: none; }
+.sm-colors label { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; }
+.sm-colors input[type="color"] { width: 44px; height: 44px; padding: 0; border: 0; background: none; }
 .sm-svg .sm-background { pointer-events: none; }
 /* Derived grave shapes are published with the map but stay invisible until the located grave
    is highlighted. The grave colour is the same as the marker's. */
@@ -112,7 +118,7 @@ export const MAP_VIEW_CSS = `
 .sm-status[data-tone="error"] { color: var(--danger, #8b1e12); }
 /* The grave marker's stroke width is set in the drawing code, relative to its size. These rules
    carry the .sm-svg prefix: the generic .sm-svg circle rule sets fill to none and would win otherwise. */
-.sm-svg .sm-grave-marker { fill: #b3261e; stroke: #ffffff; }
+.sm-svg .sm-grave-marker { fill: var(--sm-hl-grave, #b3261e); stroke: #ffffff; }
 .sm-svg .sm-grave-estimated { fill: #ffffff; stroke: #b3261e; }
 .sm-svg .sm-grave-label { fill: #1c1b1f; paint-order: stroke; stroke: #ffffff; stroke-width: 0.5px; }
 /* Stepped mode: the grave is shown but not yet picked out, and the simple map hides the lines. */

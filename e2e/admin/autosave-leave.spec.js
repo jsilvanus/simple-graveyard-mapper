@@ -36,7 +36,7 @@ test.describe('leaving the editor keeps work', () => {
     await page.mouse.click(at(0.2, 0.2).x, at(0.2, 0.2).y);
     await page.getByLabel('Osaston nimi (esim. II)').fill('Z');
     await page.getByRole('button', { name: 'Lisää', exact: true }).click();
-    await expect(page.locator('.layers [id="s-Z"]')).toHaveCount(1);
+    await expect(page.locator('.layers [id^="s-Z"]')).toHaveCount(1);
 
     // Leave well inside the 2 s autosave debounce.
     await page.goto('/admin/#/t/example/g/main/versions');
@@ -44,7 +44,7 @@ test.describe('leaving the editor keeps work', () => {
       .poll(async () => {
         const res = await page.request.get(WORKING);
         const body = await res.json();
-        return body.svg.includes('id="s-Z"');
+        return /id="s-Z(-[a-z0-9]{8})?"/.test(body.svg);
       })
       .toBe(true);
   });

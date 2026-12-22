@@ -22,6 +22,7 @@ import {
   allocateLineNumber,
 } from '../core/lineOps.js';
 import {
+  newElementId,
   removeElementCommand,
   setAttributesCommand,
   snapNearbyCornersCommand,
@@ -31,6 +32,7 @@ import { convertToPolygonTypeCommand, convertToPolylineTypeCommand } from '../co
 import { serializeRoadProfile } from '../core/roadGeometry.js';
 import { moveAvailability, reorderPlan } from './photoOrder.js';
 import { walkElements } from '../../../shared/svg/xml.js';
+
 import {
   browserStorage,
   collectRowPieces,
@@ -55,13 +57,20 @@ export function findLayerByName(doc, layerName) {
 
 export function getNextRoadId(doc, kind = 'road') {
   const layerName = kind === 'pathway' ? 'pathways' : 'roads';
+  const prefix = kind === 'pathway' ? 'p-' : 'r-';
   const roadLayer = findLayerByName(doc, layerName);
   let maxId = 0;
   if (!roadLayer) return 1;
-  for (const el of walkElements(roadLayer)) {
-    if (el === roadLayer) continue;
+  // Scan the whole document, not only this layer: an element elsewhere may
+  // already own the id "r-N", and a second element with that id is rule 3.
+  for (const el of walkElements(doc.documentElement)) {
     const id = Number(el.getAttribute('data-id'));
     if (Number.isInteger(id) && id > maxId) maxId = id;
+    const ref = el.getAttribute('id') ?? '';
+    if (ref.startsWith(prefix) && /^\d+$/.test(ref.slice(prefix.length))) {
+      const n = Number(ref.slice(prefix.length));
+      if (n > maxId) maxId = n;
+    }
   }
   return maxId + 1;
 }
@@ -868,7 +877,7 @@ export function createRowFeaturePanels(deps) {
                 const pts = getPoints(node);
                 let n = Math.floor(Number(count.value));
                 if (!(n >= 1)) {
-                  n = (await deps.estimateGraves?.(pts)) ?? 0;
+                  n = (await deps.estimateGraves?.(pts, node)) ?? 0;
                   if (n >= 1) {
                     deps.commit(
                       setAttributesCommand(
@@ -1127,7 +1136,8 @@ export function createRowFeaturePanels(deps) {
     const isPathway = kind === 'pathway';
     const layerName = isPathway ? 'pathways' : 'roads';
     const prefix = isPathway ? 'p-' : 'r-';
-    const id_str = `${prefix}${id}`;
+    // The id is picked once, when the command is made, so redo gives the same id.
+    const id_str = newElementId(doc, `${prefix}${id}`);
     let node = null;
 
     return {

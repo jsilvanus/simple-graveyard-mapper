@@ -21,6 +21,9 @@ import {
   serializePoints,
 } from '../../../shared/svg/curves.js';
 import { getPathPoints } from './geometry.js';
+import { edgeMidpoint } from '../../../shared/svg/geometry.js';
+import { chooseRowEnds, isUsableRowEnds } from '../../../shared/svg/rowEnds.js';
+
 import {
   formatRoadCenterline,
   parseRoadEdgeCurves,
@@ -161,7 +164,71 @@ export function insertVertexCommand(doc, ref, edgeIndex, at) {
     edges.splice(insertAt, 0, null);
     return setClosedShapeCommand(doc, ref, points, edges, 'Lisää kärki');
   }
-  return setPointsCommand(doc, ref, points, 'Lisää kärki');
+  return withRowEdgeRemap(
+    doc,
+    ref,
+    setPointsCommand(doc, ref, points, 'Lisää kärki'),
+    (edge) => (edge <= edgeIndex ? edge : edge + 1),
+    points,
+  );
+}
+
+const ROW_EDGE_ATTRIBUTES = ['data-start', 'data-end', 'data-headstone-edge', 'data-entry-edge'];
+
+/**
+ * Keeps the row edge indices of a polygon pointing at the same edges after a
+ * vertex is inserted or deleted. Other shapes pass through unchanged.
+ * `mapEdge(index)` gives the new index of an old edge; `newCount` is the new
+ * point count, used to fall back to a valid start/end pair.
+ */
+function withRowEdgeRemap(doc, ref, base, mapEdge, newPoints) {
+  const element = mustResolve(doc, ref);
+  const kind = element.getAttribute('data-kind');
+  if ((kind !== 'line' && kind !== 'row') || element.nodeName !== 'polygon') return base;
+  const changes = {};
+  for (const name of ROW_EDGE_ATTRIBUTES) {
+    const value = element.getAttribute(name);
+    if (value === null || !/^\d+$/.test(value)) continue;
+    changes[name] = String(mapEdge(Number(value)));
+  }
+  const start = Number(changes['data-start'] ?? element.getAttribute('data-start'));
+  const end = Number(changes['data-end'] ?? element.getAttribute('data-end'));
+  if (!isUsableRowEnds(newPoints, start, end)) {
+    // The remapped pair is not usable: take the ends from the new shape, oriented
+    // so that the new start lies nearer the old start.
+    const oldPoints = getPoints(element);
+    const oldStartIndex = Number(element.getAttribute('data-start'));
+    const ends = chooseRowEnds(newPoints);
+    let chosen = ends;
+    if (
+      oldPoints.length >= 3 &&
+      Number.isInteger(oldStartIndex) &&
+      oldStartIndex < oldPoints.length
+    ) {
+      const anchor = edgeMidpoint(oldPoints, oldStartIndex);
+      const distance = (edge) => {
+        const m = edgeMidpoint(newPoints, edge);
+        return Math.hypot(m.x - anchor.x, m.y - anchor.y);
+      };
+      if (distance(ends.end) < distance(ends.start)) chosen = { start: ends.end, end: ends.start };
+    }
+    changes['data-start'] = String(chosen.start);
+    changes['data-end'] = String(chosen.end);
+    changes['data-ends'] = 'shape';
+  }
+  const rowAttrs = setAttributesCommand(doc, ref, changes, base.label);
+  return {
+    label: base.label,
+    mergeKey: base.mergeKey,
+    do(target) {
+      base.do(target);
+      rowAttrs.do(target);
+    },
+    undo(target) {
+      rowAttrs.undo(target);
+      base.undo(target);
+    },
+  };
 }
 
 /**
@@ -184,7 +251,17 @@ export function deleteVertexCommand(doc, ref, index) {
     if (edges.length) edges[(index + edges.length - 1) % edges.length] = null;
     return setClosedShapeCommand(doc, ref, points, edges, 'Poista kärki');
   }
-  return setPointsCommand(doc, ref, points, 'Poista kärki');
+  const newCount = points.length;
+  return withRowEdgeRemap(
+    doc,
+    ref,
+    setPointsCommand(doc, ref, points, 'Poista kärki'),
+    (edge) => {
+      if (edge === index) return (index - 1 + newCount) % newCount;
+      return edge > index ? edge - 1 : edge;
+    },
+    points,
+  );
 }
 
 /**
@@ -378,7 +455,7 @@ export function splitRoadAtCenterPointCommand(doc, ref, index) {
     if (Number.isInteger(numericId) && numericId > maxId) maxId = numericId;
   }
   const nextId = maxId + 1;
-  const newRef = uniqueId(doc, `${prefix}${nextId}`);
+  const newRef = newElementId(doc, `${prefix}${nextId}`);
 
   let created = null;
   const applyLeft = (target) => {
@@ -467,6 +544,16 @@ export function moveElementsCommand(doc, refs, dx, dy, mergeKey) {
 }
 
 /**
+ * Puts `node` back before `next` when `next` is still a child of `parent`; when it
+ * was removed meanwhile (for example by another editor's merge), appends instead.
+ * Undo uses this, so a stored sibling that has gone never breaks the undo.
+ */
+export function insertBeforeOrAppend(parent, node, next) {
+  if (next && next.parentNode === parent) parent.insertBefore(node, next);
+  else parent.appendChild(node);
+}
+
+/**
  * Deletes an element; undo puts it back where it was.
  * @param {any} doc
  * @param {ElementRef} ref
@@ -482,7 +569,7 @@ export function removeElementCommand(doc, ref) {
       parent.removeChild(el);
     },
     undo() {
-      parent.insertBefore(el, next);
+      insertBeforeOrAppend(parent, el, next);
     },
   };
 }
@@ -501,10 +588,11 @@ export function createSectionCommand(doc, { label, points }) {
   if (points.length < MIN_POLYGON_POINTS) {
     throw new Error(`a section needs at least ${MIN_POLYGON_POINTS} points`);
   }
-  const id = uniqueId(doc, `s-${trimmed}`);
+  const id = newElementId(doc, `s-${trimmed}`);
   let node = null;
   const layerRef = { layer: 'sections' };
   return {
+    id,
     label: 'Lisää osasto',
     do(target) {
       const layer = mustResolve(target, layerRef);
@@ -840,7 +928,7 @@ export function addBackgroundItemCommand(doc, attrs) {
     }
   }
   const legacyId = needsMigration ? uniqueId(doc, 'bg') : null;
-  const itemId = uniqueId(doc, legacyId ? 'bg-2' : 'bg');
+  const itemId = newElementId(doc, 'bg');
   let migratedNode = null;
   let addedNode = null;
 
@@ -925,7 +1013,7 @@ export function removeBackgroundItemCommand(doc, itemId) {
       if (el.parentNode) el.parentNode.removeChild(el);
     },
     undo() {
-      parent.insertBefore(el, next);
+      insertBeforeOrAppend(parent, el, next);
     },
   };
 }
@@ -967,6 +1055,47 @@ export function reorderBackgroundItemCommand(doc, itemId, direction) {
       swap(mustResolve(target, { layer: 'background' }));
     },
   };
+}
+
+/**
+ * Consonants and digits only. Without vowels the random part can never spell a word the
+ * server reads as a type (row, grave, line, section, feature).
+ */
+const ID_CHARS = 'bcdfghjkmnpqrstvwxz23456789';
+
+/** Fills the bytes with random values (the browser's or Node's Web Crypto). */
+function cryptoBytes(bytes) {
+  return globalThis.crypto.getRandomValues(bytes);
+}
+
+/**
+ * A new id for a shape a person creates: `base` plus 8 random characters, so two editors
+ * who draw at the same moment do not pick the same id. Drawn again if taken. Pass a
+ * `random` source in tests (it fills the array it is given).
+ *
+ * @param {any} doc
+ * @param {string} base
+ * @param {(bytes: Uint8Array) => Uint8Array} [random]
+ * @returns {string}
+ */
+export function newElementId(doc, base, random = cryptoBytes) {
+  const taken = new Set();
+  for (const el of walkElements(doc.documentElement)) {
+    const id = el.getAttribute('id');
+    if (id) taken.add(id);
+  }
+  for (let attempt = 0; attempt < 100; attempt += 1) {
+    let suffix = '';
+    // Bytes from 243 up (243 = 27 * 9) are skipped, so every character is equally likely.
+    while (suffix.length < 8) {
+      for (const byte of random(new Uint8Array(8))) {
+        if (byte < 243 && suffix.length < 8) suffix += ID_CHARS[byte % 27];
+      }
+    }
+    const id = `${base}-${suffix}`;
+    if (!taken.has(id)) return id;
+  }
+  throw new Error('could not pick a free id');
 }
 
 /**

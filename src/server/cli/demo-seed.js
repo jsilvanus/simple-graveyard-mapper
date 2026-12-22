@@ -82,7 +82,7 @@ export function demoMapSvg(backgroundAssetId = null) {
     const y2 = minY + h * 0.6;
     const count = DEMO_GRAVES_PER_LINE;
     lineRows.push(
-      `    <polygon id="l-${label}-1-single" data-kind="line" data-section="${label}" data-line="1" data-side="single" data-start="0" data-end="2" data-grave-count="${count}" points="${x1.toFixed(2)},${y1.toFixed(2)} ${x2.toFixed(2)},${y1.toFixed(2)} ${x2.toFixed(2)},${y2.toFixed(2)} ${x1.toFixed(2)},${y2.toFixed(2)}"/>`,
+      `    <polygon id="l-${label}-1-single" data-kind="line" data-section="${label}" data-line="1" data-side="single" data-start="3" data-end="1" data-grave-count="${count}" points="${x1.toFixed(2)},${y1.toFixed(2)} ${x2.toFixed(2)},${y1.toFixed(2)} ${x2.toFixed(2)},${y2.toFixed(2)} ${x1.toFixed(2)},${y2.toFixed(2)}"/>`,
     );
     for (let place = 1; place <= count; place += 1) {
       const code = `${label}.1.${place}`;

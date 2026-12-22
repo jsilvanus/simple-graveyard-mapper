@@ -1,3 +1,4 @@
+import { repairDocument } from '../../shared/svg/repair.js';
 import { createHash } from 'node:crypto';
 import {
   LAYER_KINDS,
@@ -45,8 +46,11 @@ export function rethrowSvgError(err) {
 export function prepareSvg(svgText) {
   try {
     const doc = parse(svgText);
+    // Repair first: the strict allowlist refuses a transform, so a stored
+    // group transform must be folded away before the save is checked.
+    const { changes: repairs } = repairDocument(doc);
     sanitize(doc, { mode: 'strict' });
-    return { doc, text: serialize(doc), validation: validate(doc) };
+    return { doc, text: serialize(doc), validation: validate(doc), repairs };
   } catch (err) {
     return rethrowSvgError(err);
   }
@@ -58,7 +62,10 @@ export function prepareSvg(svgText) {
  */
 export function inspectStored(svgText) {
   const doc = parse(svgText);
-  return { doc, validation: validate(doc) };
+  // Stored drafts from before the repair rules still get their fixes applied
+  // here, so the check page and publish see the same document.
+  const { changes: repairs } = repairDocument(doc);
+  return { doc, validation: validate(doc), repairs };
 }
 
 /** @param {string} text @returns {string} lowercase hex SHA-256 */

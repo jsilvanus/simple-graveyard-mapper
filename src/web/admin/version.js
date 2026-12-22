@@ -1,8 +1,1 @@
-/**
- * Application version (semver).
- * Update on each release:
- * - PATCH: bug fixes, minor improvements
- * - MINOR: new features
- * - MAJOR: breaking changes
- */
-export const APP_VERSION = '0.20.1';
+export const APP_VERSION = '0.29.0';

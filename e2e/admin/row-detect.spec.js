@@ -88,11 +88,13 @@ const rowLocator = (page) => page.locator(`.layers [data-grave-count="${CELLS}"]
 const widthsOf = (text) => text.split(',').map(Number);
 /** Worst distance in px between a stored line and its synthetic divider, on a 900 px row. */
 function maxLineError(widths) {
+  // Widths are in the manual unit (mean 2.1), so normalise by the row total first.
+  const total = widths.reduce((sum, w) => sum + w, 0);
   let cum = 0;
   let worst = 0;
   widths.slice(0, -1).forEach((w, i) => {
     cum += w;
-    worst = Math.max(worst, Math.abs(cum * 900 - (36 + 46 * i)));
+    worst = Math.max(worst, Math.abs((cum / total) * 900 - (36 + 46 * i)));
   });
   return worst;
 }
@@ -145,11 +147,49 @@ test.describe.serial('editor: save and detect graves from the row form', () => {
       .click();
     await expect(page.getByText(`Löytyi ${CELLS} haudan rajat`)).toBeVisible();
     await expect(count).toHaveValue(String(CELLS));
-    const row = page.locator('.layers #l-A-90-single');
+    const row = page.locator('.layers [id^="l-A-90-single"]');
     expect(maxLineError(widthsOf(await row.getAttribute('data-grave-widths')))).toBeLessThanOrEqual(
       2,
     );
   });
+
+  for (const [name, size] of [
+    ['desktop', { width: 1280, height: 900 }],
+    // Phone size: the presence panel can cover the map's lower right, so the drag has to
+    // finish over that panel. The wand captures the pointer, so the drag still ends on the map.
+    ['phone', { width: 390, height: 844 }],
+  ]) {
+    test(`magic wand drag draws a rectangle and proposes the row corners (${name})`, async ({
+      page,
+    }) => {
+      await page.setViewportSize(size);
+      await loginAs(page, 'dev-admin');
+      await publishFixture(page);
+      await page.goto(MAP);
+      const canvas = page.locator('svg.canvas');
+      await expect(canvas).toBeVisible();
+      await page.waitForSelector('[data-role="bg"]');
+      const bg = await page.evaluate(() => {
+        const els = [...document.querySelectorAll('[data-role="bg"]')];
+        const area = (el) => el.getBoundingClientRect().width * el.getBoundingClientRect().height;
+        const r = els.sort((a, b) => area(b) - area(a))[0].getBoundingClientRect();
+        return { x: r.x, y: r.y, width: r.width, height: r.height };
+      });
+      const at = (fx, fy) => ({ x: bg.x + bg.width * fx, y: bg.y + bg.height * fy });
+      await page.getByRole('button', { name: 'Taikasauva', exact: true }).click();
+      const a = at(0.05, 0.25);
+      const b = at(0.95, 0.7);
+      await page.mouse.move(a.x, a.y);
+      await page.mouse.down();
+      await page.mouse.move(b.x, b.y, { steps: 8 });
+      await page.mouse.up();
+      await expect(page.getByText('Rivi ehdotettu', { exact: false })).toBeVisible();
+      // The corners are always a suggestion to check, whatever the finder's confidence.
+      await expect(
+        page.getByText('Kulmat ovat ehdotus. Tarkista ne ennen tallennusta.'),
+      ).toBeVisible();
+    });
+  }
 
   test('detected lines survive publish and reload', async ({ page }) => {
     await loginAs(page, 'dev-admin');

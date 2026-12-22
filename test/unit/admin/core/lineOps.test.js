@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { parse, serialize, estimatePlace, index } from '../../../../src/shared/svg/index.js';
 import { createHistory } from '../../../../src/web/admin/core/commands.js';
 import { getPoints, resolve } from '../../../../src/web/admin/core/editOps.js';
+import { walkElements } from '../../../../src/shared/svg/xml.js';
 import { findAdjacentRows } from '../../../../src/web/admin/core/rowCascadeOps.js';
 import {
   allocateLineNumber,
@@ -39,11 +40,26 @@ const RECT = [
   { x: 10, y: 20 },
 ];
 
+/** A map with one row. New ids are random, so the row is given a fixed id for the tests. */
 function docWithRow() {
   const doc = parse(BASE);
   const history = createHistory();
-  history.execute(createRowCommand(doc, { section: 'II', line: 12, points: RECT }), doc);
+  const command = createRowCommand(doc, { section: 'II', line: 12, points: RECT });
+  history.execute(command, doc);
+  resolve(doc, command.id).setAttribute('id', 'l-II-12-single');
   return { doc, history };
+}
+
+/** The row on this line with this side (ids of new rows are random, so the tests find them so). */
+function rowOn(doc, line, side) {
+  return (
+    [...walkElements(doc.documentElement)].find(
+      (node) =>
+        node.getAttribute('data-kind') === 'line' &&
+        node.getAttribute('data-line') === String(line) &&
+        node.getAttribute('data-side') === side,
+    ) ?? null
+  );
 }
 
 test('shortestEdgePair picks the two shortest edges of a rectangle', () => {
@@ -63,7 +79,7 @@ test('createRowCommand writes a single row with start and end, and undo removes 
   assert.equal(resolve(doc, 'l-II-12-single'), null);
 });
 
-test('createRowCommand identifies parallel transverse ends instead of trusting shortest edges', () => {
+test('createRowCommand takes the shorter opposite pair as ends, not the parallel pair', () => {
   const doc = parse(BASE);
   const trapezoid = [
     { x: 0, y: 0 },
@@ -79,29 +95,27 @@ test('createRowCommand identifies parallel transverse ends instead of trusting s
     points: trapezoid,
   });
   createHistory().execute(command, doc);
-  const row = resolve(doc, 'l-II-13-single');
-  assert.equal(row.getAttribute('data-start'), '0');
-  assert.equal(row.getAttribute('data-end'), '2');
-  assert.equal(row.getAttribute('data-entry-edge'), '0');
-  assert.equal(row.getAttribute('data-headstone-edge'), '2');
+  const row = resolve(doc, command.id);
+  assert.equal(row.getAttribute('data-start'), '1');
+  assert.equal(row.getAttribute('data-end'), '3');
+  assert.equal(row.getAttribute('data-entry-edge'), '1');
+  assert.equal(row.getAttribute('data-headstone-edge'), '3');
 });
 
 test('createRowCommand keeps ambiguous square end metadata on opposite edges', () => {
   const doc = parse(BASE);
-  createHistory().execute(
-    createRowCommand(doc, {
-      section: 'II',
-      line: 14,
-      points: [
-        { x: 0, y: 0 },
-        { x: 4, y: 0 },
-        { x: 4, y: 4 },
-        { x: 0, y: 4 },
-      ],
-    }),
-    doc,
-  );
-  const row = resolve(doc, 'l-II-14-single');
+  const command = createRowCommand(doc, {
+    section: 'II',
+    line: 14,
+    points: [
+      { x: 0, y: 0 },
+      { x: 4, y: 0 },
+      { x: 4, y: 4 },
+      { x: 0, y: 4 },
+    ],
+  });
+  createHistory().execute(command, doc);
+  const row = resolve(doc, command.id);
   assert.equal(
     Math.abs(Number(row.getAttribute('data-start')) - Number(row.getAttribute('data-end'))),
     2,
@@ -130,15 +144,15 @@ test('splitRowCommand yields a and b with the same midline, and undo restores th
   const { doc, history } = docWithRow();
   history.execute(splitRowCommand(doc, 'l-II-12-single'), doc);
   assert.equal(resolve(doc, 'l-II-12-single'), null);
-  const a = resolve(doc, 'l-II-12-a');
-  const b = resolve(doc, 'l-II-12-b');
+  const a = rowOn(doc, 12, 'a');
+  const b = rowOn(doc, 12, 'b');
   assert.equal(a.getAttribute('data-midline'), b.getAttribute('data-midline'));
   assert.equal(a.getAttribute('data-side'), 'a');
   assert.equal(b.getAttribute('data-side'), 'b');
   assert.ok(getPoints(a).length >= 3);
   history.undo(doc);
   assert.ok(resolve(doc, 'l-II-12-single'));
-  assert.equal(resolve(doc, 'l-II-12-a'), null);
+  assert.equal(rowOn(doc, 12, 'a'), null);
 });
 
 test('splitRowIntoRowsCommand replaces one row with numbered grave lines and supports undo', () => {
@@ -159,18 +173,19 @@ test('splitRowIntoRowsCommand replaces one row with numbered grave lines and sup
   const command = splitRowIntoRowsCommand(doc, 'l-II-12-single', 3);
   history.execute(command, doc);
 
-  assert.equal(resolve(doc, 'l-II-12-single').getAttribute('data-line'), '12');
-  assert.equal(resolve(doc, 'l-II-12-single').getAttribute('data-note'), 'Keep with first line');
-  assert.equal(resolve(doc, 'l-II-13-single').getAttribute('data-line'), '13');
-  assert.equal(resolve(doc, 'l-II-14-single').getAttribute('data-line'), '14');
+  assert.equal(rowOn(doc, 12, 'single').getAttribute('data-line'), '12');
+  assert.equal(rowOn(doc, 12, 'single').getAttribute('data-note'), 'Keep with first line');
+  assert.equal(rowOn(doc, 13, 'single').getAttribute('data-line'), '13');
+  assert.equal(rowOn(doc, 14, 'single').getAttribute('data-line'), '14');
   for (const line of [12, 13, 14]) {
-    assert.equal(resolve(doc, `l-II-${line}-single`).getAttribute('data-grave-count'), '6');
+    assert.equal(rowOn(doc, line, 'single').getAttribute('data-grave-count'), '6');
   }
-  assert.equal(resolve(doc, 'l-II-12-single').getAttribute('data-line-label'), '12a');
-  assert.equal(resolve(doc, 'l-II-13-single').getAttribute('data-line-label'), '12a-dupl');
-  assert.equal(resolve(doc, 'l-II-14-single').getAttribute('data-line-label'), '12a-dupl-a');
+  assert.equal(rowOn(doc, 12, 'single').getAttribute('data-line-label'), '12a');
+  assert.equal(rowOn(doc, 13, 'single').getAttribute('data-line-label'), '12a-dupl');
+  assert.equal(rowOn(doc, 14, 'single').getAttribute('data-line-label'), '12a-dupl-a');
   assert.equal(later.getAttribute('data-line'), '15');
-  assert.equal(later.getAttribute('id'), 'l-II-15-single');
+  // The shifted row keeps its id: only its number moves.
+  assert.equal(later.getAttribute('id'), 'l-II-13-single');
 
   history.undo(doc);
   assert.equal(resolve(doc, 'l-II-12-single'), original);
@@ -262,8 +277,9 @@ test('setGraveStartEdgeCommand uses the opposite edge for a trapezoid', () => {
     { x: 6, y: 0 },
   ];
   const history = createHistory();
-  history.execute(createRowCommand(doc, { section: 'II', line: 15, points: trapezoid }), doc);
-  const row = resolve(doc, 'l-II-15-single');
+  const command = createRowCommand(doc, { section: 'II', line: 15, points: trapezoid });
+  history.execute(command, doc);
+  const row = resolve(doc, command.id);
   history.execute(setGraveStartEdgeCommand(doc, row.getAttribute('id'), 1), doc);
 
   assert.equal(row.getAttribute('data-start'), '1');
@@ -291,10 +307,13 @@ test('grave point id format, slot, and move', () => {
     createGravePointCommand(doc, { section: 'II', line: 12, place: 7, slot: 'a', x: 50, y: 15 }),
     doc,
   );
-  const g = resolve(doc, 'g-II-12-7-a');
+  const g = [...walkElements(doc.documentElement)].find(
+    (node) => node.getAttribute('data-kind') === 'grave' && node.getAttribute('data-slot') === 'a',
+  );
+  assert.match(g.getAttribute('id'), /^g-II-12-7-a-[a-z0-9]{8}$/);
   assert.equal(g.getAttribute('data-grave'), '7');
   assert.equal(g.getAttribute('data-slot'), 'a');
-  history.execute(moveGravePointCommand(doc, 'g-II-12-7-a', { x: 60, y: 16 }), doc);
+  history.execute(moveGravePointCommand(doc, g.getAttribute('id'), { x: 60, y: 16 }), doc);
   assert.equal(g.getAttribute('cx'), '60');
   assert.throws(() =>
     createGravePointCommand(doc, { section: 'II', line: 12, place: 1, slot: 'c', x: 0, y: 0 }),
@@ -364,10 +383,11 @@ test('assignSectionContentsCommand maps rows and graves inside section and suppo
   const h = createHistory();
   h.execute(cmd, doc);
   const idx = index(doc);
-  assert.equal(idx.lines.find((l) => l.id === 'l-IVB-1-a')?.section, 'IVB');
-  assert.equal(idx.lines.find((l) => l.id === 'l-IVB-1-b')?.section, 'IVB');
+  // The moved rows and graves keep their ids: only their section and number change.
+  assert.equal(idx.lines.find((l) => l.id === 'l-UNLABELED-1-a')?.section, 'IVB');
+  assert.equal(idx.lines.find((l) => l.id === 'l-UNLABELED-1-b')?.section, 'IVB');
   assert.equal(idx.lines.find((l) => l.id === 'l-UNLABELED-2-single')?.section, 'UNLABELED');
-  assert.match(serialize(doc), /id="g-IVB-1-2"/);
+  assert.match(serialize(doc), /data-section="IVB"[^>]*id="g-UNLABELED-1-2"/);
   h.undo(doc);
   assert.match(serialize(doc), /id="l-UNLABELED-1-a"/);
   assert.match(serialize(doc), /id="g-UNLABELED-1-2"/);

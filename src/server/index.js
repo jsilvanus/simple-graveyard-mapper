@@ -5,6 +5,7 @@ import { configureServer } from './middleware/server.js';
 import { createLogger } from './logger.js';
 import { createMetrics } from './services/metrics.js';
 import { startRetentionSchedule } from './jobs/retention.js';
+import { createStorage } from './storage/index.js';
 
 let config;
 try {
@@ -23,7 +24,13 @@ const metrics = createMetrics();
 const app = buildApp({ config, pool, logger, metrics });
 
 if (!config.retentionDisabled) {
-  startRetentionSchedule({ pool, days: config.contactRetentionDays, logger });
+  startRetentionSchedule({
+    pool,
+    days: config.contactRetentionDays,
+    logger,
+    tilesetCleanup: { mode: config.unusedTilesetCleanup },
+    storage: config.unusedTilesetCleanup === 'remove' ? createStorage(config.storage) : undefined,
+  });
 }
 
 if (!config.metricsBearerToken && !config.isProduction) {

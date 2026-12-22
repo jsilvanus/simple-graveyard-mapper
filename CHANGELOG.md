@@ -1,5 +1,49 @@
 # Changelog
 
+## 0.29.0
+
+- **Magic wand drag and AI rows: a new corner finder**: the tool that finds a row's four corners inside a rough rectangle now scores whole row outlines (two long lines, dividers at grave spacing, ends) instead of finding each side alone. It works at any angle and for two rows back to back, copes with faded print and missing dividers, and uses the AI's grave count for suggested rows. On 16 hand-drawn rows kept aside for the test, 93 % of simulated drags were within 10 px (13 % before). Confident answers more than 10 px off fell from 72 % to 2 %. The corners are still always a suggestion to check. See `docs/corner-finder.md`.
+
+## 0.28.1
+
+- **Agent and AI rows, C7 (found corners are always a suggestion to check)**: the corner finder's `confident` result never makes corners certain: on 49 hand-drawn rows only 4 of the 12 confident rows were within 10 px. `chooseOutline` still decides which outline a row starts with (the AI's outline stands; the finder's only when confident and every corner is within the tolerance), but it now says `ai` or `finder` instead of a certainty flag. The reason `corners_uncertain` is removed. Every suggestion card shows a neutral line about the corners (fi "Tarkista kulmat kartalta.", sv and en likewise); a finder outline says it was fitted to the lines in the image. A row without remarks no longer shows a "ready" badge or a green-blue mark. The bulk button says the person has checked the corners ("Olen tarkistanut kulmat: hyväksy rivit, joissa ei ole huomautuksia (n)") and is hidden when no row is clear. The magic wand's proposal always shows the banner "Kulmat ovat ehdotus. Tarkista ne ennen tallennusta." The API prompt and the agent's answer format are unchanged.
+
+## 0.28.0
+
+- **Agent reading, C5 (a missing map image is not a blank crop)**: when a map image of an area is not in storage, the crop is no longer drawn white and recorded as blank, which could finish a whole run with no rows. The agent's crop request answers `409` with `background_missing`; the crop is not recorded, the run stays open, and the agent stops and tells the person, who can cancel the run. An API run ends as `failed` with `background_missing`, sends nothing for that crop and books no cost. The editor says that the map image file is missing (fi, sv, en). An area with no tile at all in the map still reads as white. The agent text says what to do on a 409, and that a run in which every crop was blank is unusual and should be said in the summary. C6 (text after the trial B): a row is reported in every crop where it meets the two-cell rule and the server joins the pieces; one rule for partial rows, with rows cut along their length left out; `number_low`/`number_high` use whole cells only; corners may be fitted to the pixels; a known row is skipped when it covers more than about half of the row seen, and a misplaced one is named, not redrawn; the folder is `sigma-crops`. The API prompt's shared rules changed too (same PROMPT_VERSION 2).
+
+## 0.27.0
+
+- **Agent reading, C4 (after a trial with a real agent)**: the instructions for Claude Code or another agent now skip a known row when its outline overlaps a known one by more than about half, or when it lies on the same strip with the same label nearby, and name a clearly misplaced known outline in the summary. Cut-off rows report only the visible part, with at least two whole cells and four sides; a row whose end line lies on the image edge is not cut off. A label is null when it is not printed in that image; a Roman label from I to XXXIX with an optional letter is accepted (one definition for the server and the editor). The first end of a leaning row (up to 45 degrees) is left or right. The merge keeps the label of a sighting when the winner has none. The agent gets a short Pillow script that draws the corners and enlarges the row ends; its files go with the scratch folder. The API prompt keeps version 2, with the shared rules changed.
+
+## 0.26.0
+
+- **AI grave mapping with Claude Code or another agent**: a parish can give an area to Claude Code (or another agent with a shell that can view images) instead of the server. The editor shows "Anna Claude Codelle" and a text with the instructions and a key for that one run, valid for 24 hours; the agent reads one crop image at a time and posts the rows it sees. The server merges them as for a server run and the suggestions are shown for review. The agent never changes the map. No server key is needed, the run costs nothing in Sigma, and the rows already on the map in the area are sent to the agent without names. Earlier suggestions of the graveyard are listed in the panel. The admin switch works without a server key. See `docs/ai-mapping.md`.
+- **AI row suggestions: four corners**: a row is four corners, not an upright box and an angle. Rows that lean (about 1 degree is common, some 8 to 40) and rows whose long sides are not parallel are read as they are drawn. The answer of an agent or the API, the suggestion, and the known rows of a run all use corners. Rows whose corners leave the crop, are not convex or are too thin are dropped with a reason, which an agent's answer reports. The suggestion's rough outline is the row's four corners; the corner finder's corners are used only when it is confident and close to them, otherwise the row is marked for checking. The API prompt is version 2. There are no earlier runs to keep.
+- Merging of crops works on the four corners: two cut-off pieces of a leaning row join into one row that follows its lean, and parallel neighbours that share a long side stay apart.
+- Known rows on the map are sent as their outlines (up to 24 points) instead of boxes, so a leaning row on the map is not matched by a box it does not fill.
+- Migration `024_ai_agent_runs.sql` adds the agent columns to `ai_mapping_runs`.
+
+## 0.25.1
+
+- **Editor: AI row suggestions, corners**: a corner dragged on a suggested row is kept. The row is measured again after the drag, and a measurement that finishes late, or a recount while the row is measured, no longer puts the old corners back. A suggestion is not accepted until its measurement is done, and a failed measurement leaves the row usable and marked for checking.
+
+## 0.25.0
+
+- **Editor: AI row suggestions**: the editor can show the rows an AI service found on the map, as dashed outlines. Choose a section or draw an area, see the estimated cost, and start. Each suggestion can be accepted, adjusted or rejected; accepting adds the row to the map in one undoable step. Nothing is saved on the map until a row is accepted. Shown only when the tool is switched on for the parish (see "Tekoälykartoitus" in the admin).
+- **Editor: AI row suggestions, widths**: the widths of a suggested row run along its start and end, as detected widths of a stored row do, so a row with its first grave on the right, or a row with a few deep graves, gets the same widths as a row saved from the form.
+
+## 0.24.0
+
+- **AI grave mapping (server and admin)**: a parish can let an AI service read the grave rows of a map and suggest them. Off by default; a parish admin switches it on under "Tekoälykartoitus". Map images of the chosen area are sent to Anthropic, the cost is shown before a run, and each run and each month have a limit. Suggestions are only shown; nothing is saved on the map. See `docs/ai-mapping.md`.
+
+## 0.22.0
+
+- **Editor**: grave rows no longer split into thin slices. A row's direction comes from its stored start and end edges, which the flip, rotate and number buttons set. A row with no stored ends takes them from its shape once. Long rows, rows drawn with extra or nearly duplicate points, and rows merged by "Migrate all" are chosen from their four sides.
+- **Repair**: rows saved with the wrong ends by earlier versions are corrected on load, and the editor shows the corrected rows. Nothing else is changed.
+- **Grave detection and widths**: detected widths use the same unit as manual widths. Old share-based widths are converted when read. A grave divider can no longer be dragged to a negative width, and detected dividers keep at least half a grave from their neighbours.
+- **Map**: the centre line of a grave row runs between the middles of its ends.
+
 ## 0.19.2
 
 - **Preview**: a Simple map view hides grave rows and grave lines and shows each section's number inside its section. Full map stays the default. The saved preview SVG follows the selected view (#101).

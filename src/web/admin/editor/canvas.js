@@ -18,6 +18,7 @@ const SVG_NS = 'http://www.w3.org/2000/svg';
  *   onPointerMove?: (e: PointerEvent, v: Point) => void,
  *   onPointerUp?: (e: PointerEvent, v: Point) => void,
  *   onPointerCancel?: (e: PointerEvent) => void,
+ *   shouldCapture?: (e: PointerEvent) => boolean,
  *   onViewChange?: (vp: ReturnType<typeof createViewport>) => void,
  * }} CanvasHandlers
  */
@@ -126,6 +127,8 @@ export function createCanvas(host, handlers = {}) {
       return;
     }
     if (e.button !== 0) return;
+    // Some tools need the drag to end wherever the pointer is lifted, even over another panel.
+    if (handlers.shouldCapture?.(e)) svg.setPointerCapture(e.pointerId);
     handlers.onPointerDown?.(e, v, /** @type {Element | null} */ (e.target));
   });
 

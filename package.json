@@ -1,6 +1,6 @@
 {
   "name": "simple-graveyard-mapper",
-  "version": "0.19.2",
+  "version": "0.28.1",
   "description": "Sigma: trace graveyard plans into SVG maps, publish versioned maps and let the public find grave locations.",
   "private": true,
   "type": "module",
@@ -21,12 +21,14 @@
     "test:e2e": "playwright test",
     "db:migrate": "node --env-file-if-exists=.env src/server/db/migrate.js",
     "tenant:create": "node --env-file-if-exists=.env src/server/cli/tenant-create.js",
+    "tilesets:cleanup": "node --env-file-if-exists=.env src/server/cli/tileset-cleanup.js",
     "graveyard:create": "node --env-file-if-exists=.env src/server/cli/graveyard-create.js",
     "job:retention": "node --env-file-if-exists=.env src/server/jobs/retention.js",
     "demo:seed": "node --env-file-if-exists=.env src/server/cli/demo-seed.js",
     "demo:screenshots": "bash scripts/refresh-demo-screenshots.sh"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "1.24.0",
     "@aws-sdk/client-s3": "^3.1182.0",
     "@modelcontextprotocol/sdk": "^1.32.2",
     "@xmldom/xmldom": "^0.9.12",
