@@ -313,6 +313,7 @@ export function mountEditor(container, ctx) {
 
   const panels = createRowFeaturePanels({
     doc: () => doc,
+    setTool: (tool) => setTool(tool),
     hasBackground: () => Boolean(activeBgTarget()),
     estimateGraves: (points, rowEl) => estimateGravesForPoints(points, rowEl),
     detectGraves: (rowId, points, count) => detectGravesForRow(rowId, points, count),

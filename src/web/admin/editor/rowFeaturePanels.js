@@ -193,8 +193,8 @@ export function createRowFeaturePanels(deps) {
             ),
           );
         }
-        deps.afterChange({ selection: create.id, clearDraft: true });
         deps.setTool('select');
+        deps.afterChange({ selection: create.id, clearDraft: true });
         if (Number.isInteger(graveVal) && graveVal >= 1) {
           void deps.detectGraves?.(create.id, points, graveVal);
         }
@@ -324,8 +324,8 @@ export function createRowFeaturePanels(deps) {
               profile: proposal?.road ? proposal.profile : null,
             });
             deps.commit(cmd);
-            deps.afterChange({ clearDraft: true });
             deps.setTool('select');
+            deps.afterChange({ clearDraft: true });
           } catch (err) {
             msg.textContent = err.message;
           }
@@ -474,8 +474,8 @@ export function createRowFeaturePanels(deps) {
               );
             }
             await deps.refreshFeatures();
-            deps.afterChange({ selection: element.id, clearDraft: true });
             deps.setTool('select');
+            deps.afterChange({ selection: element.id, clearDraft: true });
           } catch (err) {
             msg.textContent = err instanceof ApiError ? err.message : t('featureUnsaved');
           }
