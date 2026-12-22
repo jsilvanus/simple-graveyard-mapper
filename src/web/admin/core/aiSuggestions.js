@@ -10,6 +10,13 @@
 import { walkElements } from '../../../shared/svg/xml.js';
 import { createRowCommand, allocateLineNumber } from './lineOps.js';
 import { getPoints, resolve } from './editOps.js';
+import { chooseRowEnds, sideMidpoint } from '../../../shared/svg/rowEnds.js';
+import {
+  estimateGraveCount,
+  fitGraveRow,
+  runsAgainstAxis,
+  widthsFromLines,
+} from './graveRectDetect.js';
 
 /** Angles this close to 0 or 90 degrees use the box itself. */
 const AXIS_TOLERANCE_DEG = 2;
@@ -328,6 +335,66 @@ function iouBelow(corners, rect) {
 }
 
 /**
+ * The start and end edges a suggested row is stored with, and its direction. Both
+ * createSuggestedRowsCommand and the grave measuring use this, so the widths are measured
+ * along the same direction the row gets. A known start is stored as start 3, end 1; otherwise
+ * the ends come from the shape (chooseRowEnds), as createRowCommand stores them.
+ *
+ * `axis` runs from the middle of the start side to the middle of the end side, the same
+ * direction detectGravesForRow uses for a stored row.
+ *
+ * @param {{ x: number, y: number }[]} corners
+ * @param {boolean} [startKnown] false when the first grave was not found (default true)
+ * @returns {{ ends: { start: number, end: number }, axis: { x: number, y: number } }}
+ */
+export function suggestedRowDirection(corners, startKnown = true) {
+  const ends = startKnown !== false ? { start: 3, end: 1 } : chooseRowEnds(corners);
+  const from = sideMidpoint(corners, ends.start);
+  const to = sideMidpoint(corners, ends.end);
+  return { ends, axis: { x: to.x - from.x, y: to.y - from.y } };
+}
+
+/**
+ * The divider measuring of a suggested row, in the row's own direction (the one a stored row
+ * gets, see suggestedRowDirection). `rowCandidates(corners, axis)` is the editor's divider
+ * detection on the map image; the result says whether the widths run against the axis.
+ *
+ * @param {{ x: number, y: number }[]} corners
+ * @param {boolean} [startKnown]
+ * @param {(corners: { x: number, y: number }[], axis: { x: number, y: number }) => Promise<any>} rowCandidates
+ * @returns {Promise<{ axis: { x: number, y: number }, cands: any[] | null, outW: number,
+ *   reversed: boolean, dividerCount: number | null }>}
+ */
+export async function measureSuggestedRow(corners, startKnown, rowCandidates) {
+  const { axis } = suggestedRowDirection(corners, startKnown);
+  const rc = await rowCandidates(corners, axis);
+  if (rc.reason) {
+    return { axis, cands: null, outW: 0, reversed: false, dividerCount: null };
+  }
+  return {
+    axis,
+    cands: rc.cands,
+    outW: rc.frame.outW,
+    reversed: runsAgainstAxis(rc.frame, axis),
+    dividerCount: estimateGraveCount(rc.cands, rc.frame.outW),
+  };
+}
+
+/**
+ * Grave widths of a measured row for `count` graves, in stored order (from the row's start),
+ * as detectGravesForRow stores them: four decimals, same unit as manual widths.
+ *
+ * @param {{ cands: any[] | null, outW: number, reversed: boolean }} measured from measureSuggestedRow
+ * @param {number} count
+ * @returns {string[]} empty when there are no dividers
+ */
+export function suggestionWidths(measured, count) {
+  if (!count || !measured.cands) return [];
+  const { lines } = fitGraveRow(measured.cands, measured.outW, count);
+  return widthsFromLines(lines, measured.outW, count, measured.reversed).map((w) => w.toFixed(4));
+}
+
+/**
  * One undoable command that adds every accepted row. Line numbers come from allocateLineNumber,
  * and rows in the same batch take the next free number, so they never share a number or an id.
  * Each row gets its grave count and widths; when its start is known it also gets start 3, end 1
@@ -374,11 +441,10 @@ export function createSuggestedRowsCommand(doc, rows) {
     if (row.widths && row.widths.length > 0) {
       attrs['data-grave-widths'] = row.widths.map(String).join(',');
     }
-    if (row.startKnown !== false) {
-      attrs['data-start'] = '3';
-      attrs['data-end'] = '1';
-      attrs['data-ends'] = 'manual';
-    }
+    const { ends } = suggestedRowDirection(row.corners, row.startKnown);
+    attrs['data-start'] = String(ends.start);
+    attrs['data-end'] = String(ends.end);
+    if (row.startKnown !== false) attrs['data-ends'] = 'manual';
     return { command, id: command.id, attrs };
   });
 

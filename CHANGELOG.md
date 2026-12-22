@@ -3,6 +3,7 @@
 ## 0.25.0
 
 - **Editor: AI row suggestions**: the editor can show the rows an AI service found on the map, as dashed outlines. Choose a section or draw an area, see the estimated cost, and start. Each suggestion can be accepted, adjusted or rejected; accepting adds the row to the map in one undoable step. Nothing is saved on the map until a row is accepted. Shown only when the tool is switched on for the parish (see "Tekoälykartoitus" in the admin).
+- **Editor: AI row suggestions, widths**: the widths of a suggested row run along its start and end, as detected widths of a stored row do, so a row with its first grave on the right, or a row with a few deep graves, gets the same widths as a row saved from the form.
 
 ## 0.24.0
 

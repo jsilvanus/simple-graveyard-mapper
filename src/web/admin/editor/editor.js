@@ -5,7 +5,7 @@
  * draws and forwards pointer events.
  */
 
-import { resolveRowEnds } from '../../../shared/svg/rowEnds.js';
+import { resolveRowEnds, sideMidpoint } from '../../../shared/svg/rowEnds.js';
 import {
   centreLine,
   findOverlaps,
@@ -31,11 +31,12 @@ import {
   dividerCandidates,
   fitGraveRow,
   rowFrame,
+  runsAgainstAxis,
   straightenGray,
+  widthsFromLines,
 } from '../core/graveRectDetect.js';
 import { findRowCorners } from '../core/cornerFinder.js';
 import { createAiMapping } from './aiMapping.js';
-import { gravesWidthsFromLines } from '../core/graveWidths.js';
 import {
   defaultCurve,
   formatRoadCenterline,
@@ -396,7 +397,7 @@ export function mountEditor(container, ctx) {
     setTool: (tool) => setTool(tool),
     activeTarget: () => activeBgTarget(),
     samplePatchAsync: (v, half) => samplePatchAsync(v, half),
-    rowCandidates: (points) => rowCandidates(points),
+    rowCandidates: (points, axis) => rowCandidates(points, axis),
     commit: (command) => commit(command),
     requestRender: () => scheduleOverlayRender(),
     zoom: () => canvas.viewport.zoom,
@@ -4766,7 +4767,11 @@ export function mountEditor(container, ctx) {
    * Straightened strip of a drawn row and its divider candidates. Returns { frame, cands }, or
    * { reason } with the i18n key of why the row cannot be read.
    */
-  async function rowCandidates(points) {
+  /**
+   * Divider candidates of a row. `axis` is the row's stored start-to-end direction, in the same
+   * coordinates as `points`; it picks the long side of the frame (see rowFrame).
+   */
+  async function rowCandidates(points, axis = null) {
     const target = activeBgTarget();
     if (!target) return { reason: 'wandNoRow' };
     const { item } = target;
@@ -4796,7 +4801,7 @@ export function mountEditor(container, ctx) {
             toPatch({ x: x1, y: y1 }),
             toPatch({ x: x0, y: y1 }),
           ];
-    const frame = rowFrame(corners);
+    const frame = rowFrame(corners, axis);
     if (!frame) return { reason: 'rowDetectTooSmall' };
     const straight = straightenGray(
       patch.gray,
@@ -4825,12 +4830,25 @@ export function mountEditor(container, ctx) {
   }
 
   async function detectGravesForRow(rowId, points, count) {
-    const r = await rowCandidates(points);
+    // The element's own stored ends (not the points' order) set the direction of the widths.
+    const rowEl = resolve(doc, rowId);
+    const ends = resolveRowEnds(
+      points,
+      Number(rowEl?.getAttribute('data-start')),
+      Number(rowEl?.getAttribute('data-end')),
+    );
+    const sStart = sideMidpoint(points, ends.start);
+    const sEnd = sideMidpoint(points, ends.end);
+    const axis = { x: sEnd.x - sStart.x, y: sEnd.y - sStart.y };
+    const r = await rowCandidates(points, axis);
     if (r.reason) return showBanner(t(r.reason));
     const { frame, cands: dividers } = r;
     const fit = fitGraveRow(dividers, frame.outW, count);
-    const widths = gravesWidthsFromLines(fit.lines, frame.outW, count);
-    const before = resolve(doc, rowId)?.getAttribute('data-grave-widths') ?? null;
+    // Same unit as manual widths: the mean width is 2.1 (see DEFAULT_GRAVE_WIDTH).
+    const widths = widthsFromLines(fit.lines, frame.outW, count, runsAgainstAxis(frame, axis)).map(
+      (w) => w.toFixed(4),
+    );
+    const before = rowEl?.getAttribute('data-grave-widths') ?? null;
     commit(
       setAttributesCommand(
         doc,

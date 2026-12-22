@@ -10,8 +10,6 @@ import { t } from '../../shared/i18n/index.js';
 import { walkElements } from '../../../shared/svg/xml.js';
 import { pointInPolygon } from '../../../shared/svg/geometry.js';
 import { findRowCorners } from '../core/cornerFinder.js';
-import { estimateGraveCount, fitGraveRow } from '../core/graveRectDetect.js';
-import { gravesWidthsFromLines } from '../core/graveWidths.js';
 import { getPoints } from '../core/editOps.js';
 import { sectionAt } from '../core/lineOps.js';
 import {
@@ -19,8 +17,10 @@ import {
   keepFewerReasons,
   overlapsExistingRow,
   reviewSuggestion,
+  measureSuggestedRow,
   roughQuad,
   startAtFirstGrave,
+  suggestionWidths,
 } from '../core/aiSuggestions.js';
 
 const POLL_MS = 2000;
@@ -114,7 +114,7 @@ function sameGeo(a, b) {
  *   setTool: (tool: string) => void,
  *   activeTarget: () => ({ item: any, dims: { w: number, h: number } } | null),
  *   samplePatchAsync: (v: {x:number,y:number}, halfBgPx: number) => Promise<any>,
- *   rowCandidates: (points: {x:number,y:number}[]) => Promise<any>,
+ *   rowCandidates: (points: {x:number,y:number}[], axis?: {x:number,y:number}) => Promise<any>,
  *   commit: (command: any) => void,
  *   requestRender: () => void,
  *   zoom: () => number,
@@ -998,6 +998,7 @@ export function createAiMapping(deps) {
       adjusting: false,
       cands: null,
       outW: 0,
+      reversed: false,
       dividerCount: null,
       count: null,
       widths: [],
@@ -1011,15 +1012,12 @@ export function createAiMapping(deps) {
   async function measure(it) {
     it.measuring = true;
     try {
-      const rc = await deps.rowCandidates(it.corners);
-      if (rc.reason) {
-        it.cands = null;
-        it.dividerCount = null;
-      } else {
-        it.cands = rc.cands;
-        it.outW = rc.frame.outW;
-        it.dividerCount = estimateGraveCount(rc.cands, rc.frame.outW);
-      }
+      // Measured along the row's own direction, the one a stored row gets (see measureSuggestedRow).
+      const m = await measureSuggestedRow(it.corners, it.startKnown, deps.rowCandidates);
+      it.cands = m.cands;
+      it.outW = m.outW;
+      it.reversed = m.reversed;
+      it.dividerCount = m.dividerCount;
     } finally {
       it.measuring = false;
     }
@@ -1047,10 +1045,7 @@ export function createAiMapping(deps) {
         ? review.reasons
         : review.reasons.filter((r) => !COUNT_REASONS.includes(r));
     it.count = it.userCount ?? review.count;
-    it.widths =
-      it.count && it.cands
-        ? gravesWidthsFromLines(fitGraveRow(it.cands, it.outW, it.count).lines, it.outW, it.count)
-        : [];
+    it.widths = suggestionWidths(it, it.count);
   }
 
   /**

@@ -40,14 +40,39 @@ async function rowImage() {
 }
 
 /**
+ * A row of four graves with uneven widths (20, 20, 40 and 20 % of 800 pixels, from the left),
+ * dark dividers between them and a dark mark in each grave. Count 4, so the widths can be read.
+ */
+async function unevenRowImage() {
+  const x0 = 40;
+  const top = 60;
+  const bottom = 220;
+  const total = 800;
+  const cuts = [160, 320, 640];
+  const width = x0 * 2 + total;
+  let shapes = `<rect x="${x0}" y="${top}" width="${total}" height="${bottom - top}" fill="none" stroke="black" stroke-width="3"/>`;
+  for (const c of cuts) {
+    const x = x0 + c;
+    shapes += `<line x1="${x}" y1="${top}" x2="${x}" y2="${bottom}" stroke="black" stroke-width="3"/>`;
+  }
+  const edges = [0, ...cuts, total];
+  edges.slice(0, -1).forEach((e, i) => {
+    const x = x0 + (e + edges[i + 1]) / 2 - 4;
+    shapes += `<rect x="${x}" y="${top + 60}" width="8" height="14" fill="black"/>`;
+  });
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="300"><rect width="${width}" height="300" fill="white"/>${shapes}</svg>`;
+  return sharp(Buffer.from(svg)).png().toBuffer();
+}
+
+/**
  * Publishes the fixture with the row picture as background and the given lines layer
  * (no rows by default, so suggestions are not on an existing row).
  */
-async function publishFixture(page, lines = '') {
+async function publishFixture(page, lines = '', picture = null) {
   const upload = await page.request.post(`${API}/assets`, {
     headers: WRITE,
     multipart: {
-      file: { name: 'row.png', mimeType: 'image/png', buffer: await rowImage() },
+      file: { name: 'row.png', mimeType: 'image/png', buffer: picture ?? (await rowImage()) },
       kind: 'background',
     },
   });
@@ -83,6 +108,19 @@ const GOOD = {
   number_low: 1,
   number_high: CELLS,
   first_grave: 'left',
+  certainty: 'high',
+  cut_off: false,
+};
+/** The uneven row of unevenRowImage, its first grave on the right, four graves, label 91. */
+const UNEVEN_RIGHT = {
+  id: 'r4',
+  rect: { x0: 40, y0: 60, x1: 840, y1: 220 },
+  angle_deg: 0,
+  graves: 4,
+  label: '91',
+  number_low: 1,
+  number_high: 4,
+  first_grave: 'right',
   certainty: 'high',
   cut_off: false,
 };
@@ -337,6 +375,33 @@ test.describe.serial('editor: AI row suggestions', () => {
     await expect(page.getByText(/1 on jo kartalla/)).toBeVisible();
     await expect(items(page)).toHaveCount(1);
     await expect(items(page).nth(0)).not.toContainText('Rivi 90');
+  });
+
+  test('first grave on the right with uneven widths: the stored widths run from the start', async ({
+    page,
+  }) => {
+    await loginAs(page, 'dev-admin');
+    await publishFixture(page, '', await unevenRowImage());
+    await fakeAi(page, {
+      enabled: true,
+      running: false,
+      run: runOf({ suggestions: [UNEVEN_RIGHT] }),
+    });
+    await page.goto(MAP);
+    await page.waitForSelector('[data-role="bg"]');
+    await runToResults(page);
+    await items(page).nth(0).getByRole('button', { name: 'Hyväksy', exact: true }).click();
+
+    const row = page.locator('.layers [id^="l-A-91-single-"]');
+    await expect(row).toHaveCount(1);
+    await expect(row).toHaveAttribute('data-start', '3');
+    await expect(row).toHaveAttribute('data-end', '1');
+    // Physical from the left: 20, 20, 40, 20 %. The start is on the right, so the stored
+    // widths (start to end) read 20, 40, 20, 20 %, in units of the count times 2.1.
+    const widths = (await row.getAttribute('data-grave-widths')).split(',').map(Number);
+    const expected = [1.68, 3.36, 1.68, 1.68];
+    expect(widths).toHaveLength(4);
+    widths.forEach((w, i) => expect(Math.abs(w - expected[i])).toBeLessThan(0.2));
   });
 
   test('reloading during a run finds the run again', async ({ page }) => {

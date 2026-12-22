@@ -943,6 +943,11 @@ function descendantIds(svg, parentId) {
   return ids;
 }
 
+/** Repairs a stored SVG text the same way GET map/working does, so both sides of a save compare alike. */
+function repairStoredText(text) {
+  return serialize(inspectStored(text).doc);
+}
+
 /**
  * Save working copy using diff-based event sourcing.
  * Compares old SVG with new SVG, converts differences into edit log entries,
@@ -955,11 +960,6 @@ function descendantIds(svg, parentId) {
  *          newSvg: string, expectedLock?: number }} input
  * @returns {Promise<{ lock_version: number, edit_count: number, checkpoint_triggered: boolean }>}
  */
-/** Repairs a stored SVG text the same way GET map/working does, so both sides of a save compare alike. */
-function repairStoredText(text) {
-  return serialize(inspectStored(text).doc);
-}
-
 export async function saveWorkingWithDiff(
   client,
   { tenantId, graveyardId, userSub, currentSvg, newSvg, expectedLock },

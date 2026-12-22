@@ -13,12 +13,17 @@ import {
 import {
   createSuggestedRowsCommand,
   keepFewerReasons,
+  measureSuggestedRow,
   overlapsExistingRow,
   overlapsSuggestion,
   reviewSuggestion,
   roughQuad,
   startAtFirstGrave,
+  suggestedRowDirection,
+  suggestionWidths,
 } from '../../../../src/web/admin/core/aiSuggestions.js';
+import { rowFrame } from '../../../../src/web/admin/core/graveRectDetect.js';
+import { chooseRowEnds, sideMidpoint } from '../../../../src/shared/svg/rowEnds.js';
 
 const BASE = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 1000" data-sigma-schema="1">
   <g data-layer="sections" data-visible-default="true" data-sort="1">
@@ -190,7 +195,7 @@ test('createSuggestedRowsCommand: first grave at the left and right with uneven 
   }
 });
 
-test('createSuggestedRowsCommand: unknown start leaves the start defaults and sets no ends', () => {
+test('createSuggestedRowsCommand: unknown start stores the shape ends and no manual flag', () => {
   const doc = parse(BASE);
   const cmd = createSuggestedRowsCommand(doc, [
     {
@@ -503,4 +508,168 @@ test('suggested rows that clash with another editor new row move, and undo still
     .filter((el) => el.getAttribute('data-kind') === 'line')
     .map((el) => el.getAttribute('id'));
   assert.deepEqual(lineIds, [remoteId]);
+});
+
+/**
+ * Stands in for the editor's rowCandidates: a frame along the axis it is given, and the
+ * divider points of the image (on the physical divider lines) as positions along that frame.
+ * The same frame and projection the editor uses, so a wrong axis puts the lines in the wrong place.
+ */
+function fakeRowCandidates(dividerPoints) {
+  return async (corners, axis) => {
+    const frame = rowFrame(corners, axis);
+    if (!frame) return { reason: 'rowDetectTooSmall' };
+    const cands = dividerPoints.map(
+      (p) => (p.x - frame.start.x) * frame.u.x + (p.y - frame.start.y) * frame.u.y,
+    );
+    return { frame, cands };
+  };
+}
+
+/** Points on the divider lines at the given fractions of a row from `from` to `to`. */
+function dividersAt(fractions, from, to) {
+  return fractions.map((f) => ({
+    x: from.x + (to.x - from.x) * f,
+    y: from.y + (to.y - from.y) * f,
+  }));
+}
+
+/** Cumulative fractions of the grave widths (left to right): the dividers between graves. */
+function cumulative(shares) {
+  const out = [];
+  let at = 0;
+  for (const s of shares.slice(0, -1)) {
+    at += s;
+    out.push(at);
+  }
+  return out;
+}
+
+/**
+ * Stores a measured suggestion as the editor does, then lays it out. Returns the widest grave's
+ * centre along the row's axis, the stored widths and the row's stored ends.
+ */
+function storeAndLayOut(corners, startKnown, widths, count, axisOf) {
+  const doc = parse(BASE);
+  const cmd = createSuggestedRowsCommand(doc, [
+    { section: 'II', label: '4', corners, graveCount: count, widths, startKnown },
+  ]);
+  createHistory().execute(cmd, doc);
+  const row = resolve(doc, cmd.ids[0]);
+  const layout = getGraveLayout(row, count, widths.map(Number));
+  const widest = layout.graves.reduce((best, g) => {
+    const size = bounds(g.points);
+    const span = axisOf(size);
+    return !best || span > best.span ? { g, span, size } : best;
+  }, null);
+  const size = widest.size;
+  return {
+    stored: row.getAttribute('data-grave-widths').split(',').map(Number),
+    ends: [Number(row.getAttribute('data-start')), Number(row.getAttribute('data-end'))],
+    widestCentre: axisOf({ x0: size.x0, x1: size.x1, y0: size.y0, y1: size.y1 }, true),
+  };
+}
+
+test('uneven widths, first grave at the left or the right: the widest grave lands on its physical place', async () => {
+  // Physical graves from the left: 20 %, 20 %, 40 %, 20 % of a 400-pixel row (count 4).
+  const shares = [0.2, 0.2, 0.4, 0.2];
+  const from = { x: 100, y: 110 };
+  const to = { x: 500, y: 110 };
+  const lines = dividersAt(cumulative(shares), from, to);
+  for (const side of ['left', 'right']) {
+    const corners = startAtFirstGrave(flatRow(100, 100, 400, 20), side).corners;
+    assert.equal(startAtFirstGrave(flatRow(100, 100, 400, 20), side).known, true);
+    const measured = await measureSuggestedRow(corners, true, fakeRowCandidates(lines));
+    // From the row's start: the graves are the physical ones, read from the first grave's side.
+    const fromStart = side === 'left' ? shares : [...shares].reverse();
+    const widths = suggestionWidths(measured, 4);
+    assert.equal(widths.length, 4);
+    widths.forEach((w, i) => {
+      assert.ok(Math.abs(Number(w) - fromStart[i] * 4 * 2.1) < 0.01, `${side} width ${i}: ${w}`);
+    });
+    const result = storeAndLayOut(corners, true, widths, 4, (b, centre) =>
+      centre ? (b.x0 + b.x1) / 2 : b.x1 - b.x0,
+    );
+    assert.deepEqual(result.ends, [3, 1]);
+    // The widest grave (40 %) sits between 40 % and 80 % of the row: centre at 60 %, x = 340.
+    assert.ok(Math.abs(result.widestCentre - 340) < 2, `${side} centre ${result.widestCentre}`);
+  }
+});
+
+test('uneven widths on a vertical row: top and bottom first grave put the widest on its place', async () => {
+  const shares = [0.2, 0.2, 0.4, 0.2];
+  const from = { x: 110, y: 100 };
+  const to = { x: 110, y: 500 };
+  const lines = dividersAt(cumulative(shares), from, to);
+  for (const side of ['top', 'bottom']) {
+    const rect = [
+      { x: 100, y: 100 },
+      { x: 120, y: 100 },
+      { x: 120, y: 500 },
+      { x: 100, y: 500 },
+    ];
+    const corners = startAtFirstGrave(rect, side).corners;
+    assert.equal(startAtFirstGrave(rect, side).known, true);
+    const measured = await measureSuggestedRow(corners, true, fakeRowCandidates(lines));
+    const fromStart = side === 'top' ? shares : [...shares].reverse();
+    const widths = suggestionWidths(measured, 4);
+    widths.forEach((w, i) => {
+      assert.ok(Math.abs(Number(w) - fromStart[i] * 4 * 2.1) < 0.01, `${side} width ${i}: ${w}`);
+    });
+    const result = storeAndLayOut(corners, true, widths, 4, (b, centre) =>
+      centre ? (b.y0 + b.y1) / 2 : b.y1 - b.y0,
+    );
+    assert.ok(Math.abs(result.widestCentre - 340) < 2, `${side} centre ${result.widestCentre}`);
+  }
+});
+
+test('a row with 2 deep graves (the side across is longer than the row) is measured along the row', async () => {
+  // Row length 100 along x; the graves are deep, so the sides across are 110 long.
+  // Physical graves from the left: 30 % and 70 %.
+  const rect = [
+    { x: 100, y: 100 },
+    { x: 200, y: 100 },
+    { x: 200, y: 210 },
+    { x: 100, y: 210 },
+  ];
+  const lines = dividersAt([0.3], { x: 100, y: 155 }, { x: 200, y: 155 });
+  for (const side of ['left', 'right']) {
+    const corners = startAtFirstGrave(rect, side, 0).corners;
+    assert.equal(startAtFirstGrave(rect, side, 0).known, true);
+    const measured = await measureSuggestedRow(corners, true, fakeRowCandidates(lines));
+    const fromStart = side === 'left' ? [0.3, 0.7] : [0.7, 0.3];
+    const widths = suggestionWidths(measured, 2);
+    widths.forEach((w, i) => {
+      assert.ok(Math.abs(Number(w) - fromStart[i] * 2 * 2.1) < 0.01, `${side} width ${i}: ${w}`);
+    });
+    const result = storeAndLayOut(corners, true, widths, 2, (b, centre) =>
+      centre ? (b.x0 + b.x1) / 2 : b.x1 - b.x0,
+    );
+    // The widest grave is the 70 % one: centre at 65 % of the row, x = 165.
+    assert.ok(Math.abs(result.widestCentre - 165) < 2, `${side} centre ${result.widestCentre}`);
+  }
+});
+
+test('an unknown start takes the direction from chooseRowEnds, and stores those ends', () => {
+  const corners = flatRow(100, 100, 400, 20);
+  const direction = suggestedRowDirection(corners, false);
+  assert.deepEqual(direction.ends, chooseRowEnds(corners));
+  const start = sideMidpoint(corners, direction.ends.start);
+  const end = sideMidpoint(corners, direction.ends.end);
+  assert.deepEqual(direction.axis, { x: end.x - start.x, y: end.y - start.y });
+  const doc = parse(BASE);
+  const cmd = createSuggestedRowsCommand(doc, [
+    { section: 'II', label: '9', corners, graveCount: 3, startKnown: false },
+  ]);
+  createHistory().execute(cmd, doc);
+  const row = resolve(doc, cmd.ids[0]);
+  assert.equal(Number(row.getAttribute('data-start')), direction.ends.start);
+  assert.equal(Number(row.getAttribute('data-end')), direction.ends.end);
+});
+
+test('a known start is stored as 3 and 1, and its axis runs from edge 3 to edge 1', () => {
+  const corners = startAtFirstGrave(flatRow(100, 100, 400, 20), 'right').corners;
+  const { ends, axis } = suggestedRowDirection(corners, true);
+  assert.deepEqual(ends, { start: 3, end: 1 });
+  assert.ok(axis.x < 0 && Math.abs(axis.y) < 1e-9, `axis ${JSON.stringify(axis)}`);
 });
