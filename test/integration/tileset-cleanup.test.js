@@ -7,6 +7,7 @@ import { ownerPool, prepareDatabase } from './helpers.js';
 import { cookieFor, makeTenant, startApp, suffix } from './auth-harness.js';
 import { createStorage } from '../../src/server/storage/index.js';
 import { cleanUpUnusedTilesets } from '../../src/server/maps/tilesetCleanup.js';
+import { runUnusedTilesetCleanup } from '../../src/server/jobs/retention.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const SIGMA = readFileSync(path.join(here, '..', 'fixtures', 'sigma', 'tileset-small.sigma'));
@@ -149,5 +150,21 @@ describe('removing unused background tilesets', () => {
       tileAssets.length,
       'tile assets still listed by the kept tileset survive',
     );
+  });
+
+  it('the daily job lists in list mode and removes only in remove mode', async () => {
+    const old = await copyTileset(await upload(), 40, 'daily');
+    const listed = await runUnusedTilesetCleanup(app.pool, { mode: 'list', storage });
+    assert.equal(listed.mode, 'list');
+    assert.equal(await exists(old), true, 'list mode keeps the tileset');
+    assert.ok(listed.candidates >= 1);
+
+    const off = await runUnusedTilesetCleanup(app.pool, { mode: 'off', storage });
+    assert.equal(off.graveyards, 0, 'off mode does not look at any graveyard');
+    assert.equal(await exists(old), true);
+
+    const removed = await runUnusedTilesetCleanup(app.pool, { mode: 'remove', storage });
+    assert.ok(removed.removed >= 1);
+    assert.equal(await exists(old), false, 'remove mode deletes the unused tileset');
   });
 });

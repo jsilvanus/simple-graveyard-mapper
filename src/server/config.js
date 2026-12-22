@@ -243,6 +243,11 @@ export function loadConfig(env = process.env) {
     problems.push('STAFF_NOTIFY_EMAIL must be one or more comma-separated email addresses');
   }
   const retentionDisabled = readBool('RETENTION_DISABLED', false);
+  // Daily cleanup of background tilesets no map uses any more: off, list (default), remove.
+  const unusedTilesetCleanup = (read('UNUSED_TILESET_CLEANUP') ?? 'list').trim().toLowerCase();
+  if (!['off', 'list', 'remove'].includes(unusedTilesetCleanup)) {
+    problems.push('UNUSED_TILESET_CLEANUP must be off, list or remove');
+  }
   const gatePassword = read('GATE_PASSWORD');
 
   // Discovery registration defaults on in production when TUNNUS_URL is set, and
@@ -294,5 +299,6 @@ export function loadConfig(env = process.env) {
       staffNotifyEmail: staffRecipients.length > 0 ? staffRecipients.join(',') : undefined,
     }),
     retentionDisabled,
+    unusedTilesetCleanup,
   });
 }
