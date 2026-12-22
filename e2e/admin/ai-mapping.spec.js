@@ -607,3 +607,258 @@ test.describe.serial('editor: AI row suggestions', () => {
     });
   }
 });
+
+// ---- Claude Code (agent) runs: the real server answers; the test is the agent ----------------
+
+const AGENT_SHOTS = '/mnt/project-files/plans/sigma/ai-mapping/shots';
+/** A key of the right shape that is not a real key, for the screenshots only. */
+const SHOT_KEY = `sgm_${'EXAMPLE'.repeat(6)}X`;
+
+/** Turns the AI tool on for the example parish, as the admin page does. No server key needed. */
+async function switchOn(page) {
+  const res = await page.request.patch('/api/admin/t/example/settings', {
+    headers: WRITE,
+    data: { ai_mapping_enabled: true },
+  });
+  expect(res.status()).toBe(200);
+}
+
+/** The text in the agent view's field. */
+const agentField = (page) => page.locator('textarea.ai-agent-text');
+
+/** The run address and the key, as the text gives them. */
+function addressOf(text) {
+  return {
+    url: text.match(/Run address: (\S+)/)[1],
+    key: text.match(/sgm_[A-Za-z0-9_-]{43}/)[0],
+  };
+}
+
+/** Screenshot for the deliverables: deviceScaleFactor 2, the Active Users box hidden. */
+async function agentShot(page, name) {
+  mkdirSync(AGENT_SHOTS, { recursive: true });
+  await page.screenshot({
+    path: `${AGENT_SHOTS}/agent-${name}.png`,
+    style: '.collaborative-indicator { visibility: hidden !important; }',
+  });
+}
+
+test.describe.serial('editor: AI grave mapping by Claude Code (agent)', () => {
+  test.use({ deviceScaleFactor: 2 });
+
+  test.beforeAll(async () => {
+    await resetDatabase();
+    await seedTenant();
+    await seedGraveyard();
+  });
+
+  test('without a server key the tool is shown with the switch, and Estimate is not offered', async ({
+    page,
+  }) => {
+    await loginAs(page, 'dev-admin');
+    await publishFixture(page);
+    await switchOn(page);
+    await page.goto(MAP);
+    await page.waitForSelector('[data-role="bg"]');
+    await page.getByRole('button', { name: 'Ehdota rivejä tekoälyllä', exact: true }).click();
+    await drawArea(page);
+    await expect(
+      page.getByRole('button', { name: 'Anna Claude Codelle', exact: true }),
+    ).toBeEnabled();
+    await expect(page.getByRole('button', { name: 'Laske arvio', exact: true })).toHaveCount(0);
+    await expect(page.getByText('Kartalla näkyvät nimet menevät mukana.')).toBeVisible();
+    await agentShot(page, 'area-desktop');
+  });
+
+  test('give to Claude Code: the agent reads the crop and answers; the row is offered and accepted', async ({
+    page,
+    request,
+  }) => {
+    await loginAs(page, 'dev-admin');
+    await publishFixture(page);
+    await switchOn(page);
+    await page.goto(MAP);
+    await page.waitForSelector('[data-role="bg"]');
+    await page.getByRole('button', { name: 'Ehdota rivejä tekoälyllä', exact: true }).click();
+    await drawArea(page);
+    const created = page.waitForRequest(
+      (req) => req.method() === 'POST' && req.url().endsWith('/ai-mapping/agent-runs'),
+    );
+    await page.getByRole('button', { name: 'Anna Claude Codelle', exact: true }).click();
+    const body = (await created).postDataJSON();
+    // Nothing is on the map yet, so no known rows go with the area.
+    expect(body.known_rows).toEqual([]);
+
+    await expect(page.locator('[data-agent-progress]')).toHaveText('0 / 1 kuvaa luettu.');
+    const text = await agentField(page).inputValue();
+    expect(text).toContain('Authorization: Bearer');
+    const { url, key } = addressOf(text);
+
+    // The agent: status, crop, known rows, answer. The crop starts at the rectangle's corner.
+    const auth = { authorization: `Bearer ${key}` };
+    const status = await request.get(url, { headers: auth });
+    expect(status.status()).toBe(200);
+    expect(await status.json()).toMatchObject({
+      crops_total: 1,
+      crops_done: 0,
+      next: 0,
+      finished: false,
+    });
+    const crop = await request.get(`${url}/crops/0`, { headers: auth });
+    expect(crop.status()).toBe(200);
+    expect(crop.headers()['content-type']).toContain('image/png');
+    const known = await request.get(`${url}/crops/0/known`, { headers: auth });
+    expect((await known.json()).rows).toEqual([]);
+    const { x, y } = body.rect;
+    const answer = await request.put(`${url}/crops/0`, {
+      headers: auth,
+      data: {
+        rows: [
+          {
+            box: [40 - x, 60 - y, 960 - x, 220 - y],
+            angle_deg: 0,
+            graves: CELLS,
+            label: '90',
+            number_low: 1,
+            number_high: CELLS,
+            first_grave: 'left',
+            certainty: 'high',
+            cut_off: false,
+          },
+        ],
+      },
+    });
+    expect(answer.status()).toBe(200);
+    expect(await answer.json()).toMatchObject({ accepted: 1, finished: true, next: null });
+
+    // The editor follows the run and shows the suggestion for review.
+    await expect(page.getByRole('list', { name: 'Ehdotetut rivit' })).toBeVisible({
+      timeout: 20_000,
+    });
+    await expect(items(page)).toHaveCount(1);
+    await expect(page.getByText('Rivi 90')).toBeVisible();
+    await items(page).nth(0).getByRole('button', { name: 'Hyväksy', exact: true }).click();
+    await expect(page.locator('.layers [id^="l-A-90-single-"]')).toHaveCount(1);
+
+    // The key is still valid for the finished run, which says so; a repeat is refused with 409.
+    const finished = await request.get(url, { headers: auth });
+    expect(await finished.json()).toMatchObject({ finished: true });
+    const repeat = await request.put(`${url}/crops/0`, { headers: auth, data: { rows: [] } });
+    expect(repeat.status()).toBe(409);
+  });
+
+  test('an earlier agent run is listed and opens with its suggestions', async ({ page }) => {
+    await loginAs(page, 'dev-admin');
+    await page.goto(MAP);
+    await page.waitForSelector('[data-role="bg"]');
+    await page.getByRole('button', { name: 'Ehdota rivejä tekoälyllä', exact: true }).click();
+    await expect(page.getByRole('heading', { name: 'Aiemmat ehdotukset' })).toBeVisible();
+    // The finished run of the first agent test had one suggestion, now on the map.
+    await expect(page.getByText(/1 ehdotusta, Claude Code/)).toBeVisible();
+    await page.getByRole('button', { name: 'Avaa', exact: true }).first().click();
+    await expect(page.getByText(/on jo kartalla/)).toBeVisible();
+  });
+
+  test('a reload during an agent run shows its progress and a new text; the old text is not kept', async ({
+    page,
+    request,
+  }) => {
+    await loginAs(page, 'dev-admin');
+    await publishFixture(page);
+    await page.goto(MAP);
+    await page.waitForSelector('[data-role="bg"]');
+    await page.getByRole('button', { name: 'Ehdota rivejä tekoälyllä', exact: true }).click();
+    await drawArea(page);
+    await page.getByRole('button', { name: 'Anna Claude Codelle', exact: true }).click();
+    const { url, key } = addressOf(await agentField(page).inputValue());
+
+    await page.reload();
+    await page.waitForSelector('[data-role="bg"]');
+    await expect(page.locator('[data-agent-progress]')).toHaveText('0 / 1 kuvaa luettu.');
+    // The text is not in storage: the view offers a new one instead.
+    await expect(agentField(page)).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Uusi ohje', exact: true })).toBeVisible();
+
+    await page.getByRole('button', { name: 'Uusi ohje', exact: true }).click();
+    await expect(page.getByText('Uusi ohje on tehty. Vanha ohje ei enää toimi.')).toBeVisible();
+    const fresh = addressOf(await agentField(page).inputValue());
+    expect(fresh.key).not.toBe(key);
+    expect(fresh.url).toBe(url);
+    // The old key is refused at once; the new one reads the run.
+    expect((await request.get(url, { headers: { authorization: `Bearer ${key}` } })).status()).toBe(
+      401,
+    );
+    expect(
+      (await request.get(url, { headers: { authorization: `Bearer ${fresh.key}` } })).status(),
+    ).toBe(200);
+    // Ends the run, so the next test can start one.
+    await page.getByRole('button', { name: 'Peru ajo', exact: true }).click();
+    await expect(page.getByText('Ajo peruttiin.', { exact: false })).toBeVisible();
+  });
+
+  test('copy, cancel: a cancelled agent run refuses its key and keeps what was found', async ({
+    page,
+    request,
+  }) => {
+    await loginAs(page, 'dev-admin');
+    await page.goto(MAP);
+    await page.waitForSelector('[data-role="bg"]');
+    await page.getByRole('button', { name: 'Ehdota rivejä tekoälyllä', exact: true }).click();
+    await drawArea(page);
+    await page.getByRole('button', { name: 'Anna Claude Codelle', exact: true }).click();
+    const { url, key } = addressOf(await agentField(page).inputValue());
+
+    await page.getByRole('button', { name: 'Kopioi ohje', exact: true }).click();
+    await expect(page.locator('.ai-message')).toHaveText(
+      /Ohje on kopioitu\.|Kopiointi ei onnistunut/,
+    );
+
+    await page.getByRole('button', { name: 'Peru ajo', exact: true }).click();
+    await expect(
+      page.getByText('Ajo peruttiin. Näytetään ne ehdotukset, jotka ehdittiin lukea.'),
+    ).toBeVisible();
+    expect((await request.get(url, { headers: { authorization: `Bearer ${key}` } })).status()).toBe(
+      401,
+    );
+  });
+
+  test('screenshots: the agent view with its text, and the phone width', async ({ page }) => {
+    await loginAs(page, 'dev-admin');
+    await page.goto(MAP);
+    await page.waitForSelector('[data-role="bg"]');
+    await page.getByRole('button', { name: 'Ehdota rivejä tekoälyllä', exact: true }).click();
+    await drawArea(page);
+    await page.getByRole('button', { name: 'Anna Claude Codelle', exact: true }).click();
+    // The text is shown with a fake key only.
+    await agentField(page).evaluate((field, fake) => {
+      field.value = field.value.replace(/sgm_[A-Za-z0-9_-]{43}/, fake);
+    }, SHOT_KEY);
+    await agentShot(page, 'text-desktop');
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(page.locator('.ai-panel')).toBeVisible();
+    await agentShot(page, 'text-phone');
+  });
+
+  test('the admin page: the switch saves without a server key, and says how suggestions are made', async ({
+    page,
+  }) => {
+    await loginAs(page, 'dev-admin');
+    await switchOn(page);
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.goto('/admin/#/t/example/g/main/ai-mapping');
+    await expect(
+      page.getByRole('heading', { name: 'Tekoälykartoitus', exact: true }),
+    ).toBeVisible();
+    const toggle = page.getByLabel('Salli tekoälykartoitus tälle seurakunnalle');
+    await expect(toggle).toBeEnabled();
+    await expect(toggle).toBeChecked();
+    await expect(
+      page.getByText('Palvelimella ei ole tekoälyavainta.', { exact: false }),
+    ).toBeVisible();
+    await expect(page.getByText('Claude Code -ajosta', { exact: false })).toBeVisible();
+    await page.getByRole('button', { name: 'Tallenna', exact: true }).click();
+    await expect(page.getByText('Tallennettu.', { exact: true })).toBeVisible();
+    await agentShot(page, 'admin-desktop');
+  });
+});

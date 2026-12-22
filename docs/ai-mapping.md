@@ -104,6 +104,14 @@ connector. The admin gets one text and gives it to the agent.
    lost reply to the last answer can be checked: `GET` the run says `finished: true`,
    and every other call gets `409`.
 
+### In the editor
+
+- The tool button shows when the parish has the switch on. "Estimate" and the server run show only when the server has a key. "Give to Claude Code" is the primary action when it does not.
+- After "Give to Claude Code" the panel shows the text read-only, with "Copy" (the clipboard, or the field selected when the clipboard is refused), three short steps, the progress "{done} / {total} images read" and the time the text is valid until. The text is kept in memory only: after a reload the panel shows the progress and "New text" (a new key; the old text stops working at once). "Cancel" ends the run and keeps what was found.
+- An agent run is polled every 5 seconds, every 15 seconds after 10 minutes, and not while the tab is hidden. When it ends, the suggestions open as for a server run.
+- Known rows are the rows of the map inside the area, in background pixels, with their section and printed label only. A label that does not look like a row number, and a section label over 20 characters, is not sent.
+- "Earlier suggestions" lists this graveyard's ended runs of the last 30 days that have suggestions. Opening one uses the whole map and needs the same background.
+
 ### What leaves the server, and to whom
 
 - The agent's own provider receives the crop images and the text, through the

@@ -45,6 +45,7 @@ export function mount(container, ctx) {
           h('li', {}, [t('aiMapping.admin.retention')]),
           h('li', {}, [t('aiMapping.admin.noRecords')]),
           h('li', {}, [t('aiMapping.admin.checkMap')]),
+          h('li', {}, [t('aiMapping.admin.agentTerms')]),
           h('li', {}, [t('aiMapping.admin.costs')]),
         ]),
       ]),
@@ -60,19 +61,17 @@ export function mount(container, ctx) {
     try {
       const { settings, ai_mapping: info } = await requestJson(`${tenantPath}/settings`);
       enabled.checked = settings.ai_mapping_enabled === true;
-      serviceHost.textContent = '';
-      if (!info?.available) {
-        serviceHost.append(t('aiMapping.admin.notSetUp'));
-        enabled.disabled = true;
-        saveButton.disabled = true;
-        return;
-      }
+      // The switch works without the server's key: Claude Code runs need none.
       enabled.disabled = false;
       saveButton.disabled = false;
       clear(serviceHost);
-      serviceHost.append(
-        t('aiMapping.admin.limits', { maxRun: info.max_run_usd, monthly: info.monthly_usd }),
-      );
+      if (info?.available) {
+        serviceHost.append(
+          t('aiMapping.admin.limits', { maxRun: info.max_run_usd, monthly: info.monthly_usd }),
+        );
+      } else {
+        serviceHost.append(t('aiMapping.admin.notSetUp'));
+      }
     } catch {
       message.textContent = t('aiMapping.admin.failed');
     }

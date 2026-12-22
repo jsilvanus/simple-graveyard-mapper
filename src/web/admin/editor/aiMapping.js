@@ -6,10 +6,12 @@
  */
 
 import { api, ApiError } from '../api.js';
-import { t } from '../../shared/i18n/index.js';
+import { t, formatDateTime } from '../../shared/i18n/index.js';
 import { walkElements } from '../../../shared/svg/xml.js';
 import { pointInPolygon } from '../../../shared/svg/geometry.js';
 import { findRowCorners } from '../core/cornerFinder.js';
+import { knownRowsIn } from '../core/aiKnownRows.js';
+import { agentPanelNodes, copyText, h } from './aiAgentView.js';
 import { getPoints } from '../core/editOps.js';
 import { sectionAt } from '../core/lineOps.js';
 import {
@@ -29,6 +31,10 @@ import {
 
 const POLL_MS = 2000;
 const POLL_MAX_MS = 10000;
+/** An agent run is polled this often, and more slowly after AGENT_SLOW_AFTER_MS. */
+const AGENT_POLL_MS = 5000;
+const AGENT_SLOW_MS = 15000;
+const AGENT_SLOW_AFTER_MS = 10 * 60 * 1000;
 /** Longest half-side of a corner-finder patch, in background pixels. Longer rows fall back to the rough box. */
 const MAX_PATCH_HALF_BG_PX = 900;
 /** The server's minimum side for an area, in background pixels. */
@@ -49,30 +55,8 @@ const RUN_ERROR_CODES = [
   'bad_output',
   'write',
   'internal',
+  'agent_expired',
 ];
-
-/**
- * Element helper. Events go in `on: { click }`; a function given as an attribute is an error,
- * so a handler can never end up as text in the markup.
- *
- * @param {string} tag @param {Record<string, any>} [attrs] @param {any[]} [children]
- */
-function h(tag, attrs = {}, children = []) {
-  const node = document.createElement(tag);
-  for (const [k, v] of Object.entries(attrs)) {
-    if (v === undefined || v === null || v === false) continue;
-    if (k === 'text') node.textContent = String(v);
-    else if (k === 'on' && typeof v === 'object') {
-      for (const [ev, fn] of Object.entries(v)) node.addEventListener(ev, fn);
-    } else if (k === 'value') node.value = String(v);
-    else if (k === 'checked') node.checked = Boolean(v);
-    else if (typeof v === 'function') throw new Error(`use on: { ... } for ${k}`);
-    else if (v === true) node.setAttribute(k, '');
-    else node.setAttribute(k, String(v));
-  }
-  for (const c of children) if (c) node.append(c);
-  return node;
-}
 
 const bounds = (points) => ({
   x0: Math.min(...points.map((p) => p.x)),
@@ -164,6 +148,11 @@ export function createAiMapping(deps) {
   let handleDrag = null;
   let onMapCount = 0;
   let processing = { done: 0, total: 0 };
+  /** The agent text and its expiry: in memory only, never in storage. */
+  let agentText = null;
+  let agentExpires = null;
+  /** Ended runs of this graveyard with suggestions, from the last GET. */
+  let recentRuns = [];
 
   const bgTarget = () => deps.activeTarget();
   /** Per-item measuring, drag and recount rules (aiItemState.js). */
@@ -206,8 +195,24 @@ export function createAiMapping(deps) {
   function schedulePoll(delay = pollDelay) {
     stopPolling();
     if (destroyed) return;
+    // An agent run is not polled while the tab is hidden; visibilitychange picks it up again.
+    if (run?.executor === 'agent' && document.hidden) return;
     pollTimer = setTimeout(() => void pollRun(), delay);
   }
+
+  /** The delay before the next poll of the run that is followed. */
+  function nextDelay() {
+    if (run?.executor !== 'agent') return pollDelay;
+    const started = Date.parse(run.created_at);
+    return Date.now() - started > AGENT_SLOW_AFTER_MS ? AGENT_SLOW_MS : AGENT_POLL_MS;
+  }
+
+  function onVisibilityChange() {
+    if (!document.hidden && run?.status === 'running' && run.executor === 'agent') {
+      schedulePoll(0);
+    }
+  }
+  document.addEventListener('visibilitychange', onVisibilityChange);
 
   /**
    * Remembers the run of this tab, with the section it was made for, so a reload or "Lataa
@@ -254,7 +259,8 @@ export function createAiMapping(deps) {
     pollDelay = POLL_MS;
     view = 'running';
     if (mine) rememberRun(id, section);
-    schedulePoll(POLL_MS);
+    // The first poll comes at once: it says whether the run is an agent run, which has its own view.
+    schedulePoll(0);
   }
 
   // ---- availability ---------------------------------------------------------------
@@ -265,7 +271,9 @@ export function createAiMapping(deps) {
       const res = await api(apiBase, { signal: deps.signal });
       available = Boolean(res.available);
       enabled = Boolean(res.enabled);
-      button.hidden = !(available && enabled);
+      // The tool is shown with the switch; the estimate needs the server's key.
+      button.hidden = !enabled;
+      recentRuns = res.recent_runs ?? [];
       const active = res.active_run_id ?? null;
       if (!active) {
         otherRunId = null;
@@ -294,7 +302,7 @@ export function createAiMapping(deps) {
   function openPanel() {
     open = true;
     if (!run && otherRunId) adoptRun(otherRunId, null, false);
-    else if (run?.status === 'running') view = 'running';
+    else if (run?.status === 'running') view = run.executor === 'agent' ? 'agent' : 'running';
     else if (items.length > 0) view = 'results';
     else if (view === 'results' || view === 'running') view = 'area';
     renderPanel();
@@ -336,10 +344,13 @@ export function createAiMapping(deps) {
         }),
       ]),
     ];
-    if (view === 'area') body.push(...areaView());
-    else if (view === 'estimate') body.push(...estimateView());
-    else if (view === 'running') body.push(...runningView());
-    else if (view === 'processing') body.push(...processingView());
+    // An agent run that is still being followed is shown in its own view, never the server's.
+    const shown = view === 'running' && run?.executor === 'agent' ? 'agent' : view;
+    if (shown === 'area') body.push(...areaView());
+    else if (shown === 'estimate') body.push(...estimateView());
+    else if (shown === 'running') body.push(...runningView());
+    else if (shown === 'processing') body.push(...processingView());
+    else if (shown === 'agent') body.push(...agentView());
     else body.push(...resultsView());
     if (message) body.push(h('p', { class: 'ai-message', role: 'status', text: message }));
     // replaceChildren turns null, undefined and false into the text "null" etc., so only nodes go in.
@@ -402,17 +413,35 @@ export function createAiMapping(deps) {
         : h('p', { class: 'ai-area-note', text: t('aiAreaNone') }),
     ];
     if (!target) out.push(h('p', { class: 'ai-message', text: t('aiNoBackground') }));
+    const ready = Boolean(area && target);
+    // With the server's key the estimate is the primary action; without it the agent is.
+    if (available) {
+      out.push(
+        h('button', {
+          type: 'button',
+          class: 'ai-primary',
+          'data-focus-key': 'estimate',
+          text: t('aiEstimate'),
+          disabled: !ready || undefined,
+          on: { click: () => void estimateArea() },
+        }),
+      );
+    }
     out.push(
       h('button', {
         type: 'button',
-        class: 'ai-primary',
-        'data-focus-key': 'estimate',
-        text: t('aiEstimate'),
-        disabled: !area || !target || undefined,
-        on: { click: () => void estimateArea() },
+        class: available ? undefined : 'ai-primary',
+        'data-focus-key': 'give-agent',
+        text: t('aiGiveAgent'),
+        disabled: !ready || undefined,
+        on: { click: () => void giveToAgent() },
       }),
+      h('p', { class: 'ai-notice', text: t('aiAgentNotice') }),
     );
-    if (rememberedRun() && items.length === 0) {
+    const earlier = earlierRunsView();
+    if (earlier) out.push(earlier);
+    const saved = rememberedRun();
+    if (saved && items.length === 0 && !recentRuns.some((r) => r.id === saved.id)) {
       out.push(
         h('button', {
           type: 'button',
@@ -423,6 +452,36 @@ export function createAiMapping(deps) {
       );
     }
     return out;
+  }
+
+  /** The ended runs of this graveyard that have suggestions, each with a way to open it. */
+  function earlierRunsView() {
+    if (recentRuns.length === 0) return null;
+    return h('section', { class: 'ai-earlier', 'aria-label': t('aiEarlierRuns') }, [
+      h('h3', { text: t('aiEarlierRuns') }),
+      h(
+        'ul',
+        { class: 'ai-earlier-list' },
+        recentRuns.map((r) =>
+          h('li', { 'data-run': r.id }, [
+            h('span', {
+              text: t('aiEarlierRun', {
+                date: formatDateTime(r.created_at),
+                n: r.suggestions,
+                way: r.executor === 'agent' ? t('aiWayAgent') : t('aiWayServer'),
+              }),
+            }),
+            ' ',
+            h('button', {
+              type: 'button',
+              'data-focus-key': `earlier:${r.id}`,
+              text: t('aiOpenEarlier'),
+              on: { click: () => void openEarlier(r.id) },
+            }),
+          ]),
+        ),
+      ),
+    ]);
   }
 
   function estimateView() {
@@ -467,6 +526,20 @@ export function createAiMapping(deps) {
         }),
       ]),
     ];
+  }
+
+  /** The agent view: the text (in memory), the progress and the buttons. */
+  function agentView() {
+    return agentPanelNodes({
+      text: agentText,
+      expiresAt: agentExpires,
+      done: run?.crops_done ?? 0,
+      total: run?.crops_total ?? 0,
+      canWrite: deps.canWrite,
+      onCopy: (field) => void copyAgentText(field),
+      onNewText: () => void newAgentText(),
+      onCancel: () => void cancelRun(),
+    });
   }
 
   function runningView() {
@@ -757,6 +830,92 @@ export function createAiMapping(deps) {
     return { rect, target };
   }
 
+  /**
+   * Gives the chosen area to an agent: the server makes the run and returns the text once. The
+   * rows already on the map inside the area are sent as known rows (section and label only).
+   */
+  async function giveToAgent() {
+    const current = currentRect();
+    if (current.error) return setMessage(t(current.error));
+    const source = sourceOf(current.target.item);
+    const known = knownRowsIn(deps.doc(), { rect: current.rect, geo: geoOf(current.target.item) });
+    try {
+      const res = await api(`${apiBase}/agent-runs`, {
+        method: 'POST',
+        body: { source, rect: current.rect, known_rows: known },
+        signal: deps.signal,
+      });
+      run = { ...res.run, source: res.run.source ?? source };
+      rememberRun(run.id, section);
+      agentText = res.agent.instructions;
+      agentExpires = res.agent.expires_at;
+      items = [];
+      selectedId = null;
+      onMapCount = 0;
+      pollDelay = POLL_MS;
+      view = 'agent';
+      message = '';
+      estimate = null;
+      renderPanel();
+      schedulePoll(nextDelay());
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 409) {
+        await refresh();
+        if (otherRunId) adoptRun(otherRunId, null, false);
+        setMessage(t('aiRunAlreadyRunning'));
+        return;
+      }
+      setMessage(errorText(err));
+    }
+  }
+
+  /** Copies the text. On failure the field stays selected and the panel is not rebuilt. */
+  async function copyAgentText(field) {
+    const ok = await copyText(agentText ?? '', field);
+    message = ok ? t('aiAgentCopied') : t('aiCopyFailed');
+    const status = panel.querySelector('.ai-message');
+    if (status) status.textContent = message;
+    else renderPanel();
+  }
+
+  /** A new key and text for this run. The old text stops working at once. */
+  async function newAgentText() {
+    if (!run) return;
+    try {
+      const res = await api(`${apiBase}/runs/${encodeURIComponent(run.id)}/agent-key`, {
+        method: 'POST',
+        signal: deps.signal,
+      });
+      agentText = res.agent.instructions;
+      agentExpires = res.agent.expires_at;
+      view = 'agent';
+      message = t('aiNewTextDone');
+      renderPanel();
+    } catch (err) {
+      setMessage(errorText(err));
+    }
+  }
+
+  /** Opens an earlier run from the list. Its section is not known, so the whole map is used. */
+  async function openEarlier(id) {
+    try {
+      const res = await api(`${apiBase}/runs/${encodeURIComponent(id)}`, {
+        signal: deps.signal,
+      });
+      section = null;
+      area = null;
+      run = res.run;
+      if (run.status === 'running') {
+        adoptRun(run.id, null, false);
+        renderPanel();
+        return;
+      }
+      await showFinished(run);
+    } catch (err) {
+      setMessage(errorText(err));
+    }
+  }
+
   async function estimateArea() {
     const current = currentRect();
     if (current.error) return setMessage(t(current.error));
@@ -841,10 +1000,14 @@ export function createAiMapping(deps) {
       if (destroyed || run?.id !== id) return;
       run = { ...res.run, source: res.run.source ?? run.source };
       pollDelay = POLL_MS;
+      // After a reload an agent run is followed from the running view: it shows the agent view.
+      if (run.executor === 'agent' && view === 'running') view = 'agent';
       if (run.status === 'running') {
         // The picture may be moved while a run goes on: the results are checked when they load.
-        renderPanel();
-        schedulePoll(POLL_MS);
+        // The agent text is not rebuilt on each poll, so its selection stays.
+        if (view === 'agent') updateAgentProgress();
+        else renderPanel();
+        schedulePoll(nextDelay());
         return;
       }
       stopPolling();
@@ -862,6 +1025,16 @@ export function createAiMapping(deps) {
       pollDelay = Math.min(POLL_MAX_MS, pollDelay * 2);
       schedulePoll(pollDelay);
     }
+  }
+
+  /** Updates the progress line of the agent view in place. */
+  function updateAgentProgress() {
+    const node = panel.querySelector('[data-agent-progress]');
+    if (!node) return renderPanel();
+    node.textContent = t('aiAgentProgress', {
+      done: run?.crops_done ?? 0,
+      total: run?.crops_total ?? 0,
+    });
   }
 
   /** A run that has ended: its error, or its suggestions read in the browser. */
@@ -940,6 +1113,7 @@ export function createAiMapping(deps) {
     selectedId = null;
     view = 'results';
     if (finished.status === 'cancelled') message = t('aiRunCancelledNote');
+    else if (finished.error_code === 'agent_expired') message = t('aiAgentExpiredNote');
     else if (finished.status === 'stopped') message = t('aiRunStoppedNote');
     else message = '';
     renderPanel();
@@ -1339,6 +1513,7 @@ export function createAiMapping(deps) {
   function destroy() {
     destroyed = true;
     stopPolling();
+    document.removeEventListener('visibilitychange', onVisibilityChange);
     handleDrag = null;
     for (const it of items) discardItem(it);
     items = [];
@@ -1403,6 +1578,9 @@ function errorText(err) {
     if (err.status === 403) return t('aiNotEnabled');
     if (err.status === 422) return t(`aiNotAllowed_${err.details?.reason ?? 'run_limit'}`);
     if (err.status === 404) return t('aiRunGone');
+    if (err.status === 400) return t('aiBadRequest');
+    if (err.status === 409) return t('aiAgentNotRunning');
+    if (err.status === 413) return t('aiTooLarge');
   }
   return t('aiServerError');
 }

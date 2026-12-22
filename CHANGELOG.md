@@ -2,7 +2,8 @@
 
 ## 0.26.0
 
-- **AI grave mapping with Claude Code or another agent (server)**: a run can be given to an agent instead of the server. The admin gets a text with the instructions and a key for that one run, valid for 24 hours. The agent reads one crop image at a time and posts the rows it sees; the server merges them as for a server run, and the suggestions are shown for review. The agent never changes the map. No server key is needed for this, and the run costs nothing in Sigma. See `docs/ai-mapping.md`.
+- **AI grave mapping with Claude Code or another agent**: a parish can give an area to Claude Code (or another agent with a shell that can view images) instead of the server. The editor shows "Anna Claude Codelle" and a text with the instructions and a key for that one run, valid for 24 hours; the agent reads one crop image at a time and posts the rows it sees. The server merges them as for a server run and the suggestions are shown for review. The agent never changes the map. No server key is needed, the run costs nothing in Sigma, and the rows already on the map in the area are sent to the agent without names. Earlier suggestions of the graveyard are listed in the panel. The admin switch works without a server key. See `docs/ai-mapping.md`.
+- **AI row suggestions: outline**: the rough outline from the AI's rectangle and angle is used for every suggestion, from the server or an agent. The corner finder's corners are used only when it is confident and close to the rough outline; otherwise the row is marked for checking.
 - Migration `024_ai_agent_runs.sql` adds the agent columns to `ai_mapping_runs`.
 
 ## 0.25.1
