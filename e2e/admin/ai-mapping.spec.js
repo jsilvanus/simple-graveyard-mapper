@@ -645,7 +645,6 @@ test.describe.serial('editor: AI row suggestions', () => {
 
 // ---- Claude Code (agent) runs: the real server answers; the test is the agent ----------------
 
-const AGENT_SHOTS = '/mnt/project-files/plans/sigma/ai-mapping/shots';
 /** A key of the right shape that is not a real key, for the screenshots only. */
 const SHOT_KEY = `sgm_${'EXAMPLE'.repeat(6)}X`;
 
@@ -671,9 +670,9 @@ function addressOf(text) {
 
 /** Screenshot for the deliverables: deviceScaleFactor 2, the Active Users box hidden. */
 async function agentShot(page, name) {
-  mkdirSync(AGENT_SHOTS, { recursive: true });
+  mkdirSync(SHOTS, { recursive: true });
   await page.screenshot({
-    path: `${AGENT_SHOTS}/agent-${name}.png`,
+    path: `${SHOTS}/agent-${name}.png`,
     style: '.collaborative-indicator { visibility: hidden !important; }',
   });
 }
