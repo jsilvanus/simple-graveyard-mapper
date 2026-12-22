@@ -1206,7 +1206,7 @@ export function createMapRouter({ pool, storage }) {
   // Phase 3: Export to Sigma format
   // POST /map/export - Export graveyard to .sigma file
   router.post(
-    '/export',
+    `${base}/export`,
     mapRight,
     express.json({ limit: '10mb' }),
     handle(async (req, res) => {
@@ -1271,8 +1271,8 @@ export function createMapRouter({ pool, storage }) {
               return parse(work.svg);
             },
             getEditHistory: async (graveyardId, limit) => {
-              const history = await getEditHistory(client, graveyardId, limit);
-              return history || [];
+              const history = await getEditHistory(client, { graveyardId, limit });
+              return history?.edits || [];
             },
             getBackgrounds: async () => {
               // TODO: Fetch background tilesets from database
@@ -1332,7 +1332,7 @@ export function createMapRouter({ pool, storage }) {
 
   // GET /map/export-preview - Get file size estimate
   router.get(
-    '/export-preview',
+    `${base}/export-preview`,
     view,
     handle(async (req, res) => {
       await withTenant(pool, req.tenant.id, async (client) => {
