@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.30.1
+
+- **Grave direction and numbering per polygon**: a row's numbering no longer changes when its start is moved. Flip, the rotate button and the number button on the old end, and any number of steps, keep every grave line where it was and turn the numbers round; missing stored ends are read from the shape. A new row starts at its left (top) end whichever corner the drawing began at. A row drawn as several pieces numbers each piece from its own first place (`data-place-from`): the grave panel, the overlay, the start icon and the published search (`locate`) all use those places, so place 7 of a second piece is found in that piece. The layout is shared code (`src/shared/svg/graveLayout.js`, `rowGraves`, `placeRange`). Existing maps need no change; rows drawn before this version keep their stored starts.
+
 ## 0.29.0
 
 - **Magic wand drag and AI rows: a new corner finder**: the tool that finds a row's four corners inside a rough rectangle now scores whole row outlines (two long lines, dividers at grave spacing, ends) instead of finding each side alone. It works at any angle and for two rows back to back, copes with faded print and missing dividers, and uses the AI's grave count for suggested rows. On 16 hand-drawn rows kept aside for the test, 93 % of simulated drags were within 10 px (13 % before). Confident answers more than 10 px off fell from 72 % to 2 %. The corners are still always a suggestion to check. See `docs/corner-finder.md`.

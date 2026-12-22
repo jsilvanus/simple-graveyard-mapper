@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { closeOwnerPool, resetDatabase, seedGraveyard, seedTenant } from '../helpers/db.js';
 import { loginAs } from '../helpers/auth.js';
+import { publishMap } from '../helpers/maps.js';
 
 const MAP = '/admin/#/t/example/g/main/map';
 
@@ -108,5 +109,61 @@ test.describe.serial('grave row corner editing and entry/headstone line visibili
     await expect(panel).toContainText('l-B-1');
     await panel.getByLabel('Rivin numero').fill('2');
     await panel.getByLabel('Rivin numero').press('Tab');
+  });
+  test('a row with two pieces numbers each piece from its own first place', async ({ page }) => {
+    // Two pieces of one line: the first numbers 1..6, the second starts at place 7.
+    const twoPieces = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 120" data-sigma-schema="1">
+  <title>Two pieces of one line</title>
+  <g data-layer="sections" data-name="Sections" data-visible-default="true" data-sort="0">
+    <polygon id="s-A" data-kind="section" data-section="A" points="0,0 200,0 200,120 0,120"/>
+  </g>
+  <g data-layer="lines" data-name="Lines" data-visible-default="true" data-sort="1">
+    <polygon id="l-A-1-single" data-kind="line" data-section="A" data-line="1" data-side="single" data-start="3" data-end="1" data-grave-count="6" points="0,0 60,0 60,10 0,10"/>
+    <polygon id="l-A-1-second" data-kind="line" data-section="A" data-line="1" data-side="single" data-start="3" data-end="1" data-place-from="7" data-grave-count="4" points="100,0 140,0 140,10 100,10"/>
+  </g>
+  <g data-layer="graves" data-name="Graves" data-visible-default="false" data-sort="2"/>
+</svg>`;
+    await loginAs(page, 'dev-admin');
+    // The advanced row mode shows the pieces section of the row panel.
+    await page.addInitScript(() => localStorage.setItem('sigma-row-mode', 'advanced'));
+    await publishMap(page.context().request, { svg: twoPieces, note: 'two pieces e2e' });
+
+    await page.goto(MAP);
+    const canvas = page.locator('svg.canvas');
+    await expect(canvas).toBeVisible();
+    await page.getByRole('button', { name: 'Valitse (V)' }).click();
+
+    // Select the second piece by clicking its middle.
+    const second = page.locator('.layers [id="l-A-1-second"]');
+    await expect(second).toHaveCount(1);
+    const box = await second.boundingBox();
+    await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+
+    const panel = page.getByRole('complementary', { name: 'Valittu' });
+    await expect(panel).toContainText('l-A-1-second');
+    // Its own numbers: the overlay labels and the grave panel both read 7..10.
+    await expect(page.locator('.overlay .grave-number')).toHaveText(['7', '8', '9', '10']);
+    await expect(panel.locator('.grave-item label')).toHaveCount(4);
+    await expect(panel.locator('.grave-item label').first()).toContainText('Paikka 7:');
+    // One start icon per edge of the row, each showing the row's first place.
+    await expect(page.locator('.overlay [data-grave-start-side] text')).toHaveText([
+      '7',
+      '7',
+      '7',
+      '7',
+    ]);
+
+    // Changing its first place moves its numbers.
+    const current = panel.locator('.row-piece.current');
+    await current.getByLabel('Paikat alkaen').fill('12');
+    await current.getByLabel('Paikat alkaen').press('Tab');
+    await expect(page.locator('.overlay .grave-number')).toHaveText(['12', '13', '14', '15']);
+    await expect(panel.locator('.grave-item label').first()).toContainText('Paikka 12:');
+    await expect(page.locator('.overlay [data-grave-start-side] text')).toHaveText([
+      '12',
+      '12',
+      '12',
+      '12',
+    ]);
   });
 });
