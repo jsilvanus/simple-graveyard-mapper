@@ -88,3 +88,34 @@ test('a stored row end pair is kept when the row is stretched through square', (
   repairDocument(doc);
   assert.deepEqual([row.getAttribute('data-start'), row.getAttribute('data-end')], stored);
 });
+
+test('background items under <svg> move into the background layer', () => {
+  const doc = parse(
+    '<svg data-sigma-schema="1" viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg">' +
+      '<g data-layer="background" data-sort="0" data-visible-default="true"/>' +
+      '<g data-layer="graves" data-sort="3" data-visible-default="true"/>' +
+      '<g data-dx="30" data-dy="40" data-scale="2" data-tileset="t-1" data-opacity="0.6" id="bg-2"/>' +
+      '</svg>',
+  );
+  const { changes } = repairDocument(doc);
+  const root = doc.documentElement;
+  const layer = [...root.childNodes].find((n) => n.getAttribute?.('data-layer') === 'background');
+  assert.equal(layer.childNodes.length, 1);
+  assert.equal(layer.firstChild.getAttribute('id'), 'bg-2');
+  assert.equal(layer.firstChild.getAttribute('data-tileset'), 't-1');
+  assert.ok(changes.some((c) => c.message.includes('background')));
+});
+
+test('a legacy background layer with its own asset becomes an item', () => {
+  const doc = parse(
+    '<svg data-sigma-schema="1" viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg">' +
+      '<g data-asset="a-1" data-dx="0" data-dy="0" data-layer="background" data-scale="1" data-visible-default="true"/>' +
+      '</svg>',
+  );
+  repairDocument(doc);
+  const layer = doc.documentElement.firstChild;
+  assert.equal(layer.getAttribute('data-asset'), null);
+  assert.equal(layer.childNodes.length, 1);
+  assert.equal(layer.firstChild.getAttribute('data-asset'), 'a-1');
+  assert.equal(layer.firstChild.getAttribute('id'), 'bg');
+});

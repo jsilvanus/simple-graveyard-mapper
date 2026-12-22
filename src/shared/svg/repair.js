@@ -1,7 +1,7 @@
 import { numberTokens } from './numbers.js';
 import { DRAWN_ELEMENTS, KIND_LAYER } from './schema.js';
 import { ensureLayer } from './layers.js';
-import { planGroupTransform } from './transform.js';
+import { isBackgroundItem, planGroupTransform } from './transform.js';
 import { attr, walkElements } from './xml.js';
 
 const INDEX = /^(?:0|[1-9]\d*)$/;
@@ -66,6 +66,12 @@ export function repairDocument(doc) {
       message: `${kind === 'road' ? 'Road' : 'Pathway'} moved from outside any layer into "${KIND_LAYER[kind]}".`,
     });
   }
+
+  // Background pictures and tilesets belong inside the background layer. An
+  // older replay appended them directly under <svg>, and a legacy background
+  // layer carried its own asset instead of an item. The editor draws only the
+  // items inside the layer, so those pictures vanished on reload.
+  repairBackground(doc, changes);
 
   // Shapes without an id get one, so they can be found, focused and removed.
   for (const el of all) {
@@ -174,4 +180,48 @@ function shapeEnds(numbers) {
   const second = len(1) + len(3);
   const tolerance = Math.max(1, first, second) * 1e-9;
   return first <= second + tolerance ? { start: 0, end: 2 } : { start: 1, end: 3 };
+}
+
+const BG_ITEM_ATTRS = ['data-asset', 'data-tileset', 'data-name', 'data-dx', 'data-dy', 'data-scale', 'data-opacity'];
+
+/** Moves background items into the background layer and migrates a legacy layer. */
+function repairBackground(doc, changes) {
+  const root = doc.documentElement;
+  const direct = [...root.childNodes].filter((n) => n.nodeType === 1);
+  const strays = direct.filter(
+    (el) => el.nodeName === 'g' && attr(el, 'data-layer') === null && isBackgroundItem(el),
+  );
+  const layer =
+    strays.length > 0
+      ? ensureLayer(doc, 'background')
+      : direct.find((el) => attr(el, 'data-layer') === 'background');
+  if (!layer) return;
+
+  const hasItems = [...layer.childNodes].some((n) => n.nodeType === 1 && n.nodeName === 'g');
+  if (!hasItems && (attr(layer, 'data-asset') !== null || attr(layer, 'data-tileset') !== null)) {
+    const taken = new Set([...walkElements(root)].map((el) => attr(el, 'id')));
+    let id = 'bg';
+    for (let n = 2; taken.has(id); n++) id = `bg-legacy-${n}`;
+    const item = doc.createElementNS(root.namespaceURI, 'g');
+    item.setAttribute('id', id);
+    for (const name of BG_ITEM_ATTRS) {
+      const value = attr(layer, name);
+      if (value !== null) {
+        item.setAttribute(name, value);
+        layer.removeAttribute(name);
+      }
+    }
+    layer.appendChild(item);
+    changes.push({ rule: 2, id, message: 'Background picture moved out of the layer into an item of its own.' });
+  }
+
+  for (const el of strays) {
+    root.removeChild(el);
+    layer.appendChild(el);
+    changes.push({
+      rule: 2,
+      id: attr(el, 'id') ?? undefined,
+      message: 'Background picture moved from outside any layer into "background".',
+    });
+  }
 }
