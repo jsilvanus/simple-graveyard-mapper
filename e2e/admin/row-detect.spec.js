@@ -154,6 +154,9 @@ test.describe.serial('editor: save and detect graves from the row form', () => {
   });
 
   test('magic wand drag draws a rectangle and proposes the row corners', async ({ page }) => {
+    // Desktop size: on the phone size the presence panel can cover the map's lower right,
+    // and the drag would end on that panel instead of the canvas.
+    await page.setViewportSize({ width: 1280, height: 900 });
     await loginAs(page, 'dev-admin');
     await publishFixture(page);
     await page.goto(MAP);
