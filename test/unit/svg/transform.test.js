@@ -64,3 +64,34 @@ test('shapes without an id get one and duplicates are renamed without losing eit
   assert.deepEqual(ids, ['polygon-1', 'x', 'x-2']);
   assert.ok(serialize(d).includes('points="5,5 6,5 6,6"'));
 });
+
+test('a transform on a background item is folded into its placement and the picture stays put', () => {
+  const d = doc(
+    '<g id="bg" data-asset="a1" data-dx="5" data-dy="5" data-scale="2" transform="translate(10 20) scale(0.5)"><path d="M0 0 L8 0"/></g>',
+  );
+  repairDocument(d);
+  const item = d.getElementsByTagName('g')[1];
+  assert.equal(item.getAttribute('transform'), null);
+  assert.equal(item.getAttribute('data-scale'), '1');
+  assert.equal(item.getAttribute('data-dx'), '12.5');
+  assert.equal(item.getAttribute('data-dy'), '22.5');
+  // The child keeps its own coordinates: it is drawn at the same spot as before.
+  assert.equal(d.getElementsByTagName('path')[0].getAttribute('d'), 'M0 0 L8 0');
+});
+
+test('a transform on the background layer moves each item placement', () => {
+  const d = doc('<g id="bg-1" data-asset="a1" data-dx="0" data-dy="0"/>');
+  d.getElementsByTagName('g')[0].setAttribute('data-layer', 'background');
+  d.getElementsByTagName('g')[0].setAttribute('transform', 'translate(3 4)');
+  repairDocument(d);
+  const item = d.getElementsByTagName('g')[1];
+  assert.equal(item.getAttribute('data-dx'), '3');
+  assert.equal(item.getAttribute('data-dy'), '4');
+  assert.equal(item.getAttribute('data-scale'), '1');
+});
+
+test('a rotated background is refused and left for review', () => {
+  const d = doc('<g id="bg" data-asset="a1" transform="rotate(10)"><path d="M0 0"/></g>');
+  repairDocument(d);
+  assert.equal(d.getElementsByTagName('g')[1].getAttribute('transform'), 'rotate(10)');
+});

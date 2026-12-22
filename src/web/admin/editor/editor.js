@@ -4486,6 +4486,12 @@ export function mountEditor(container, ctx) {
     renderRight();
   }
 
+  /** The save-failed message, with the server's reason when it gave one. */
+  function saveErrorText(error) {
+    const reason = error?.message ? String(error.message) : '';
+    return reason ? `${t('saveError')} ${reason}` : t('saveError');
+  }
+
   function updateStatus() {
     const vp = canvas.viewport;
     const unsaved = autosave?.hasUnsaved ? t('unsaved') : '';
@@ -4495,7 +4501,7 @@ export function mountEditor(container, ctx) {
           dirty: unsaved,
           saving: t('saving'),
           conflict: t('conflictTitle'),
-          error: t('saveError'),
+          error: saveErrorText(autosave.lastError),
         }[autosave.status] ?? '')
       : '';
 

@@ -153,8 +153,29 @@ const COORD_ATTRS = ['x', 'y', 'cx', 'cy', 'x1', 'y1', 'x2', 'y2', 'd', 'r', 'po
 export function planGroupTransform(group) {
   const m = parseTransform(attr(group, 'transform'));
   if (!m) return { ok: false, reason: 'unsupported transform' };
-  const edits = [];
   const fail = (reason) => ({ ok: false, reason });
+
+  // Background items are drawn from data-dx / data-dy / data-scale, so their
+  // transform is folded into those values and their children are left alone.
+  // Their picture then stays exactly where and as large as it was.
+  if (attr(group, 'data-layer') === 'background') {
+    const edits = [];
+    for (const child of childElementsOf(group)) {
+      if (!isBackgroundItem(child)) return fail('background layer holds a non-background child');
+      const planned = planBackgroundItem(child, m);
+      if (!planned.ok) return planned;
+      edits.push(...planned.edits);
+    }
+    edits.push({ el: group, name: 'transform', value: null });
+    return { ok: true, edits };
+  }
+  if (isBackgroundItem(group)) {
+    const planned = planBackgroundItem(group, m);
+    if (!planned.ok) return planned;
+    return { ok: true, edits: [...planned.edits, { el: group, name: 'transform', value: null }] };
+  }
+
+  const edits = [];
   for (const el of walkElements(group)) {
     if (el.nodeName === 'g' && attr(el, 'transform') !== null) return fail('nested transform');
     const set = (name, value) => edits.push({ el, name, value });
@@ -249,4 +270,46 @@ function mapCurves(value, m) {
     return out;
   }
   return value;
+}
+
+function childElementsOf(el) {
+  return [...el.childNodes].filter((node) => node.nodeType === 1);
+}
+
+/** A group that the editor draws as a background picture or tileset. */
+function isBackgroundItem(el) {
+  if (el.nodeName !== 'g') return false;
+  const id = attr(el, 'id') ?? '';
+  return (
+    ['data-asset', 'data-tileset', 'data-dx', 'data-dy', 'data-scale', 'data-role'].some(
+      (name) => attr(el, name) !== null,
+    ) ||
+    id === 'bg' ||
+    id.startsWith('bg-')
+  );
+}
+
+/**
+ * Folds a transform into a background item's own placement. The editor draws
+ * the item as translate(dx dy) scale(scale), so the result is that placement
+ * composed with the transform. Only uniform scale and translation can be
+ * represented this way.
+ */
+function planBackgroundItem(el, m) {
+  const scale = Number(attr(el, 'data-scale') ?? 1);
+  const dx = Number(attr(el, 'data-dx') ?? 0);
+  const dy = Number(attr(el, 'data-dy') ?? 0);
+  const [a, b, c, d, e, f] = multiply(m, [scale, 0, 0, scale, dx, dy]);
+  const eps = 1e-9;
+  if (Math.abs(b) > eps || Math.abs(c) > eps || Math.abs(a - d) > eps) {
+    return { ok: false, reason: 'background is rotated or skewed' };
+  }
+  return {
+    ok: true,
+    edits: [
+      { el, name: 'data-scale', value: formatNumber(a) },
+      { el, name: 'data-dx', value: formatNumber(e) },
+      { el, name: 'data-dy', value: formatNumber(f) },
+    ],
+  };
 }

@@ -86,3 +86,21 @@ test('a draft with all four check-page errors can be repaired, cleaned and publi
   });
   assert.equal(result.version.version_no, 1);
 });
+
+test('a stored transform on a background group no longer blocks a save and keeps the picture', async () => {
+  const { prepareSvg } = await import('../../../src/server/maps/documents.js');
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" data-sigma-schema="1">
+  <g data-layer="sections" data-name="Sections" data-visible-default="true" data-sort="1">
+    <g transform="translate(10 20) scale(2)">
+      <path id="bg-1" data-kind="section" data-section="1" d="M0 0 L50 0 L50 40 L0 40 Z"/>
+    </g>
+  </g>
+  <g data-layer="lines" data-name="Lines" data-visible-default="true" data-sort="2" transform=""/>
+</svg>`;
+  // Before the fix this threw "disallowed content" from the strict allowlist.
+  const prepared = prepareSvg(svg);
+  assert.equal(prepared.validation.errors.length, 0);
+  const bg = prepared.doc.getElementsByTagName('path')[0];
+  assert.equal(bg.getAttribute('d'), 'M 10 20 L 110 20 L 110 100 L 10 100 Z');
+  assert.equal(prepared.text.includes('transform'), false);
+});

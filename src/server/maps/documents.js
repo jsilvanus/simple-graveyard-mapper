@@ -46,8 +46,10 @@ export function rethrowSvgError(err) {
 export function prepareSvg(svgText) {
   try {
     const doc = parse(svgText);
-    sanitize(doc, { mode: 'strict' });
+    // Repair first: the strict allowlist refuses a transform, so a stored
+    // group transform must be folded away before the save is checked.
     const { changes: repairs } = repairDocument(doc);
+    sanitize(doc, { mode: 'strict' });
     return { doc, text: serialize(doc), validation: validate(doc), repairs };
   } catch (err) {
     return rethrowSvgError(err);
