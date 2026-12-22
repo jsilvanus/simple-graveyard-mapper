@@ -17,6 +17,7 @@ export const SETTING_FIELDS = [
   'grave_data_request_en',
   'mcp_enabled',
   'public_base_url',
+  'ai_mapping_enabled',
 ];
 
 /** @param {unknown} value blank strings become null */
@@ -77,6 +78,7 @@ export const tdmSettingsPatchSchema = z
     grave_data_request_en: textField,
     mcp_enabled: z.boolean(),
     public_base_url: publicBaseUrlField,
+    ai_mapping_enabled: z.boolean(),
   })
   .partial()
   .refine((body) => SETTING_FIELDS.some((field) => body[field] !== undefined), {
