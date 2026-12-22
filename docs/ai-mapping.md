@@ -75,6 +75,62 @@ unknown (`graves` is null).
 - Suggestions are emptied after 90 days by the daily retention job. The run and
   its cost stay, so the monthly limit still counts them.
 
+## With Claude Code or another agent
+
+A run can also be given to an agent: Claude Code, or another agent with a shell
+that can view images. It needs no key on the server, no sign-in and no installed
+connector. The admin gets one text and gives it to the agent.
+
+1. The mapper chooses a section or draws an area and presses "Give to Claude
+   Code" (`POST .../ai-mapping/agent-runs`). The server plans the crops as for a
+   server run (at most 200 crops) and returns the text once.
+2. The agent works through the run with four calls under `/api/agent/t/:tenant/g/:graveyard/runs/:id`:
+   the run's status, one crop image (PNG), the known rows that meet the crop, and
+   its answer (`PUT .../crops/:n`). The answer is checked as for a server run.
+   A blank crop is answered by the server with `204` and no rows.
+3. When every crop has an answer the run is `done`, the key stops working, and the
+   suggestions are shown for review. The agent never changes the map.
+
+### What leaves the server, and to whom
+
+- The agent's own provider receives the crop images and the text, through the
+  agent's own account: the agent app of the person who pastes the text (for
+  example Claude Code). Sigma sends nothing to a model for an agent run. Its
+  provider and retention terms apply to that account, not to Sigma.
+- The text carries the run's address and key. The known rows are sent to the
+  agent in the crop's pixels, with section and label only, never names.
+- The printed names on the map are part of the images and go to the agent with
+  them. The admin page asks the mapper to check the map first.
+
+### The key
+
+- One key per run, of the form `sgm_` and 32 random bytes. Only its SHA-256 is
+  stored. It is shown once in the text, is never in a URL, a log, the audit or an
+  error, and is compared in constant time.
+- It is valid for 24 hours. A new key and text for a running run (`POST
+.../runs/:id/agent-key`) replace the old key at once; use this for a lost text.
+- Cancel ends the run and its key, and keeps the suggestions found. When the key
+  expires the run is `stopped` with `agent_expired` if some crop was answered, and
+  `failed` with the same code when none was. Its suggestions are kept.
+- Every agent request is refused with the same `401` (wrong or old key, another
+  run, graveyard or tenant, a cancelled run, switch off, or expiry). The agent
+  routes read no cookie, allow no cross-origin use, send `Cache-Control: no-store`
+  and allow 120 requests a minute per address.
+- Agent runs are counted in the audit as `ai.mapping.start` (with
+  `executor: 'agent'`) and `ai.mapping.finish`; a new key is `ai.mapping.agent_key`.
+  The audit is written under the person who created the run.
+
+### Gates
+
+| Gate                                       | Refusal                              |
+| ------------------------------------------ | ------------------------------------ |
+| Tenant switch `ai_mapping_enabled`         | `403` to create, `401` for the agent |
+| Right `map` on the graveyard (create, key) | `403`                                |
+| Server key `ANTHROPIC_API_KEY`             | not needed                           |
+
+The agent's text is made by `src/server/ai/agentInstructions.js`; its rules are the
+same as the API prompt's (`SHARED_RULES` in `src/server/ai/prompt.js`).
+
 ## Audit
 
 `ai.mapping.start` is written when a run is created (crops, estimated cost,
@@ -88,3 +144,5 @@ allow an underscore in the first segment.
 - `src/server/ai/crops.js`, `prompt.js`, `claude.js`, `merge.js`, `runs.js`
 - `src/server/routes/aiMapping.js` (API), `src/web/admin/pages/aiMapping.js` (admin switch)
 - `migrations/023_ai_mapping.sql` (tenant switch and `ai_mapping_runs`, row-level security forced)
+- `migrations/024_ai_agent_runs.sql` (agent columns on `ai_mapping_runs`)
+- `src/server/ai/agent.js`, `agentRuns.js`, `agentInstructions.js`, `src/server/routes/agent.js` (agent)

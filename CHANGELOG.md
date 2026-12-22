@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.26.0
+
+- **AI grave mapping with Claude Code or another agent (server)**: a run can be given to an agent instead of the server. The admin gets a text with the instructions and a key for that one run, valid for 24 hours. The agent reads one crop image at a time and posts the rows it sees; the server merges them as for a server run, and the suggestions are shown for review. The agent never changes the map. No server key is needed for this, and the run costs nothing in Sigma. See `docs/ai-mapping.md`.
+- Migration `024_ai_agent_runs.sql` adds the agent columns to `ai_mapping_runs`.
+
 ## 0.25.1
 
 - **Editor: AI row suggestions, corners**: a corner dragged on a suggested row is kept. The row is measured again after the drag, and a measurement that finishes late, or a recount while the row is measured, no longer puts the old corners back. A suggestion is not accepted until its measurement is done, and a failed measurement leaves the row usable and marked for checking.
