@@ -60,7 +60,10 @@ export function prepareSvg(svgText) {
  */
 export function inspectStored(svgText) {
   const doc = parse(svgText);
-  return { doc, validation: validate(doc) };
+  // Stored drafts from before the repair rules still get their fixes applied
+  // here, so the check page and publish see the same document.
+  const { changes: repairs } = repairDocument(doc);
+  return { doc, validation: validate(doc), repairs };
 }
 
 /** @param {string} text @returns {string} lowercase hex SHA-256 */
