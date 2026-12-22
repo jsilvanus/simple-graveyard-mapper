@@ -98,10 +98,22 @@ export function repairDocument(doc) {
     const id = attr(el, 'id') ?? undefined;
     const n = Math.floor(numberTokens(attr(el, 'points')).length / 2);
     if (n < 3) continue;
-    const start = index(attr(el, 'data-start'));
-    const end = index(attr(el, 'data-end'));
-    const validStart = start !== null && start < n ? start : 0;
-    let validEnd = end !== null && end < n && end !== validStart ? end : null;
+    const rawStart = attr(el, 'data-start');
+    const rawEnd = attr(el, 'data-end');
+    const start = index(rawStart);
+    const end = index(rawEnd);
+    // A row with no stored ends gets the ends its shape implies, and they are
+    // stored from now on, so its grave direction no longer depends on its size.
+    const derived =
+      rawStart === null && rawEnd === null && n === 4
+        ? shapeEnds(numberTokens(attr(el, 'points')))
+        : null;
+    const validStart = derived ? derived.start : start !== null && start < n ? start : 0;
+    let validEnd = derived
+      ? derived.end
+      : end !== null && end < n && end !== validStart
+        ? end
+        : null;
     if (validEnd === null) validEnd = (validStart + Math.floor(n / 2)) % n;
     if (validStart !== start || validEnd !== end) {
       el.setAttribute('data-start', String(validStart));
@@ -109,7 +121,9 @@ export function repairDocument(doc) {
       changes.push({
         rule: 5,
         id,
-        message: 'Row start and end edges were out of range or equal; they were reset.',
+        message: derived
+          ? 'Row had no start and end edges; they were set from its shape.'
+          : 'Row start and end edges were out of range or equal; they were reset.',
       });
     }
     for (const name of ['data-headstone-edge', 'data-entry-edge']) {
@@ -126,4 +140,21 @@ export function repairDocument(doc) {
 function index(value) {
   if (value === null || !INDEX.test(value)) return null;
   return Number(value);
+}
+
+/**
+ * The ends a four-sided row implies from its shape: the shorter opposite pair
+ * of edges, so that grave strips run along the row's long axis. A tie gives
+ * edges 0 and 2, the same default as before.
+ */
+function shapeEnds(numbers) {
+  const pts = [];
+  for (let i = 0; i + 1 < numbers.length && pts.length < 4; i += 2) {
+    pts.push({ x: numbers[i], y: numbers[i + 1] });
+  }
+  const len = (i) => Math.hypot(pts[(i + 1) % 4].x - pts[i].x, pts[(i + 1) % 4].y - pts[i].y);
+  const first = len(0) + len(2);
+  const second = len(1) + len(3);
+  const tolerance = Math.max(1, first, second) * 1e-9;
+  return first <= second + tolerance ? { start: 0, end: 2 } : { start: 1, end: 3 };
 }
