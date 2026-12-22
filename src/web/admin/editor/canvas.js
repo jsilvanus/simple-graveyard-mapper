@@ -129,6 +129,15 @@ export function createCanvas(host, handlers = {}) {
     handlers.onPointerDown?.(e, v, /** @type {Element | null} */ (e.target));
   });
 
+  // Middle-button drag pans the map. Browsers start autoscroll on a middle
+  // mousedown, which cancels the pointer stream, so suppress that default here.
+  svg.addEventListener('mousedown', (e) => {
+    if (e.button === 1) e.preventDefault();
+  });
+  svg.addEventListener('auxclick', (e) => {
+    if (e.button === 1) e.preventDefault();
+  });
+
   svg.addEventListener('pointermove', (e) => {
     const { sx, sy } = local(e);
     if (e.pointerType === 'touch' && touches.has(e.pointerId)) {

@@ -768,7 +768,7 @@ export async function getEditHistory(client, { graveyardId, limit = 50, offset =
     `SELECT COUNT(*) as total FROM graveyard_edit_log WHERE graveyard_id = $1
      UNION ALL
      SELECT COUNT(*) FROM graveyard_edit_archive WHERE graveyard_id = $1`,
-    [graveyardId, graveyardId],
+    [graveyardId],
   );
   const totalCount = countRows.reduce((sum, row) => sum + parseInt(row.total), 0);
 
