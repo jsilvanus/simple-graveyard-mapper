@@ -18,6 +18,11 @@ export function api(path, { method = 'GET', body, form, signal } = {}) {
   return requestJson(url, { method, body: form ?? body, signal });
 }
 
+/** @param {string} path relative to the admin API root, no leading slash @returns {string} absolute URL */
+export function apiUrl(path) {
+  return new URL(path, new URL(BASE, location.href)).toString();
+}
+
 /** @param {string} tenant @param {string} graveyard @returns {string} map API prefix */
 export function mapPath(tenant, graveyard) {
   return `t/${encodeURIComponent(tenant)}/g/${encodeURIComponent(graveyard)}/`;
