@@ -841,6 +841,20 @@ export function setBackgroundCommand(doc, changes) {
   return setAttributesCommand(doc, { layer: 'background' }, changes, 'Taustakuva');
 }
 
+/** Attributes that place a background item on the map (position and size). */
+export const BG_PLACEMENT_ATTRS = ['data-dx', 'data-dy', 'data-scale'];
+
+/**
+ * Thrown when a placement change is asked for while the background's move lock
+ * is on. The lock is lifted by the user first; no edit path may skip it.
+ */
+export class BackgroundMoveLockedError extends Error {
+  constructor() {
+    super('The background is move-locked');
+    this.name = 'BackgroundMoveLockedError';
+  }
+}
+
 const BG_ITEM_ATTRS = [
   'data-name',
   'data-asset',
@@ -982,7 +996,10 @@ export function addBackgroundItemCommand(doc, attrs) {
  * @param {Record<string, string | null>} changes
  * @returns {Command}
  */
-export function updateBackgroundItemCommand(doc, itemId, changes, mergeKey) {
+export function updateBackgroundItemCommand(doc, itemId, changes, mergeKey, options = {}) {
+  if (options.moveLocked && Object.keys(changes).some((k) => BG_PLACEMENT_ATTRS.includes(k))) {
+    throw new BackgroundMoveLockedError();
+  }
   const ref = itemId === null ? { layer: 'background' } : itemId;
   return setAttributesCommand(doc, ref, changes, 'Taustakuva', mergeKey);
 }
