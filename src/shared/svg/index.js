@@ -31,6 +31,8 @@ export {
   parsePathCommands,
 } from './geometry.js';
 export { parseGraveCode, formatGraveCode } from './graveCode.js';
+export { getGraveLayout, loadGraveWidthsFromRow, rowGraves } from './graveLayout.js';
+export { placeRange } from './placeRange.js';
 export { diff } from './diff.js';
 export { importSvgMap, legacyImport, preserveBackgroundLayer } from './legacy.js';
 export { publicView } from './publicView.js';
