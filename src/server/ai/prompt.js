@@ -29,12 +29,12 @@ For each row give:
 - corners: four points [x, y] in absolute pixels of THIS image, origin at the top left. They are the four corners of the row's printed outline, on the middle of its outer printed lines, where those lines meet, in order around the row (either direction, any starting corner). Follow each printed line; a leaning row gets four corners on its own lines, never an upright box around it. The long sides need not be parallel. Do not include the label.
 - graves: the number of cells, counted cell by cell. Count only whole cells in view. Do not guess it from the numbers.
 - label: the printed row label without the word for row (for example 13, 14A or XII), or null when no label is printed on this row in this image.
-- number_low, number_high: the smallest and the largest printed grave number, or null.
+- number_low, number_high: the smallest and the largest printed grave number of the whole cells you counted, or null. A number in a cell that is cut off or only partly in view is not used.
 - first_grave: the end of the row where the smallest number is: left, right, top, bottom or unknown. For a row that leans up to 45 degrees from horizontal, the ends are left and right; for a steeper row they are top and bottom.
 - certainty: high, medium or low.
 - cut_off: true when the row continues past the edge of the image. A row whose end line lies exactly on the edge of the image is not cut off.
 
-A row cut off by the edge: report only its visible part, and only when at least two whole cells show and that part still has four sides. Otherwise leave it out; the neighbouring image has it.
+A row cut off by the edge: report its visible part when at least two whole cells show and that part still has four sides. Report it in every image where it meets this rule; the server joins the pieces. A row cut along its length (the edge runs along the row, so only a thin strip shows) is left out.
 
 Paths, trees, buildings, section borders and empty areas are not rows. An image with no rows gives an empty list.
 

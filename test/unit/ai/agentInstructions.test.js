@@ -4,7 +4,7 @@ import { describe, it } from 'node:test';
 import { agentInstructions } from '../../../src/server/ai/agentInstructions.js';
 import { answerSchema, checkRows, SHARED_RULES, SYSTEM } from '../../../src/server/ai/prompt.js';
 
-const DIGEST_V2 = '62fb236ff1920b3497d9f9ffc94205c18e2a902ee7ac9c139e1f528b0f6ad39f';
+const DIGEST_V2 = '436e46ac36ad84adf1e7de361bee785f1830ab163a4e1a2aee42b6802fe363b0';
 const KEY = `sgm_${'A'.repeat(43)}`;
 const RUN_ID = '0b6e6f5a-1c2d-4e3f-8a9b-0c1d2e3f4a5b';
 const text = agentInstructions({
@@ -19,7 +19,7 @@ const text = agentInstructions({
 const flat = text.replace(/\s+/g, ' ');
 
 describe('the API prompt', () => {
-  it('has the shared rules of PROMPT_VERSION 2 (digest of the C4 rules)', () => {
+  it('has the shared rules of PROMPT_VERSION 2 (digest of the C6 rules)', () => {
     const digest = createHash('sha256').update(SYSTEM).digest('hex');
     assert.equal(digest, DIGEST_V2);
   });
@@ -89,9 +89,10 @@ describe('agent instructions', () => {
   });
 
   it('tells the agent to skip known rows by overlap or by strip and label, and to name a misplaced one', () => {
-    assert.ok(flat.includes('overlaps a known outline by more than about half'));
+    assert.ok(flat.includes('covers more than about half of the row you see'));
     assert.ok(flat.includes('same strip with the same label nearby'));
-    assert.ok(flat.includes('Name a clearly misplaced known outline'));
+    assert.ok(flat.includes('Do not post a corrected outline for a misplaced known row'));
+    assert.ok(flat.includes('name it in the final summary'));
     assert.doesNotMatch(flat, /count differs|different count|differing count|count differs/);
   });
 
@@ -105,6 +106,31 @@ describe('agent instructions', () => {
     assert.ok(flat.includes('four sides'));
     assert.ok(SHARED_RULES.includes('at least two whole cells'));
     assert.ok(SHARED_RULES.includes('exactly on the edge of the image is not cut off'));
+  });
+
+  it('says a row in every crop where it shows by the two-cell rule, with no "leave it out" of a second crop', () => {
+    assert.ok(SHARED_RULES.includes('Report it in every image where it meets this rule'));
+    assert.ok(flat.includes('is reported in each crop where it meets the two-cell rule'));
+    assert.doesNotMatch(
+      flat,
+      /report a row twice|the neighbouring image has it|only its visible part/,
+    );
+  });
+
+  it('has one rule for partial rows: report at the two-cell rule, leave out rows cut along their length', () => {
+    assert.ok(SHARED_RULES.includes('A row cut along its length'));
+    assert.ok(SHARED_RULES.includes('is left out'));
+    assert.doesNotMatch(flat, /rather than leaving them out/);
+    assert.ok(flat.includes('when they meet the two-cell rule'));
+  });
+
+  it('asks the agent to fit lines to the pixels for corners, when it can', () => {
+    assert.ok(flat.includes('fit a straight line to the dark pixels along each side'));
+  });
+
+  it('uses the sigma-crops folder by name, never "scratch folder"', () => {
+    assert.ok(!text.includes('scratch folder'));
+    assert.ok(text.includes('Save the script once into the `sigma-crops` folder:'));
   });
 
   it('gives the label rule (null when not printed in this image) and the first_grave angle', () => {

@@ -5,7 +5,7 @@
  */
 import { SHARED_RULES } from './prompt.js';
 
-/** A small Pillow script the agent saves into the scratch folder and runs per crop. */
+/** A small Pillow script the agent saves into the sigma-crops folder and runs per crop. */
 const DRAW_SCRIPT = `import json, sys
 from PIL import Image, ImageDraw
 
@@ -120,9 +120,9 @@ curl -s -X PUT -H @sigma-crops/auth.txt -H "Content-Type: application/json" \\
    because call 1 gives the new \`next\`. If it is 409, stop (see the rules for you).
 3. Open the image yourself at full size. Look at every grave row; do not guess a count.
 4. Call 3. Skip a row you see when it is already among the known rows: its outline
-   overlaps a known outline by more than about half, or it lies on the same strip with the
-   same label nearby. Name a clearly misplaced known outline in the final summary. Write
-   the other rows as JSON.
+   covers more than about half of the row you see, or it lies on the same strip with the
+   same label nearby. Do not post a corrected outline for a misplaced known row: name it in
+   the final summary instead. Write the other rows as JSON.
 5. Check the rows (see below), then send the JSON with call 4.
 6. Take \`next\` and \`finished\` from the reply of call 4. If not finished, repeat from
    step 2 with \`next\`.
@@ -136,7 +136,7 @@ over the image. The script below needs Python with Pillow. Check it with \`pytho
 \`pip install pillow\`. If Pillow cannot be installed, check the corners against the enlarged
 picture you read instead.
 
-Save the script once into the scratch folder:
+Save the script once into the \`sigma-crops\` folder:
 
 \`\`\`
 cat > sigma-crops/draw.py <<'EOF'
@@ -157,8 +157,9 @@ Corners and all coordinates are in this crop's pixels: the top left of the image
 [0, 0]. A corner may lie a little outside the image (up to 5 pixels); further out, the row
 is dropped. A row that continues past the edge of the crop ends at that edge: its corners
 lie on the edge and it has \`"cut_off": true\`. A row whose end line lies exactly on the edge of
-the crop is not cut off. Do not report a row twice because it shows in two crops; the server
-joins rows seen in neighbouring crops.
+the crop is not cut off. A row that shows in two crops is reported in each crop where it meets
+the two-cell rule; the server joins the pieces. Do not leave it out of a crop because the
+neighbouring crop has it.
 
 ## Rules for this job
 
@@ -167,7 +168,8 @@ and stepped rows, and strips were split or joined wrongly.
 
 - One strip of cells is one row, even when one line in it is thicker than the others.
 - Two strips with a gap or a step between them are two rows.
-- Report partial, short and stepped rows too. Give them certainty low rather than leaving them out.
+- Report partial, short and stepped rows too, when they meet the two-cell rule. Give them certainty low.
+- Corners: first place the four corners by eye. If you have the tools, fit a straight line to the dark pixels along each side and take each corner where the fitted lines of neighbouring sides cross. This is better than the eye alone.
 - When cells are hard to count, zoom in: crop and enlarge the PNG with a tool you have
   (for example Python with Pillow, or ImageMagick if it is installed), and read the
   enlarged picture. Give the corners in the original image's pixels, not the enlarged ones.
