@@ -250,6 +250,7 @@ describe('settings validation', () => {
       grave_data_request_en: null,
       mcp_enabled: null,
       public_base_url: null,
+      ai_mapping_enabled: null,
     });
   });
 });
