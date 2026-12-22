@@ -92,8 +92,16 @@ sanitised document or throws `SvgError`.
   exact adjacent boundaries without changing the row polygon.
 - `data-midline` (split pairs only) is the shared middle line, written by the
   editor's split tool on both children.
-- `data-place-from` / `data-place-to` (optional, split children only) say which
-  places belong to that side.
+- `data-place-from` (optional) is the first place a row or piece numbers; without
+  it, numbering starts at 1. `data-grave-count` gives the places: from
+  `data-place-from`, count `n` places `from..from+n-1`. A count wins over a stale
+  `data-place-to`; `data-place-to` alone (with a valid `data-place-from`) gives
+  the range when there is no count. Index-level reads are in `placeRange()`.
+- One grave row may be drawn as several single pieces (same section and line),
+  each with its own `data-place-from` and count, for example places 1..6 and
+  7..10. Each piece numbers its graves from its own first place.
+- Pieces are `single` rows. A legacy split pair (`a`/`b`) keeps its own rule
+  (see Estimated position).
 
 ### Cubic geometry and map areas
 
@@ -132,14 +140,35 @@ Applied on save (as warnings) and on publish (publish refuses on any violation).
 ## Estimated position
 
 `estimatePlace(row, p)`: with count `n`, `t = (p - 1) / (n - 1)` (`t = 0.5` when
-`n = 1`), and the point is `lerp(startMid, endMid, t)`.
+`n = 1`), and the point is `lerp(startMid, endMid, t)`. For a single row the
+local place is `p - from + 1` (`from` is `data-place-from`, 1 when absent).
 
-- `p > n` or `p < 1` gives `null` with reason `out_of_range`.
+- `p > n` or `p < 1` gives `null` with reason `out_of_range`. For a single row,
+  a place below `from` or above its range is `out_of_range` too.
+- Several single rows of one line (pieces): the first piece with a stored
+  `data-place-from` whose range holds `p`, else the first other piece whose range
+  holds it. Nothing holds it: `out_of_range`. No piece has a range: `no_count`.
 - A manual grave point for the same `section.line.place` always wins and is
   returned with `kind: "manual"`. Otherwise the result has `kind: "estimated"`.
 - A split pair without place ranges uses `data-midline` and side `a`'s count
   (else side `b`'s). No count or no midline gives no point (`no_count` or
   `no_midline`); the pair is highlighted instead.
+
+### Numbering and direction
+
+- Each grave of a row is numbered from the row's first place: `formatPlaceFrom`
+  gives `String(first + index)`. The grave panel, the overlay labels and the
+  start icon (which shows the first place) all read the same numbers.
+- `rowGraves(row)` gives a saved row's graves with its own count, widths and
+  place numbers; it is `[]` when the row has no count.
+- The numbered start is a stored pair (`data-start`, `data-end`). A usable
+  stored pair always wins. A missing or non-integer value is not 0; it means
+  "no stored pair" and the ends come from the shape.
+- A new row, or a row made by a split, starts at its left end (its top end when
+  upright), whichever corner the drawing began at. Its end is the opposite edge.
+- Flip, rotating the start by side, and choosing a new start edge turn the
+  stored widths round when the numbering now runs the other way across the row
+  (`runsForward`), so each divider stays where it is.
 
 ### Readings settled in P2
 
