@@ -27,20 +27,20 @@ Make only the four calls below. Change nothing else.
 
 - Run address: ${run}
 - Valid until ${expiresAt.toISOString()}.
-- Make a folder named \`sigma-crops\` in the folder you start in, and \`cd\` into it. Every
-  command below starts with \`cd sigma-crops &&\`, so it works whatever folder the shell is in.
-  Use relative paths only (\`crop-N.png\`, \`auth.txt\`). Shell variables do not carry over
+- Make a folder named \`sigma-crops\` in the folder you start in. The shell stays in that
+  start folder: no command uses \`cd\`. Every path is \`sigma-crops/...\` (\`sigma-crops/auth.txt\`,
+  \`sigma-crops/crop-N.png\`, \`sigma-crops/crop-N.json\`). Shell variables do not carry over
   between commands, so write the full run address in each command. The commands work in
   Linux and in Git Bash.
 - Make the folder and save the key in it, as one line, once:
 
 \`\`\`
-mkdir -p sigma-crops && cd sigma-crops && printf '%s\\n' 'Authorization: Bearer ${key}' > auth.txt
+mkdir -p sigma-crops && printf '%s\\n' 'Authorization: Bearer ${key}' > sigma-crops/auth.txt
 \`\`\`
 
-  Every call sends the key with \`-H @auth.txt\`. Never print the key, never put it in
-  a command line other than this one, and never write it into any other file.
-  Never commit the folder: it holds the key.
+  Every call sends the key with \`-H @sigma-crops/auth.txt\`. Never print the key,
+  never put it in a command line other than this one, and never commit the folder:
+  it holds the key.
 
 ## The four calls
 
@@ -49,13 +49,13 @@ Replace N by a crop number. The address and the header are the same in every cal
 1. Run status (crops, which are answered, \`next\`, \`finished\`):
 
 \`\`\`
-cd sigma-crops && curl -s -H @auth.txt "${run}"
+curl -s -H @sigma-crops/auth.txt "${run}"
 \`\`\`
 
 2. One crop image (PNG). Save it, then open it yourself at full size:
 
 \`\`\`
-cd sigma-crops && curl -s -o crop-N.png -w '%{http_code}' -H @auth.txt "${run}/crops/N"
+curl -s -o sigma-crops/crop-N.png -w '%{http_code}' -H @sigma-crops/auth.txt "${run}/crops/N"
 \`\`\`
 
    Status 204 means the crop is blank and is already recorded. Delete the empty
@@ -65,14 +65,14 @@ cd sigma-crops && curl -s -o crop-N.png -w '%{http_code}' -H @auth.txt "${run}/c
    crop's pixels (not clipped; a point may lie outside the crop):
 
 \`\`\`
-cd sigma-crops && curl -s -H @auth.txt "${run}/crops/N/known"
+curl -s -H @sigma-crops/auth.txt "${run}/crops/N/known"
 \`\`\`
 
-4. Your answer for that crop. Write the JSON to \`crop-N.json\` first:
+4. Your answer for that crop. Write the JSON to \`sigma-crops/crop-N.json\` first:
 
 \`\`\`
-cd sigma-crops && curl -s -X PUT -H @auth.txt -H "Content-Type: application/json" \\
-  --data-binary @crop-N.json "${run}/crops/N"
+curl -s -X PUT -H @sigma-crops/auth.txt -H "Content-Type: application/json" \\
+  --data-binary @sigma-crops/crop-N.json "${run}/crops/N"
 \`\`\`
 
    The reply gives \`accepted\`, \`dropped\`, \`crops_done\`, \`crops_total\`, \`next\` and
@@ -138,7 +138,7 @@ two rows: the first leans about 8 degrees, the second about 1 degree.
     {
       "corners": [[120.0, 400.0], [813.2, 497.4], [804.9, 556.8], [111.7, 459.4]],
       "graves": 10,
-      "label": "II",
+      "label": "13",
       "number_low": 1,
       "number_high": 10,
       "first_grave": "left",
@@ -148,7 +148,7 @@ two rows: the first leans about 8 degrees, the second about 1 degree.
     {
       "corners": [[120.0, 120.0], [819.9, 132.2], [818.9, 192.2], [118.9, 180.0]],
       "graves": 12,
-      "label": "I",
+      "label": "14A",
       "number_low": 1,
       "number_high": 12,
       "first_grave": "left",
@@ -162,7 +162,9 @@ two rows: the first leans about 8 degrees, the second about 1 degree.
 Every field is required. \`corners\` is a list of four points, each [x, y] with numbers.
 \`graves\` is an integer, \`label\`, \`number_low\` and \`number_high\` are a string, an integer
 or null, \`first_grave\` is one of left, right, top, bottom, unknown, and \`certainty\` is one
-of high, medium, low. Use null for a label or number you cannot read. Do not add other fields.
+of high, medium, low. A label is at most two letters, up to four digits and one letter
+(for example \`13\` or \`14A\`), otherwise null. Use null for a number you cannot read. Do not
+add other fields.
 
 ## Rules for you
 
@@ -171,7 +173,7 @@ of high, medium, low. Use null for a label or number you cannot read. Do not add
 - If a call answers 401, stop at once and tell the person that the text has expired
   or was replaced, and that they should make a new text in Sigma.
 - When the run is finished, or you have stopped, delete the whole \`sigma-crops\` folder
-  (it holds the key, the images and the answers). Go back to the parent folder first.
+  (it holds the key, the images and the answers).
 - End with a short summary for the person: how many rows you posted, how many crops
   you answered, how many known rows you skipped with a different count, and which rows
   you are not sure of (certainty low, or cut off).
