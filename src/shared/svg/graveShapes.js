@@ -1,3 +1,5 @@
+import { rowGraves } from './graveLayout.js';
+import { placeRange } from './placeRange.js';
 import { attr, walkElements } from './xml.js';
 
 /**
@@ -79,4 +81,21 @@ export function addGraveShapes(doc, layoutFn) {
 
 function formatPoints(points) {
   return points.map((p) => `${p.x.toFixed(DECIMALS)},${p.y.toFixed(DECIMALS)}`).join(' ');
+}
+
+/**
+ * The layout that publishing uses: each grave of a line row, with its absolute
+ * place number. Built on `rowGraves`, which numbers every piece of a split row
+ * from its own first place.
+ *
+ * @param {any} row a line element
+ * @returns {Array<{ place: number, points: Array<{x: number, y: number}> }>}
+ */
+export function publishedGraveLayout(row) {
+  const range = placeRange(row);
+  if (!range) return [];
+  return rowGraves(row).map((grave) => ({
+    place: range.from + grave.placeIndex,
+    points: grave.points,
+  }));
 }

@@ -94,3 +94,13 @@ test('shapes with fewer than three points or no place are skipped', () => {
   ]);
   assert.equal(n, 0);
 });
+
+test('publishedGraveLayout numbers a row from its first place', async () => {
+  const { publishedGraveLayout } = await import('../../../src/shared/svg/graveShapes.js');
+  const doc = parse(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+    <g data-layer="lines"><polygon data-kind="line" data-section="A" data-line="2" data-side="single"
+      data-grave-count="3" data-place-from="5" data-place-to="7" points="0,0 30,0 30,10 0,10"/></g></svg>`);
+  const row = doc.getElementsByTagName('polygon')[0];
+  const places = publishedGraveLayout(row).map((g) => g.place);
+  assert.deepEqual(places, [5, 6, 7]);
+});
