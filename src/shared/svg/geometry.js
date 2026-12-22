@@ -1,4 +1,5 @@
 import { sideMidpoint } from './rowEnds.js';
+import { placeRange } from './placeRange.js';
 import { SvgError } from './errors.js';
 import { NUMBER_PATTERN_SOURCE, numberTokens } from './numbers.js';
 import { attr, walkElements } from './xml.js';
@@ -59,8 +60,9 @@ export function centreLine(points, startEdge, endEdge) {
 /**
  * Estimated position of grave `place` on a row (section 3, "Estimated position").
  *
- * `row` is a line row from `index()`, or a split pair from `pairRows()`:
- * `{ pair: true, section, line, a, b }`.
+ * `row` is a line row from `index()`, a split pair from `pairRows()`
+ * (`{ pair: true, section, line, a, b }`), or several single pieces of one
+ * line from `pairRows()` (`{ pieces, section, line }`).
  *
  * - A manual grave point for the same section, line and place always wins.
  *   The slot (burial depth) is ignored: all depths of one place share one
@@ -68,12 +70,19 @@ export function centreLine(points, startEdge, endEdge) {
  * - Otherwise, with count `n` and `t = (p - 1) / (n - 1)` (`t = 0.5` when
  *   `n = 1`), the point is `lerp(startMid, endMid, t)`.
  * - `p > n` or `p < 1` gives no point, reason `out_of_range`.
+ * - A single row numbers from its place range (`placeRange`): with `from` and
+ *   count `n`, the local place is `p - from + 1`. A place below `from` or above
+ *   the range gives `out_of_range`. Without a range it uses the row's own count.
  * - A split pair without place ranges uses the midline as the centre line and
  *   the side `a` count (else side `b`). With no midline or no count there is no
  *   point.
  * - When the children of a split pair carry `placeFrom`/`placeTo`, the child
  *   whose range holds `place` is used, with local place `p - placeFrom + 1` and
  *   count `child.count` (else the range length).
+ * - Pieces (several single rows of one line): the first piece with a stored
+ *   `placeFrom` whose range holds `place`, else the first other piece whose range
+ *   holds it, else `out_of_range`; `no_count` when no piece has a range. The
+ *   local place is `p - from + 1` within that piece.
  *
  * @param {any} row
  * @param {number} place
@@ -88,8 +97,30 @@ export function estimatePlace(row, place, { manualPoints = [] } = {}) {
   if (manual) {
     return { kind: 'manual', point: { x: manual.x, y: manual.y }, reason: null };
   }
+  if (row.pieces) return estimatePieces(row.pieces, place);
   if (row.pair) return estimatePair(row, place);
-  return estimateRow(row, place);
+  return estimateSingle(row, place);
+}
+
+function estimateSingle(row, place) {
+  const range = placeRange(row);
+  if (!range) return estimateRow(row, place);
+  if (place < range.from || place > range.to) return miss('out_of_range');
+  return estimateRow({ ...row, count: range.to - range.from + 1 }, place - range.from + 1);
+}
+
+function estimatePieces(pieces, place) {
+  const ranged = pieces
+    .map((piece) => ({ piece, range: placeRange(piece) }))
+    .filter((item) => item.range !== null);
+  if (ranged.length === 0) return miss('no_count');
+  const holds = (range) => place >= range.from && place <= range.to;
+  const hit =
+    ranged.find((item) => item.piece.placeFrom != null && holds(item.range)) ??
+    ranged.find((item) => holds(item.range));
+  if (!hit) return miss('out_of_range');
+  const { piece, range } = hit;
+  return estimateRow({ ...piece, count: range.to - range.from + 1 }, place - range.from + 1);
 }
 
 function pickManual(manualPoints, section, line, place) {

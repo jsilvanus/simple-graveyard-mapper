@@ -322,3 +322,47 @@ export function oppositeEdge(points, i) {
   const all = [...Array(n).keys()];
   return pickEdge(points, all, { x: -nrm.x, y: -nrm.y }, 1, i) ?? (i + Math.floor(n / 2)) % n;
 }
+
+/**
+ * The start and end of a stored row: `data-start` / `data-end` read from the
+ * element. A missing or non-integer value is `null`, never 0 (`Number(null)`
+ * is 0, which would read as edge 0). Then as `resolveRowEnds`.
+ *
+ * @param {{ getAttribute(name: string): string | null } | null} element
+ * @param {{ x: number, y: number }[]} points
+ * @returns {{ start: number, end: number, source: 'numbering' | 'geometry' }}
+ */
+export function storedRowEnds(element, points) {
+  return resolveRowEnds(
+    points,
+    storedIndexAttribute(element, 'data-start'),
+    storedIndexAttribute(element, 'data-end'),
+  );
+}
+
+function storedIndexAttribute(element, name) {
+  const value = element?.getAttribute?.(name) ?? null;
+  if (value === null || value.trim() === '') return null;
+  const number = Number(value);
+  return Number.isInteger(number) ? number : null;
+}
+
+/**
+ * Whether the numbering from `ends.start` to `ends.end` runs "forward" across the
+ * row: the walk from the start end's midpoint to the end end's midpoint, dotted
+ * with the row axis `u` plus its 90 degree turn `v` (so a 45 degree reference
+ * keeps all four directions of a four-sided row away from zero). A function of
+ * the polygon and the pair only: swapping the pair always gives the other answer.
+ *
+ * @param {{ x: number, y: number }[]} points
+ * @param {{ start: number, end: number }} ends
+ * @returns {boolean}
+ */
+export function runsForward(points, ends) {
+  const from = sideMidpoint(points, ends.start);
+  const to = sideMidpoint(points, ends.end);
+  const d = { x: to.x - from.x, y: to.y - from.y };
+  const u = rowAxis(points);
+  const v = { x: -u.y, y: u.x };
+  return d.x * u.x + d.y * u.y + (d.x * v.x + d.y * v.y) >= 0;
+}

@@ -95,8 +95,10 @@ export function index(doc) {
 }
 
 /**
- * The row or pair for a (section, line) key, for `estimatePlace`. A single row
- * is returned as is. A split pair becomes `{ pair: true, section, line, a, b }`.
+ * The row, pair or pieces for a (section, line) key, for `estimatePlace`. A single
+ * row is returned as is. Two or more single rows on one line (pieces, each with
+ * its own place range) become `{ pieces, section, line }`. A split pair becomes
+ * `{ pair: true, section, line, a, b }`.
  * @param {Array<Record<string, any>>} lines the `lines` array from `index`
  * @param {string} section
  * @param {number} line
@@ -105,8 +107,9 @@ export function index(doc) {
 export function pairRows(lines, section, line) {
   const rows = lines.filter((r) => r.section === section && r.line === line);
   if (rows.length === 0) return null;
-  const single = rows.find((r) => r.side === 'single');
-  if (single) return single;
+  const singles = rows.filter((r) => r.side === 'single');
+  if (singles.length === 1) return singles[0];
+  if (singles.length >= 2) return { pieces: singles, section, line };
   return {
     pair: true,
     section,

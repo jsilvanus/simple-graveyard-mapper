@@ -5,7 +5,8 @@
  * draws and forwards pointer events.
  */
 
-import { resolveRowEnds, sideMidpoint } from '../../../shared/svg/rowEnds.js';
+import { resolveRowEnds, sideMidpoint, storedRowEnds } from '../../../shared/svg/rowEnds.js';
+import { placeFromOf } from '../../../shared/svg/placeRange.js';
 import {
   centreLine,
   findOverlaps,
@@ -1287,9 +1288,11 @@ export function mountEditor(container, ctx) {
           text.setAttribute('text-anchor', 'middle');
           text.setAttribute('dominant-baseline', 'central');
           text.setAttribute('fill', '#fff');
-          text.setAttribute('font-size', String(10 / z));
+          // The row's first place, so a row numbered from 7 shows 7. Three or more digits get a smaller font.
+          const firstPlace = String(placeFromOf(node));
+          text.setAttribute('font-size', String((firstPlace.length >= 3 ? 7 : 10) / z));
           text.setAttribute('font-weight', '700');
-          text.textContent = '1';
+          text.textContent = firstPlace;
           icon.append(circle, text);
           canvas.overlay.append(icon);
         }
@@ -4143,7 +4146,7 @@ export function mountEditor(container, ctx) {
       const currentWidth = widths[idx] || 2.1;
       const graveItem = el('div', { class: 'grave-item' }, [
         el('label', {}, [
-          t('gravePlace') + ` ${idx + 1}:`,
+          t('gravePlace') + ` ${grave.place}:`,
           el('input', {
             type: 'number',
             min: '1.5',
@@ -4830,11 +4833,7 @@ export function mountEditor(container, ctx) {
    * the same coordinates as `points`.
    */
   function storedAxis(points, rowEl) {
-    const ends = resolveRowEnds(
-      points,
-      Number(rowEl?.getAttribute('data-start')),
-      Number(rowEl?.getAttribute('data-end')),
-    );
+    const ends = storedRowEnds(rowEl, points);
     const sStart = sideMidpoint(points, ends.start);
     const sEnd = sideMidpoint(points, ends.end);
     return { x: sEnd.x - sStart.x, y: sEnd.y - sStart.y };

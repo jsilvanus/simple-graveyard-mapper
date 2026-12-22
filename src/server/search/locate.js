@@ -1,4 +1,4 @@
-import { estimatePlace, pairRows } from '../../shared/svg/index.js';
+import { estimatePlace, pairRows, placeRange } from '../../shared/svg/index.js';
 import { denyKeysFor, isDenied } from '../graves/denied.js';
 
 /**
@@ -84,9 +84,19 @@ export async function locateGrave(client, graveyardId, code, { staff = false } =
   const publicMissing = !pair || visible.length === 0;
   if (publicMissing && !staff) return null;
 
-  const rowsForPlace = lines.filter(
-    (r) => r.placeFrom == null || r.placeTo == null || (place >= r.placeFrom && place <= r.placeTo),
-  );
+  // Single rows (pieces) keep the ones whose own range holds the place. When none
+  // does, every row of the line is kept. Pair rows keep the old place-range filter.
+  const holdsPlace = (r) =>
+    r.placeFrom == null || r.placeTo == null || (place >= r.placeFrom && place <= r.placeTo);
+  const singles = lines.filter((r) => r.side === 'single');
+  const singleHolds = (r) => {
+    const range = placeRange(r);
+    return range !== null && place >= range.from && place <= range.to;
+  };
+  const noSingleHolds = singles.length > 0 && !singles.some(singleHolds);
+  const rowsForPlace = noSingleHolds
+    ? lines
+    : lines.filter((r) => (r.side === 'single' ? singleHolds(r) : holdsPlace(r)));
   const sideOrder = { a: 0, b: 1, single: 2 };
   const sides = [...new Set(rowsForPlace.map((r) => r.side).filter(Boolean))].sort(
     (x, y) => (sideOrder[x] ?? 3) - (sideOrder[y] ?? 3),

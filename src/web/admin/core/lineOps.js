@@ -26,10 +26,14 @@ import {
 import {
   chooseRowEnds,
   fourSides,
+  isUsableRowEnds,
   oppositeEdge,
-  resolveRowEnds,
+  orientRowEnds,
+  runsForward,
+  storedRowEnds,
 } from '../../../shared/svg/rowEnds.js';
-import { loadGraveWidthsFromRow } from './graveOps.js';
+import { placeRange } from '../../../shared/svg/placeRange.js';
+import { loadGraveWidthsFromRow } from '../../../shared/svg/graveLayout.js';
 
 /** Minimum distance from a grave point to any row edge is not enforced; rows only need edges. */
 export const GRAVE_RADIUS = 1;
@@ -69,8 +73,13 @@ export function longestEdgePair(points) {
   return { start: lengths[0].i, end: lengths[1].i };
 }
 
+/**
+ * The ends of a new or split row: chosen from the shape, then oriented along the
+ * row axis, so the row starts at its left end (top end when upright) whichever
+ * corner the drawing began at. Stored ends are never changed by this.
+ */
 function rowEndEdges(points) {
-  return chooseRowEnds(points);
+  return orientRowEnds(points, chooseRowEnds(points));
 }
 
 /**
@@ -601,6 +610,22 @@ function reversedWidths(node) {
   return { 'data-grave-widths': used.reverse().join(',') };
 }
 
+/**
+ * The attributes for a row whose numbered ends become `next`. The stored widths
+ * are turned round when the numbering now runs the other way across the row, so
+ * each divider stays where it is. `current` is what the row uses now.
+ */
+function rowEndAttributes(node, points, next) {
+  const current = storedRowEnds(node, points);
+  const turned = runsForward(points, next) !== runsForward(points, current);
+  return {
+    'data-start': String(next.start),
+    'data-end': String(next.end),
+    'data-ends': 'manual',
+    ...(turned ? reversedWidths(node) : {}),
+  };
+}
+
 /** The side an edge belongs to: four-sided rows group edges by side, others use the edge itself. */
 function sideOf(points, edge) {
   const sides = fourSides(points);
@@ -634,14 +659,11 @@ function longestEdgeOfSide(points, side) {
 export function flipRowCommand(doc, id) {
   const node = resolve(doc, id);
   if (!node) throw new Error('row not found');
-  const start = node.getAttribute('data-start');
-  const end = node.getAttribute('data-end');
-  return setAttributesCommand(
-    doc,
-    id,
-    { 'data-start': end, 'data-end': start, 'data-ends': 'manual', ...reversedWidths(node) },
-    'Vaihda suunta',
-  );
+  const points = getPoints(node);
+  // Swap the ends the row really uses (stored or from the shape), not the raw attributes.
+  const current = storedRowEnds(node, points);
+  const next = { start: current.end, end: current.start };
+  return setAttributesCommand(doc, id, rowEndAttributes(node, points, next), 'Vaihda suunta');
 }
 
 /**
@@ -658,22 +680,13 @@ export function rotateRowEdgesCommand(doc, id) {
   if (pts.length < 3) throw new Error('row needs at least 3 points');
   // Step by side: the start moves to the longest edge of the next side, and the
   // end is the edge opposite it. Four-point rows give the same as stepping by one.
-  const current = resolveRowEnds(
-    pts,
-    Number(node.getAttribute('data-start')),
-    Number(node.getAttribute('data-end')),
-  );
+  const current = storedRowEnds(node, pts);
   const sides = fourSides(pts);
   const nextSide = sides ? (sides.side[current.start] + 1) % sides.corners.length : null;
   const start =
     nextSide === null ? (current.start + 1) % pts.length : longestEdgeOfSide(pts, nextSide);
   const end = oppositeEdge(pts, start);
-  return setAttributesCommand(
-    doc,
-    id,
-    { 'data-start': String(start), 'data-end': String(end), 'data-ends': 'manual' },
-    'Kierrä sivut',
-  );
+  return setAttributesCommand(doc, id, rowEndAttributes(node, pts, { start, end }), 'Kierrä sivut');
 }
 
 /**
@@ -726,23 +739,23 @@ export function setGraveStartEdgeCommand(doc, id, edgeIndex) {
   if (!Number.isInteger(edgeIndex) || edgeIndex < 0 || edgeIndex >= pts.length) {
     throw new Error(`edge index must be 0..${pts.length - 1}`);
   }
-  const current = resolveRowEnds(
-    pts,
-    Number(node.getAttribute('data-start')),
-    Number(node.getAttribute('data-end')),
-  );
-  // Clicking the side of the old end means the numbering now starts from the other
-  // end, so the widths turn round. Any edge on that side counts, not only the edge number.
-  const onOldEnd = sideOf(pts, edgeIndex) === sideOf(pts, current.end);
+  const current = storedRowEnds(node, pts);
+  // The clicked edge becomes the start. Its end is the row's current start when the
+  // click was on the old end (the numbering turns round), the row's current end when
+  // it was on the old start, and otherwise the edge opposite the click.
+  const side = sideOf(pts, edgeIndex);
+  let end;
+  if (side === sideOf(pts, current.end) && isUsableRowEnds(pts, edgeIndex, current.start)) {
+    end = current.start;
+  } else if (side === sideOf(pts, current.start) && isUsableRowEnds(pts, edgeIndex, current.end)) {
+    end = current.end;
+  } else {
+    end = oppositeEdge(pts, edgeIndex);
+  }
   return setAttributesCommand(
     doc,
     id,
-    {
-      'data-start': String(edgeIndex),
-      'data-end': String(oppositeEdge(pts, edgeIndex)),
-      'data-ends': 'manual',
-      ...(onOldEnd ? reversedWidths(node) : {}),
-    },
+    rowEndAttributes(node, pts, { start: edgeIndex, end }),
     'Aloita hautanumerointi t\u00e4lt\u00e4 sivulta',
   );
 }
@@ -770,24 +783,29 @@ export function validateEdgeSelection(node) {
  * that may contain split rows. Use Rivi with entry/headstone toggle instead.
 
 /**
- * Preview of grave places along a row's centre line: `[{ place, x, y }]` for
- * places 1..count. Uses the same `estimatePlace` rule as the server.
+ * Preview of grave places along a row's centre line: `[{ place, x, y }]` for the
+ * row's places, from its first place to its last (see `placeRange`). Uses the
+ * same `estimatePlace` rule as the server.
  *
  * @param {any} node a line element
  * @returns {{ place: number, x: number, y: number }[]}
  */
 export function rowTicks(node) {
-  const count = Number(node.getAttribute('data-grave-count'));
-  if (!Number.isInteger(count) || count < 1) return [];
+  const range = placeRange(node);
+  if (!range) return [];
+  const points = getPoints(node);
+  const ends = storedRowEnds(node, points);
   const row = {
-    points: getPoints(node),
-    start: Number(node.getAttribute('data-start')),
-    end: Number(node.getAttribute('data-end')),
-    count,
+    points,
+    start: ends.start,
+    end: ends.end,
+    count: range.to - range.from + 1,
+    placeFrom: range.from,
+    placeTo: range.to,
   };
   if (!centreLine(row.points, row.start, row.end)) return [];
   const ticks = [];
-  for (let place = 1; place <= count; place++) {
+  for (let place = range.from; place <= range.to; place++) {
     const found = estimatePlace(row, place);
     if (found.point) ticks.push({ place, x: found.point.x, y: found.point.y });
   }
