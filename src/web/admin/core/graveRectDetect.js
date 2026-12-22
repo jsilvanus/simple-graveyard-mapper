@@ -1,3 +1,4 @@
+import { fourSides } from '../../../shared/svg/rowEnds.js';
 /**
  * Rectangle-based grave cell detection (prototype).
  *
@@ -551,6 +552,19 @@ export function rowFrame(c, axis = null) {
     outW,
     outH,
   };
+}
+
+/**
+ * The four corners of a drawn row, in order, read from its own sides. A row with extra points
+ * along its sides (a middle point on a short side, say) is read from those sides, not from the
+ * upright bounding box. Returns null when the points do not form four straight sides.
+ *
+ * @param {{ x: number, y: number }[]} points
+ * @returns {{ x: number, y: number }[] | null}
+ */
+export function rowDetectCorners(points) {
+  const sides = fourSides(points);
+  return sides ? sides.corners.map((i) => points[i]) : null;
 }
 
 /** Cosine of the angle between the side p→q and the direction `axis`. */
