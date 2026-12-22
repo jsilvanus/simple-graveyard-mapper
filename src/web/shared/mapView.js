@@ -3,6 +3,9 @@ import { renderTdmNotice } from './tdmNotice.js';
 import { hasKey, t } from './i18n/index.js';
 import { MAP_VIEW_CSS } from './mapViewStyles.js';
 import { attachFeaturePopups } from '../public/features.js';
+import { polygonPole, fitSectionFontSize } from '../../shared/svg/sectionNumbers.js';
+import { parsePoints } from '../../shared/svg/geometry.js';
+import { getPathPoints } from '../admin/core/geometry.js';
 
 /** Pixels a pointer may move before it counts as a drag rather than a tap. */
 const DRAG_SLOP_PX = 4;
@@ -372,21 +375,33 @@ export async function mountMapView(container, options) {
     svg.querySelector('.sm-section-numbers')?.remove();
   };
 
-  /** Adds a number at the centre of each section shape. */
+  /**
+   * Adds one number per section, at the section's pole of inaccessibility and
+   * sized to fit inside it, as the admin preview does. A number therefore stays
+   * inside an irregular or concave section.
+   */
   const addSectionNumbers = () => {
     if (svg.querySelector('.sm-section-numbers')) return;
     const group = doc.createElementNS(SVG_NS, 'g');
     group.setAttribute('class', 'sm-section-numbers');
+    group.setAttribute('pointer-events', 'none');
+    const maxFont = state.base ? Math.max(state.base.w, state.base.h) / 14 : 1000;
     for (const node of svg.querySelectorAll('[data-kind="section"]')) {
       const name = node.getAttribute('data-section');
-      if (!name || typeof node.getBBox !== 'function') continue;
-      const box = node.getBBox();
-      if (box.width === 0 && box.height === 0) continue;
+      if (!name) continue;
+      const points =
+        node.nodeName === 'path'
+          ? getPathPoints(node)
+          : parsePoints(node.getAttribute('points') ?? '');
+      const pole = polygonPole(points);
+      if (!pole) continue;
+      const fontSize = fitSectionFontSize(name, pole.radius, maxFont);
+      if (!(fontSize > 0)) continue;
       const text = doc.createElementNS(SVG_NS, 'text');
       text.setAttribute('class', 'sm-section-number');
-      text.setAttribute('x', String(box.x + box.width / 2));
-      text.setAttribute('y', String(box.y + box.height / 2));
-      text.setAttribute('font-size', String(Math.min(box.width, box.height) * 0.3));
+      text.setAttribute('x', String(pole.x));
+      text.setAttribute('y', String(pole.y + 0.36 * fontSize));
+      text.setAttribute('font-size', String(fontSize));
       text.textContent = name;
       group.appendChild(text);
     }
