@@ -1,3 +1,4 @@
+import { sideMidpoint } from './rowEnds.js';
 import { SvgError } from './errors.js';
 import { NUMBER_PATTERN_SOURCE, numberTokens } from './numbers.js';
 import { attr, walkElements } from './xml.js';
@@ -49,8 +50,9 @@ export function edgeMidpoint(points, i) {
  * @returns {{ a: Point, b: Point } | null}
  */
 export function centreLine(points, startEdge, endEdge) {
-  const a = edgeMidpoint(points, startEdge);
-  const b = edgeMidpoint(points, endEdge);
+  // The middle of each whole end, so that an end made of two edges is used in full.
+  const a = edgeMidpoint(points, startEdge) ? sideMidpoint(points, startEdge) : null;
+  const b = edgeMidpoint(points, endEdge) ? sideMidpoint(points, endEdge) : null;
   return a && b ? { a, b } : null;
 }
 

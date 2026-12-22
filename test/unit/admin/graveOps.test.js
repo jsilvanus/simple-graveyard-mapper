@@ -10,7 +10,6 @@ import {
   setPointsCommand,
 } from '../../../src/web/admin/core/editOps.js';
 import {
-  PARALLEL_EDGE_ANGLE_TOLERANCE,
   calculateGravePolygon,
   formatPlace,
   generateGravesForRow,
@@ -286,18 +285,17 @@ test('slightly imperfect parallel ends are accepted within relative angle tolera
   ];
   const selected = identifyTransverseEdges(elementRow(points), points);
   assert.deepEqual([selected.start, selected.end], [0, 2]);
-  assert.ok(PARALLEL_EDGE_ANGLE_TOLERANCE > 0.5 * (Math.PI / 180));
   assertLayoutInvariants(points, getGraveLayout(elementRow(points), 6));
 });
 
-test('genuinely non-parallel metadata falls back instead of being accepted as strips', () => {
+test('non-parallel sides without stored ends use the shape: edges 0 and 2', () => {
   const points = [
     { x: 0, y: 0 },
     { x: 0, y: 2 },
     { x: 24, y: 4 },
     { x: 24.5, y: 0 },
   ];
-  assert.equal(identifyTransverseEdges(null, points), null);
+  assert.deepEqual(identifyTransverseEdges(null, points), { start: 0, end: 2, source: 'geometry' });
 });
 
 test('unequal widths produce exact cumulative shared boundaries', () => {

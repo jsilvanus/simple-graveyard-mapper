@@ -88,11 +88,13 @@ const rowLocator = (page) => page.locator(`.layers [data-grave-count="${CELLS}"]
 const widthsOf = (text) => text.split(',').map(Number);
 /** Worst distance in px between a stored line and its synthetic divider, on a 900 px row. */
 function maxLineError(widths) {
+  // Widths are in the manual unit (mean 2.1), so normalise by the row total first.
+  const total = widths.reduce((sum, w) => sum + w, 0);
   let cum = 0;
   let worst = 0;
   widths.slice(0, -1).forEach((w, i) => {
     cum += w;
-    worst = Math.max(worst, Math.abs(cum * 900 - (36 + 46 * i)));
+    worst = Math.max(worst, Math.abs((cum / total) * 900 - (36 + 46 * i)));
   });
   return worst;
 }
