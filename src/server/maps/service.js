@@ -955,6 +955,12 @@ function descendantIds(svg, parentId) {
  *          newSvg: string, expectedLock?: number }} input
  * @returns {Promise<{ lock_version: number, edit_count: number, checkpoint_triggered: boolean }>}
  */
+/** Repairs a stored SVG text the same way the map reads do; unchanged text is returned as is. */
+function repairStoredText(text) {
+  const inspected = inspectStored(text);
+  return inspected.repairs.length ? serialize(inspected.doc) : text;
+}
+
 export async function saveWorkingWithDiff(
   client,
   { tenantId, graveyardId, userSub, currentSvg, newSvg, expectedLock },
@@ -971,7 +977,10 @@ export async function saveWorkingWithDiff(
     [graveyardId],
   );
   const serverWorking = lockedRows[0] ?? null;
-  const baseSvg = hasClientBase ? currentSvg : serverWorking?.svg || emptyMapSvg();
+  // Repair both sides the same way the editor sees them (GET map/working repairs
+  // too), so repaired rows are not mistaken for changes by someone else.
+  const serverSvg = serverWorking ? repairStoredText(serverWorking.svg) : null;
+  const baseSvg = repairStoredText(hasClientBase ? currentSvg : serverSvg || emptyMapSvg());
   const diffs = computeDiff(baseSvg, newSvg);
 
   if (!hasClientBase && expectedLock !== undefined) {
@@ -983,7 +992,7 @@ export async function saveWorkingWithDiff(
 
   let mergedSvg = newSvg;
   if (hasClientBase && serverWorking) {
-    const serverDiffs = computeDiff(baseSvg, serverWorking.svg);
+    const serverDiffs = computeDiff(baseSvg, serverSvg);
     const localElements = new Set(diffs.map((diff) => diff.elementId).filter(Boolean));
     const serverElements = new Set(serverDiffs.map((diff) => diff.elementId).filter(Boolean));
     const conflictingElement =
@@ -1003,13 +1012,13 @@ export async function saveWorkingWithDiff(
     }
 
     if (serverDiffs.length > 0 || diffs.length > 0) {
-      const replay = replayEdits(serverWorking.svg, diffs);
+      const replay = replayEdits(serverSvg, diffs);
       if (!replay.success) {
         throw new HttpError(409, 'The working copy could not be merged safely');
       }
-      mergedSvg = replay.svg || serverWorking.svg;
+      mergedSvg = replay.svg || serverSvg;
     } else {
-      mergedSvg = serverWorking.svg;
+      mergedSvg = serverSvg;
     }
     // The merge replays edit-log entries, which can bring back attributes the
     // save path had already repaired, so the merged text is checked again.

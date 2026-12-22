@@ -260,9 +260,12 @@ export function getGraveLayout(row, graveCount, widths = []) {
   );
   const resolvedWidths = normaliseWidths(widths, count);
   const sides = fourSides(points);
-  if (sides) {
+  // Strips need the four corners to form a valid quadrilateral. A concave row with
+  // extra points fails that test and is sliced by the clipping branch below.
+  const corners = sides ? sides.corners.map((index) => points[index]) : null;
+  if (sides && !quadrilateralValidationError(corners)) {
     // Four sides (with or without extra points): strips between the two ends.
-    const quad = sides.corners.map((index) => points[index]);
+    const quad = corners;
     const edges = { start: sides.side[ends.start], end: sides.side[ends.end] };
     return stripLayout(row, quad, edges, resolvedWidths);
   }
@@ -307,6 +310,12 @@ export function getGraveLayout(row, graveCount, widths = []) {
   return { graves, axis, min, max, widths: resolvedWidths };
 }
 
+/**
+ * Generate all grave polygons within a row.
+ * @param {any} row
+ * @param {number} graveCount
+ * @param {number[] | number} [widths]
+ */
 export function generateGravesForRow(row, graveCount, widths = []) {
   return getGraveLayout(row, graveCount, Array.isArray(widths) ? widths : []).graves;
 }
@@ -369,8 +378,8 @@ export function loadGraveWidthsFromRow(rowElement, expectedCount = 0) {
 /**
  * Moves the divider between grave `index` and `index + 1` to `target`, a position
  * measured along the row in the same units as the widths. Each grave keeps at
- * least a quarter of the pair, and never less than 0.15, so a pair of small
- * widths cannot be pushed negative. The sum of the pair is unchanged.
+ * least the smaller of 0.15 and a quarter of the pair, so a pair of small widths
+ * cannot be pushed negative. The sum of the pair is unchanged.
  */
 export function moveGraveDivider(widths, index, target) {
   const before = widths.slice(0, index).reduce((sum, width) => sum + width, 0);

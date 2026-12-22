@@ -294,7 +294,7 @@ test('T22 dragging a divider between two small widths keeps both positive', () =
   assert.ok(next[0] > 0 && next[1] > 0);
   close(next[0] + next[1], 0.1, 1e-12);
 });
-test('T23 a moved divider keeps the sum of the pair', () => {
+test('moveGraveDivider keeps the sum of the pair', () => {
   const next = moveGraveDivider([1, 2, 3], 1, 4.2);
   close(next[1] + next[2], 5, 1e-12);
 });

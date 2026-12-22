@@ -21,13 +21,9 @@ import {
   serializePoints,
 } from '../../../shared/svg/curves.js';
 import { getPathPoints } from './geometry.js';
+import { edgeMidpoint } from '../../../shared/svg/geometry.js';
 import { chooseRowEnds, isUsableRowEnds } from '../../../shared/svg/rowEnds.js';
 
-function edgeMidpoint(points, index) {
-  const a = points[index];
-  const b = points[(index + 1) % points.length];
-  return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
-}
 import {
   formatRoadCenterline,
   parseRoadEdgeCurves,

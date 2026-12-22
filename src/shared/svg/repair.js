@@ -108,6 +108,7 @@ export function repairDocument(doc) {
 
     let next = null;
     let message = null;
+    let reverseWidths = false;
     if (!usable) {
       next = orientRowEnds(points, chooseRowEnds(points));
       message =
@@ -118,22 +119,24 @@ export function repairDocument(doc) {
       next = orientRowEnds(points, chooseRowEnds(points));
       message =
         'Row was divided along its length because of an earlier error; its ends were corrected.';
+      // Widths were measured from the edge the detection chose. Only when the
+      // corrected start is a different edge do they need turning round.
+      reverseWidths = n === 4 && next.start !== measuredFromEdge(points);
     }
 
     if (next) {
-      const reversed = n === 4 && next.start === (start + 2) % 4;
       el.setAttribute('data-start', String(next.start));
       el.setAttribute('data-end', String(next.end));
       el.setAttribute('data-ends', 'shape');
-      if (reversed) reverseGraveWidths(el);
+      if (reverseWidths) reverseGraveWidths(el);
       changes.push({ rule: 5, id, message });
     }
 
     for (const name of ['data-headstone-edge', 'data-entry-edge']) {
       const value = index(attr(el, name));
       if (value !== null && value >= n) {
-        const fallback =
-          name === 'data-entry-edge' ? (next ?? { start: 0 }).start : (next ?? { end: 0 }).end;
+        // Out of range: fall back to the row's start for entry, end for headstone.
+        const fallback = name === 'data-entry-edge' ? (next?.start ?? start) : (next?.end ?? end);
         el.setAttribute(name, String(fallback ?? 0));
         changes.push({ rule: 5, id, message: `${name} was out of range and was reset.` });
       }
@@ -167,8 +170,7 @@ function wrongByEarlierError(el, points, start, end) {
   if (index(attr(el, 'data-headstone-edge')) !== end) return false;
   const n = points.length;
   if (n === 4) {
-    const len = (i) =>
-      Math.hypot(points[(i + 1) % 4].x - points[i].x, points[(i + 1) % 4].y - points[i].y);
+    const len = (i) => edgeLength(points, i);
     const stored = len(start) + len((start + 2) % 4);
     const other = len((start + 1) % 4) + len((start + 3) % 4);
     return stored >= 2 * other;
@@ -185,7 +187,20 @@ function wrongByEarlierError(el, points, start, end) {
   const ey = wantTo.y - wantFrom.y;
   const lengths = Math.hypot(dx, dy) * Math.hypot(ex, ey);
   if (lengths === 0) return false;
-  return (dx * ex + dy * ey) / lengths < Math.cos(Math.PI / 4);
+  // Absolute value: a row running the right way but with its ends swapped is
+  // 180 degrees off and must not count as wrong.
+  return Math.abs(dx * ex + dy * ey) / lengths < Math.cos(Math.PI / 4);
+}
+
+function edgeLength(points, i) {
+  const a = points[i];
+  const b = points[(i + 1) % points.length];
+  return Math.hypot(b.x - a.x, b.y - a.y);
+}
+
+/** The edge the grave widths were measured from by detection, for a four-point row. */
+function measuredFromEdge(points) {
+  return edgeLength(points, 0) >= edgeLength(points, 1) ? 3 : 0;
 }
 
 /** Grave widths were written in edge order; reverse them with the new direction. */

@@ -15,7 +15,13 @@ import {
 import { KIND_LAYER, SVG_NAMESPACE } from '../../../shared/svg/schema.js';
 import { walkElements } from '../../../shared/svg/xml.js';
 import { formatPoints, getPoints, resolve, setAttributesCommand, uniqueId } from './editOps.js';
-import { chooseRowEnds, oppositeEdge } from '../../../shared/svg/rowEnds.js';
+import {
+  chooseRowEnds,
+  fourSides,
+  oppositeEdge,
+  resolveRowEnds,
+} from '../../../shared/svg/rowEnds.js';
+import { loadGraveWidthsFromRow } from './graveOps.js';
 
 /** Minimum distance from a grave point to any row edge is not enforced; rows only need edges. */
 export const GRAVE_RADIUS = 1;
@@ -584,11 +590,42 @@ export function migrateLegacySplitRowsCommand(doc) {
   };
 }
 
-/** The stored grave widths in reverse order, so each line stays on its grave. */
+/**
+ * The grave widths for the row's graves, in reverse order, so each line stays on
+ * its grave. Rows with no stored widths are left as they are.
+ */
 function reversedWidths(node) {
   const raw = node.getAttribute('data-grave-widths');
   if (raw === null) return {};
-  return { 'data-grave-widths': raw.split(',').filter(Boolean).reverse().join(',') };
+  const count = Number(node.getAttribute('data-grave-count')) || 0;
+  const widths = loadGraveWidthsFromRow(node, count);
+  const used = count > 0 ? widths.slice(0, count) : widths;
+  return { 'data-grave-widths': used.reverse().join(',') };
+}
+
+/** The side an edge belongs to: four-sided rows group edges by side, others use the edge itself. */
+function sideOf(points, edge) {
+  const sides = fourSides(points);
+  return sides ? sides.side[edge] : edge;
+}
+
+/** The longest edge of side `side`, or -1 when no edge belongs to it. */
+function longestEdgeOfSide(points, side) {
+  const sides = fourSides(points);
+  let best = -1;
+  let bestLength = -1;
+  for (let j = 0; j < points.length; j++) {
+    if (sides && sides.side[j] !== side) continue;
+    if (!sides && j !== side) continue;
+    const a = points[j];
+    const b = points[(j + 1) % points.length];
+    const length = Math.hypot(b.x - a.x, b.y - a.y);
+    if (length > bestLength) {
+      best = j;
+      bestLength = length;
+    }
+  }
+  return best;
 }
 
 /**
@@ -621,8 +658,18 @@ export function rotateRowEdgesCommand(doc, id) {
   if (!node) throw new Error('row not found');
   const pts = getPoints(node);
   if (pts.length < 3) throw new Error('row needs at least 3 points');
-  const start = (Number(node.getAttribute('data-start') ?? 0) + 1) % pts.length;
-  const end = (Number(node.getAttribute('data-end') ?? 0) + 1) % pts.length;
+  // Step by side: the start moves to the longest edge of the next side, and the
+  // end is the edge opposite it. Four-point rows give the same as stepping by one.
+  const current = resolveRowEnds(
+    pts,
+    Number(node.getAttribute('data-start')),
+    Number(node.getAttribute('data-end')),
+  );
+  const sides = fourSides(pts);
+  const nextSide = sides ? (sides.side[current.start] + 1) % sides.corners.length : null;
+  const start =
+    nextSide === null ? (current.start + 1) % pts.length : longestEdgeOfSide(pts, nextSide);
+  const end = oppositeEdge(pts, start);
   return setAttributesCommand(
     doc,
     id,
@@ -681,6 +728,14 @@ export function setGraveStartEdgeCommand(doc, id, edgeIndex) {
   if (!Number.isInteger(edgeIndex) || edgeIndex < 0 || edgeIndex >= pts.length) {
     throw new Error(`edge index must be 0..${pts.length - 1}`);
   }
+  const current = resolveRowEnds(
+    pts,
+    Number(node.getAttribute('data-start')),
+    Number(node.getAttribute('data-end')),
+  );
+  // Clicking the side of the old end means the numbering now starts from the other
+  // end, so the widths turn round. Any edge on that side counts, not only the edge number.
+  const onOldEnd = sideOf(pts, edgeIndex) === sideOf(pts, current.end);
   return setAttributesCommand(
     doc,
     id,
@@ -688,8 +743,7 @@ export function setGraveStartEdgeCommand(doc, id, edgeIndex) {
       'data-start': String(edgeIndex),
       'data-end': String(oppositeEdge(pts, edgeIndex)),
       'data-ends': 'manual',
-      // The opposite end is clicked: the new start is the old end, so reverse the widths.
-      ...(Number(node.getAttribute('data-end')) === edgeIndex ? reversedWidths(node) : {}),
+      ...(onOldEnd ? reversedWidths(node) : {}),
     },
     'Aloita hautanumerointi t\u00e4lt\u00e4 sivulta',
   );
