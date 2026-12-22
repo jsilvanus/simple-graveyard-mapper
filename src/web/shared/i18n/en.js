@@ -321,6 +321,7 @@ export const strings = {
   rowAdd: 'Add row',
   rowSplitAdd: 'Add row pair',
   rowNeedsNumber: 'Enter the row number (a positive whole number).',
+  rowCountTooMany: 'A row can have at most {max} graves. Enter a smaller number.',
   rowNeedsSection: 'The section is required.',
   graveNoRow: 'The grave place must be inside the row.',
   graveAdd: 'Add grave place',

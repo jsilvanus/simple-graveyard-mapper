@@ -321,6 +321,7 @@ export const strings = {
   rowAdd: 'Lägg till rad',
   rowSplitAdd: 'Lägg till radpar',
   rowNeedsNumber: 'Ange radnumret (ett positivt heltal).',
+  rowCountTooMany: 'En rad kan ha högst {max} gravar. Ange ett mindre antal.',
   rowNeedsSection: 'Avdelningen är obligatorisk.',
   graveNoRow: 'Gravplatsen måste ligga inom raden.',
   graveAdd: 'Lägg till gravplats',

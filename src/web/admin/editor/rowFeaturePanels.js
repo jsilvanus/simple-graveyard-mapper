@@ -88,30 +88,8 @@ function el(tag, attrs = {}, children = []) {
 }
 
 /** Debounce repeated edits until the user pauses or leaves the field. */
-function debouncedCommit(callback, delay = 600) {
-  let timer = null;
-  let pending = false;
-  const cancel = () => {
-    if (timer !== null) {
-      clearTimeout(timer);
-      timer = null;
-    }
-  };
-  const run = () => {
-    cancel();
-    if (!pending) return;
-    pending = false;
-    callback();
-  };
-  return {
-    schedule() {
-      cancel();
-      pending = true;
-      timer = setTimeout(run, delay);
-    },
-    run,
-  };
-}
+/** Most graves that automatic detection or the grave count may set on one row. */
+export const MAX_GRAVES_PER_ROW = 100;
 
 /** Feature kinds the editor offers, with the tool shape each one draws. */
 export const FEATURE_TOOL_KINDS = [
@@ -179,6 +157,7 @@ export function createRowFeaturePanels(deps) {
     const gravesPerRow = el('input', {
       type: 'number',
       min: '1',
+      max: String(MAX_GRAVES_PER_ROW),
       step: '1',
       value: initialGraveCount ? String(initialGraveCount) : '',
       'aria-label': t('rowGravesPerRow'),
@@ -193,6 +172,8 @@ export function createRowFeaturePanels(deps) {
       const graveVal = gravesPerRow.value.trim() ? Math.floor(Number(gravesPerRow.value)) : null;
       if (!sec) return (msg.textContent = t('rowNeedsSection'));
       if (!lineLabel) return (msg.textContent = t('rowNeedsNumber'));
+      if (graveVal > MAX_GRAVES_PER_ROW)
+        return (msg.textContent = t('rowCountTooMany', { max: MAX_GRAVES_PER_ROW }));
       try {
         const num = allocateLineNumber(deps.doc(), sec, lineLabel);
         const create = createRowCommand(deps.doc(), {
@@ -212,6 +193,7 @@ export function createRowFeaturePanels(deps) {
             ),
           );
         }
+        deps.setTool('select');
         deps.afterChange({ selection: create.id, clearDraft: true });
         if (Number.isInteger(graveVal) && graveVal >= 1) {
           void deps.detectGraves?.(create.id, points, graveVal);
@@ -224,7 +206,7 @@ export function createRowFeaturePanels(deps) {
     // With no count typed yet, estimate it from the drawn corners; the user can still change it.
     if (!initialGraveCount && points?.length && deps.estimateGraves) {
       void deps.estimateGraves(points).then((n) => {
-        if (n && !gravesPerRow.value.trim()) {
+        if (n && n <= MAX_GRAVES_PER_ROW && !gravesPerRow.value.trim()) {
           gravesPerRow.value = String(n);
           estimateHint.textContent = t('rowCountEstimated');
         }
@@ -342,6 +324,7 @@ export function createRowFeaturePanels(deps) {
               profile: proposal?.road ? proposal.profile : null,
             });
             deps.commit(cmd);
+            deps.setTool('select');
             deps.afterChange({ clearDraft: true });
           } catch (err) {
             msg.textContent = err.message;
@@ -491,6 +474,7 @@ export function createRowFeaturePanels(deps) {
               );
             }
             await deps.refreshFeatures();
+            deps.setTool('select');
             deps.afterChange({ selection: element.id, clearDraft: true });
           } catch (err) {
             msg.textContent = err instanceof ApiError ? err.message : t('featureUnsaved');
@@ -753,13 +737,14 @@ export function createRowFeaturePanels(deps) {
       disabled: canWrite ? undefined : '',
       'aria-label': t('rowSection'),
     });
-    const secCommit = debouncedCommit(() => {
+    // Text and number fields save once, when left (blur) or on Enter, never while typing:
+    // a save re-renders this panel and would drop the focus from the field.
+    const secCommit = () => {
       const v = secInput.value.trim();
-      if (v)
+      if (v && v !== (node.getAttribute('data-section') ?? ''))
         deps.commit(setAttributesCommand(deps.doc(), id, { 'data-section': v }, t('rowSection')));
-    });
-    secInput.addEventListener('input', () => secCommit.schedule());
-    secInput.addEventListener('blur', () => secCommit.run());
+    };
+    secInput.addEventListener('blur', secCommit);
     const lineInput = el('input', {
       type: 'text',
       maxlength: '40',
@@ -767,36 +752,50 @@ export function createRowFeaturePanels(deps) {
       disabled: canWrite ? undefined : '',
       'aria-label': t('rowLine'),
     });
-    const lineCommit = debouncedCommit(() => {
+    const lineCommit = () => {
       const v = lineInput.value.trim();
-      if (v) {
+      if (
+        v &&
+        v !== (node.getAttribute('data-line-label') ?? node.getAttribute('data-line') ?? '')
+      ) {
         const changes =
           /^[1-9]\d*$/.test(v) && Number(v) !== Number(node.getAttribute('data-line'))
             ? { 'data-line': v, 'data-line-label': v }
             : { 'data-line-label': v };
         deps.commit(setAttributesCommand(deps.doc(), id, changes, t('rowLine')));
       }
-    });
-    lineInput.addEventListener('input', () => lineCommit.schedule());
-    lineInput.addEventListener('blur', () => lineCommit.run());
+    };
+    lineInput.addEventListener('blur', lineCommit);
     const count = el('input', {
       type: 'number',
       min: '1',
+      max: String(MAX_GRAVES_PER_ROW),
       step: '1',
       value: node.getAttribute('data-grave-count') ?? '',
       disabled: canWrite ? undefined : '',
       'aria-label': t('rowCount'),
     });
-    const countCommit = debouncedCommit(() => {
+    const countMsg = el('p', { class: 'error', role: 'alert' });
+    // Saves when the field is left or Enter is pressed (see the note on secCommit).
+    const commitCount = () => {
       const v = count.value.trim();
-      const changes =
-        v === ''
-          ? { 'data-grave-count': null }
-          : { 'data-grave-count': String(Math.max(1, Math.floor(Number(v)))) };
+      if (v !== '' && Math.floor(Number(v)) > MAX_GRAVES_PER_ROW) {
+        countMsg.textContent = t('rowCountTooMany', { max: MAX_GRAVES_PER_ROW });
+        return;
+      }
+      countMsg.textContent = '';
+      const next = v === '' ? null : String(Math.max(1, Math.floor(Number(v))));
+      if (next === node.getAttribute('data-grave-count')) return;
+      const changes = { 'data-grave-count': next };
       deps.commit(setAttributesCommand(deps.doc(), id, changes, t('rowCount')));
+    };
+    count.addEventListener('change', commitCount);
+    count.addEventListener('blur', commitCount);
+    count.addEventListener('keydown', (e) => {
+      if (e.key !== 'Enter') return;
+      e.preventDefault();
+      commitCount();
     });
-    count.addEventListener('input', () => countCommit.schedule());
-    count.addEventListener('blur', () => countCommit.run());
 
     // Entry edge selector
     const entryEdgeSelect = el(
@@ -867,6 +866,7 @@ export function createRowFeaturePanels(deps) {
       ...(mode === 'simple'
         ? [
             el('label', {}, [t('rowCount'), count]),
+            countMsg,
             el('p', { class: 'hint', text: t('rowsCountHint') }),
             el('button', {
               type: 'button',
@@ -876,8 +876,16 @@ export function createRowFeaturePanels(deps) {
                 // Empty count: estimate it from the corners, fill it in, then detect.
                 const pts = getPoints(node);
                 let n = Math.floor(Number(count.value));
+                if (n > MAX_GRAVES_PER_ROW) {
+                  countMsg.textContent = t('rowCountTooMany', { max: MAX_GRAVES_PER_ROW });
+                  return;
+                }
                 if (!(n >= 1)) {
                   n = (await deps.estimateGraves?.(pts, node)) ?? 0;
+                  if (n > MAX_GRAVES_PER_ROW) {
+                    countMsg.textContent = t('rowCountTooMany', { max: MAX_GRAVES_PER_ROW });
+                    return;
+                  }
                   if (n >= 1) {
                     deps.commit(
                       setAttributesCommand(
@@ -896,7 +904,9 @@ export function createRowFeaturePanels(deps) {
             }),
           ]
         : []),
-      el('hr'),
+    ];
+    // Side configuration goes below the split controls, so it is pushed after them.
+    const sideConfig = [
       el('h4', { text: t('rowSideConfiguration') }),
       el('label', { style: 'display: flex; align-items: center; gap: 0.5em;' }, [
         el('span', {
@@ -930,8 +940,6 @@ export function createRowFeaturePanels(deps) {
       }),
     ];
 
-    if (mode === 'advanced') children.push(piecesSection(node));
-
     const splitCount = el('input', {
       type: 'number',
       min: '2',
@@ -964,6 +972,9 @@ export function createRowFeaturePanels(deps) {
         splitMessage,
       ]),
     );
+
+    children.push(el('hr'), ...sideConfig);
+    if (mode === 'advanced') children.push(piecesSection(node));
 
     const typeMenu = typeConversionMenu(node);
     if (typeMenu) children.push(typeMenu);

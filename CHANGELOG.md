@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.29.1
+## 0.30.1
 
 - **Grave direction and numbering per polygon**: a row's numbering no longer changes when its start is moved. Flip, the rotate button and the number button on the old end, and any number of steps, keep every grave line where it was and turn the numbers round; missing stored ends are read from the shape. A new row starts at its left (top) end whichever corner the drawing began at. A row drawn as several pieces numbers each piece from its own first place (`data-place-from`): the grave panel, the overlay, the start icon and the published search (`locate`) all use those places, so place 7 of a second piece is found in that piece. The layout is shared code (`src/shared/svg/graveLayout.js`, `rowGraves`, `placeRange`). Existing maps need no change; rows drawn before this version keep their stored starts.
 

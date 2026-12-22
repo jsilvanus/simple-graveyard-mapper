@@ -118,7 +118,11 @@ import { createSpatialSelection } from './spatialSelection.js';
 import { createExportDialog } from './exportDialog.js';
 import { createImportDialog, showImportDialog } from './importDialog.js';
 import { createConflictResolver, showConflictResolver } from './mergeConflictResolver.js';
-import { createRowFeaturePanels, FEATURE_TOOL_KINDS } from './rowFeaturePanels.js';
+import {
+  createRowFeaturePanels,
+  FEATURE_TOOL_KINDS,
+  MAX_GRAVES_PER_ROW,
+} from './rowFeaturePanels.js';
 import { toScreen } from '../core/viewport.js';
 import { initializeDrawers, markPanelsAsDrawers } from './drawer.js';
 import './rowModes.css';
@@ -310,6 +314,7 @@ export function mountEditor(container, ctx) {
 
   const panels = createRowFeaturePanels({
     doc: () => doc,
+    setTool: (tool) => setTool(tool),
     hasBackground: () => Boolean(activeBgTarget()),
     estimateGraves: (points, rowEl) => estimateGravesForPoints(points, rowEl),
     detectGraves: (rowId, points, count) => detectGravesForRow(rowId, points, count),
@@ -3110,7 +3115,11 @@ export function mountEditor(container, ctx) {
 
   /** @param {KeyboardEvent} e */
   function onKey(e) {
-    if (e.target instanceof HTMLElement && /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName))
+    // Letter shortcuts must not fire while someone types in a field.
+    if (
+      e.target instanceof HTMLElement &&
+      (/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName) || e.target.isContentEditable)
+    )
       return;
     const mod = e.ctrlKey || e.metaKey;
     const key = e.key;
@@ -3183,6 +3192,10 @@ export function mountEditor(container, ctx) {
     }
     if (!mod && (key === 'f' || key === 'F')) {
       setTool('feature');
+      return;
+    }
+    if (!mod && (key === 'w' || key === 'W')) {
+      setTool('wand');
       return;
     }
     if (key.startsWith('Arrow') && state.selection) {
@@ -4847,6 +4860,9 @@ export function mountEditor(container, ctx) {
    * clear divider are reported as unclear; the rest is kept as found.
    */
   async function detectGravesForRow(rowId, points, count) {
+    // Refuse rather than cut the number: a typo such as 2323 must not silently become 100.
+    if (count > MAX_GRAVES_PER_ROW)
+      return showBanner(t('rowCountTooMany', { max: MAX_GRAVES_PER_ROW }));
     const rowEl = resolve(doc, rowId);
     const axis = storedAxis(points, rowEl);
     const r = await rowCandidates(points, axis);
