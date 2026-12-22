@@ -63,7 +63,7 @@ test('createRowCommand writes a single row with start and end, and undo removes 
   assert.equal(resolve(doc, 'l-II-12-single'), null);
 });
 
-test('createRowCommand identifies parallel transverse ends instead of trusting shortest edges', () => {
+test('createRowCommand takes the shorter opposite pair as ends, not the parallel pair', () => {
   const doc = parse(BASE);
   const trapezoid = [
     { x: 0, y: 0 },
@@ -80,10 +80,10 @@ test('createRowCommand identifies parallel transverse ends instead of trusting s
   });
   createHistory().execute(command, doc);
   const row = resolve(doc, 'l-II-13-single');
-  assert.equal(row.getAttribute('data-start'), '0');
-  assert.equal(row.getAttribute('data-end'), '2');
-  assert.equal(row.getAttribute('data-entry-edge'), '0');
-  assert.equal(row.getAttribute('data-headstone-edge'), '2');
+  assert.equal(row.getAttribute('data-start'), '1');
+  assert.equal(row.getAttribute('data-end'), '3');
+  assert.equal(row.getAttribute('data-entry-edge'), '1');
+  assert.equal(row.getAttribute('data-headstone-edge'), '3');
 });
 
 test('createRowCommand keeps ambiguous square end metadata on opposite edges', () => {

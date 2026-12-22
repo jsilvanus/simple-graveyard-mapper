@@ -115,6 +115,7 @@ export const DATA_ATTRIBUTES = [
   'data-start',
   'data-end',
   'data-entry-edge',
+  'data-ends',
   'data-headstone-edge',
   'data-grave-count',
   'data-grave-widths',
