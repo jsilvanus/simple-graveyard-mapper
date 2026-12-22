@@ -6,6 +6,13 @@ import { attachFeaturePopups } from '../public/features.js';
 import { polygonPole, fitSectionFontSize } from '../../shared/svg/sectionNumbers.js';
 import { parsePoints } from '../../shared/svg/geometry.js';
 import { getPathPoints } from '../admin/core/geometry.js';
+import {
+  HIGHLIGHT_BUILTIN,
+  HIGHLIGHT_KEYS,
+  loadColorChoices,
+  pickColorDefaults,
+  saveColorChoices,
+} from './highlightColors.js';
 
 /** Pixels a pointer may move before it counts as a drag rather than a tap. */
 const DRAG_SLOP_PX = 4;
@@ -200,6 +207,9 @@ export async function mountMapView(container, options) {
     grave: null,
     /** @type {{ index: number } | null} the stepped presentation, when it is on */
     stepper: null,
+    /** Colours the visitor picked, and the map's own defaults. */
+    colorChoices: loadColorChoices(),
+    colorDefaults: /** @type {Record<string, string>} */ ({}),
     graveNodes: [],
     graveRows: [],
     pointers: new Map(),
@@ -305,6 +315,21 @@ export async function mountMapView(container, options) {
   /** @param {Element} node */
   const unmarkHl = (node) => {
     node.classList.remove('sm-hl', 'sm-hl-section', 'sm-hl-line');
+  };
+
+  /** Sets the highlight colours: the visitor's choice, else the map's default, else built in. */
+  const effectiveColors = () => {
+    const out = {};
+    for (const key of HIGHLIGHT_KEYS) {
+      out[key] = state.colorChoices[key] ?? state.colorDefaults[key] ?? HIGHLIGHT_BUILTIN[key];
+    }
+    return out;
+  };
+
+  const applyColors = () => {
+    const colors = effectiveColors();
+    for (const key of HIGHLIGHT_KEYS) svg.style.setProperty(`--sm-hl-${key}`, colors[key]);
+    for (const key of HIGHLIGHT_KEYS) ui.colorInputs[key].value = colors[key];
   };
 
   /** Removes a grave drawing (marker, label and row highlight). */
@@ -620,6 +645,7 @@ export async function mountMapView(container, options) {
       throw new Error('The map is not valid SVG');
     }
     const source = parsed.documentElement;
+
     svg.replaceChildren();
     for (const child of Array.from(source.childNodes)) {
       if (child.nodeType === 1) svg.appendChild(doc.importNode(child, true));
@@ -796,6 +822,22 @@ export async function mountMapView(container, options) {
   ui.zoomIn.addEventListener('click', () => zoomCentre(ZOOM_STEP));
   ui.zoomOut.addEventListener('click', () => zoomCentre(1 / ZOOM_STEP));
   ui.fit.addEventListener('click', fit);
+  ui.colorButton.addEventListener('click', () => {
+    ui.colorPanel.hidden = !ui.colorPanel.hidden;
+    ui.colorButton.setAttribute('aria-expanded', String(!ui.colorPanel.hidden));
+  });
+  for (const key of HIGHLIGHT_KEYS) {
+    ui.colorInputs[key].addEventListener('input', () => {
+      state.colorChoices = { ...state.colorChoices, [key]: ui.colorInputs[key].value };
+      saveColorChoices(state.colorChoices);
+      applyColors();
+    });
+  }
+  ui.colorReset.addEventListener('click', () => {
+    state.colorChoices = {};
+    saveColorChoices(state.colorChoices);
+    applyColors();
+  });
   ui.sectionSelect.addEventListener('change', () => {
     const section = ui.sectionSelect.value;
     highlight(section ? { section } : null);
@@ -809,6 +851,8 @@ export async function mountMapView(container, options) {
     return viewApi();
   }
   state.enabled = initialLayers(state.meta, options.layers);
+  state.colorDefaults = pickColorDefaults(state.meta?.highlight_colors);
+  applyColors();
   state.bgOn = Boolean(state.meta?.background?.visible_default);
   buildLayerControls(state.meta);
   if (state.meta?.notice) {
@@ -893,10 +937,37 @@ function buildUi(doc, options) {
     role: 'group',
     'aria-label': t('map.layers'),
   });
+  const colorButton = make('button', {
+    type: 'button',
+    class: 'sm-btn',
+    text: '⚙',
+    'aria-label': t('map.colors.open'),
+    'aria-expanded': 'false',
+    title: t('map.colors.open'),
+  });
+  const colorInputs = {};
+  const colorRows = [];
+  for (const key of HIGHLIGHT_KEYS) {
+    const input = /** @type {HTMLInputElement} */ (
+      make('input', { type: 'color', 'aria-label': t(`map.colors.${key}`) })
+    );
+    colorInputs[key] = input;
+    colorRows.push(make('label', {}, [t(`map.colors.${key}`), input]));
+  }
+  const colorReset = make('button', {
+    type: 'button',
+    class: 'sm-btn',
+    text: t('map.colors.reset'),
+  });
+  const colorPanel = make(
+    'div',
+    { class: 'sm-colors', role: 'group', 'aria-label': t('map.colors.title'), hidden: true },
+    [make('p', { text: t('map.colors.title') }), ...colorRows, colorReset],
+  );
   const toolbar = make(
     'div',
     { class: 'sm-toolbar', role: 'toolbar', 'aria-label': t('map.label') },
-    [zoomIn, zoomOut, fit, sectionLabel, layerBox],
+    [zoomIn, zoomOut, fit, sectionLabel, layerBox, colorButton],
   );
 
   const svg = /** @type {SVGSVGElement} */ (doc.createElementNS(SVG_NS, 'svg'));
@@ -915,8 +986,14 @@ function buildUi(doc, options) {
 
   // The TDM notice (P12) is filled once the meta is loaded; it is never collapsed.
   const notice = make('div', { class: 'sm-tdm-host' });
-  wrap.append(toolbar, viewport, status, notice);
+  wrap.append(toolbar, colorPanel, viewport, status, notice);
   return {
+    colorButton: /** @type {HTMLElement} */ (colorButton),
+    colorPanel: /** @type {HTMLElement} */ (colorPanel),
+    colorInputs: /** @type {Record<'section' | 'line' | 'grave', HTMLInputElement>} */ (
+      colorInputs
+    ),
+    colorReset: /** @type {HTMLElement} */ (colorReset),
     wrap,
     notice: /** @type {HTMLElement} */ (notice),
     svg,

@@ -387,7 +387,12 @@ export function createPublicRouter({
           }
         }
         const background = backgrounds[0] ?? null;
+        const { rows: colourRows } = await client.query(
+          'SELECT highlight_colors FROM graveyards WHERE id = $1',
+          [resolved.graveyardId],
+        );
         return {
+          highlight_colors: colourRows[0]?.highlight_colors ?? {},
           version_no: version.version_no,
           published_at: version.created_at,
           layers,

@@ -329,6 +329,66 @@ export function createMapRouter({ pool, storage }) {
     }),
   );
 
+  // Default highlight colours of the public map. A setting of the graveyard, not of a
+  // version: changing it needs no publish, and published versions stay as they are.
+  const colourSchema = z
+    .object({
+      section: z
+        .string()
+        .regex(/^#[0-9a-fA-F]{6}$/)
+        .optional(),
+      line: z
+        .string()
+        .regex(/^#[0-9a-fA-F]{6}$/)
+        .optional(),
+      grave: z
+        .string()
+        .regex(/^#[0-9a-fA-F]{6}$/)
+        .optional(),
+    })
+    .strict();
+
+  router.get(
+    `${base}/map/highlight-colors`,
+    view,
+    handle(async (req, res) => {
+      const colors = await withTenant(pool, req.tenant.id, async (client) => {
+        const { rows } = await client.query(
+          'SELECT highlight_colors FROM graveyards WHERE id = $1',
+          [req.graveyard.id],
+        );
+        return rows[0]?.highlight_colors ?? {};
+      });
+      res.json({ colors });
+    }),
+  );
+
+  router.put(
+    `${base}/map/highlight-colors`,
+    mapRight,
+    express.json({ limit: 2048 }),
+    handle(async (req, res) => {
+      const body = parseBody(colourSchema, req.body);
+      await withTenant(pool, req.tenant.id, async (client) => {
+        await client.query('UPDATE graveyards SET highlight_colors = $2::jsonb WHERE id = $1', [
+          req.graveyard.id,
+          JSON.stringify(body),
+        ]);
+        await record(client, {
+          tenantId: req.tenant.id,
+          graveyardId: req.graveyard.id,
+          actorSub: req.user.sub,
+          action: 'map.highlight_colors',
+          target: req.params.graveyard,
+          before: null,
+          after: body,
+        });
+      });
+      invalidateGraveyardMaps(req.graveyard.id);
+      res.json({ colors: body });
+    }),
+  );
+
   router.get(
     `${base}/map/presence`,
     view,
