@@ -955,10 +955,9 @@ function descendantIds(svg, parentId) {
  *          newSvg: string, expectedLock?: number }} input
  * @returns {Promise<{ lock_version: number, edit_count: number, checkpoint_triggered: boolean }>}
  */
-/** Repairs a stored SVG text the same way the map reads do; unchanged text is returned as is. */
+/** Repairs a stored SVG text the same way GET map/working does, so both sides of a save compare alike. */
 function repairStoredText(text) {
-  const inspected = inspectStored(text);
-  return inspected.repairs.length ? serialize(inspected.doc) : text;
+  return serialize(inspectStored(text).doc);
 }
 
 export async function saveWorkingWithDiff(

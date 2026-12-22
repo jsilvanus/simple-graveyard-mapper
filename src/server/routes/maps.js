@@ -246,11 +246,10 @@ export function createMapRouter({ pool, storage }) {
     handle(async (req, res) => {
       const body = await withTenant(pool, req.tenant.id, async (client) => {
         const working = await findWorking(client, req.graveyard.id);
-        const stored = working ? working.svg : emptyMapSvg();
-        const inspected = inspectStored(stored);
-        // Show the repaired rows (thin-graves repair) so the editor matches the check page.
-        // Drafts with nothing to repair are sent exactly as stored.
-        const svg = inspected.repairs.length ? serialize(inspected.doc) : stored;
+        // Return the repaired copy: a stored group transform would otherwise be
+        // drawn at the origin by the editor until the next save.
+        const inspected = inspectStored(working ? working.svg : emptyMapSvg());
+        const svg = serialize(inspected.doc);
         return {
           svg,
           lock_version: working ? working.lock_version : 0,
@@ -513,9 +512,11 @@ export function createMapRouter({ pool, storage }) {
           note: body.note,
         });
 
-        // Promote PNG preview to permanent (if same content) or regenerate as permanent
-        const { promotePreviewToPermanent, generatePreview } = await import('../previews/job.js');
+        // Promote PNG preview to permanent (if same content) or regenerate as permanent.
+        // The preview module is loaded inside the guard: a failure there must never
+        // stop a publish.
         try {
+          const { promotePreviewToPermanent, generatePreview } = await import('../previews/job.js');
           const promoted = await promotePreviewToPermanent(client, req.graveyard.id, result.svg);
           if (!promoted.promoted && !promoted.reusingExisting) {
             // Generate new permanent preview for published version
@@ -622,9 +623,11 @@ export function createMapRouter({ pool, storage }) {
           note: body.note,
         });
 
-        // Promote PNG preview to permanent (if same content) or regenerate as permanent
-        const { promotePreviewToPermanent, generatePreview } = await import('../previews/job.js');
+        // Promote PNG preview to permanent (if same content) or regenerate as permanent.
+        // The preview module is loaded inside the guard: a failure there must never
+        // stop a publish.
         try {
+          const { promotePreviewToPermanent, generatePreview } = await import('../previews/job.js');
           const promoted = await promotePreviewToPermanent(client, req.graveyard.id, result.svg);
           if (!promoted.promoted && !promoted.reusingExisting) {
             // Generate new permanent preview for published version
