@@ -304,7 +304,29 @@ export async function mountMapView(container, options) {
 
   /** @param {Element} node */
   const unmarkHl = (node) => {
-    node.classList.remove('sm-hl', 'sm-hl-section', 'sm-hl-line');
+    node.classList.remove('sm-hl', 'sm-hl-section', 'sm-hl-line', 'sm-hl-grave-shape');
+  };
+
+  /**
+   * The derived grave shape of a locate result, from the published map. Empty
+   * on maps published before grave shapes, so callers fall back to the marker.
+   * @param {any} result
+   * @returns {Element[]}
+   */
+  const graveShapeNodes = (result) =>
+    Array.from(svg.querySelectorAll('[data-kind="grave-shape"]')).filter(
+      (node) =>
+        node.getAttribute('data-section') === String(result.section) &&
+        node.getAttribute('data-line') === String(result.line) &&
+        node.getAttribute('data-place') === String(result.place),
+    );
+
+  /** Highlights the grave shape of a result in the grave colour. */
+  const highlightGraveShape = (result) => {
+    for (const node of graveShapeNodes(result)) {
+      node.classList.add('sm-hl-grave-shape');
+      state.graveRows.push(node);
+    }
   };
 
   /** Removes a grave drawing (marker, label and row highlight). */
@@ -329,6 +351,7 @@ export async function mountMapView(container, options) {
     const highlighted = [...sections, ...rows];
     for (const node of highlighted) markHl(node);
     state.graveRows = highlighted;
+    highlightGraveShape(result);
     const nodes = [...rows, ...addMarker(result, '')];
     if (zoom && nodes.length > 0) zoomToNodes(nodes);
   };
@@ -469,6 +492,7 @@ export async function mountMapView(container, options) {
       addMarker(result, 'sm-grave-pending');
     } else if (name === 'graveRed') {
       for (const node of state.graveNodes) node.classList.remove('sm-grave-pending');
+      highlightGraveShape(result);
     }
   };
 
