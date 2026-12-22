@@ -994,24 +994,37 @@ export async function saveWorkingWithDiff(
     const serverDiffs = computeDiff(baseSvg, serverSvg);
     const localElements = new Set(diffs.map((diff) => diff.elementId).filter(Boolean));
     const serverElements = new Set(serverDiffs.map((diff) => diff.elementId).filter(Boolean));
+    // Elements where the server copy and this save disagree now. An element both sides
+    // changed in the same way (for example, a save sent again after its answer was lost)
+    // is not a conflict, and its change is already on the server.
+    const disagreeing = new Set(
+      computeDiff(serverSvg, newSvg)
+        .map((diff) => diff.elementId)
+        .filter(Boolean),
+    );
     const conflictingElement =
-      serverDiffs.find((diff) => diff.elementId && localElements.has(diff.elementId)) ??
+      serverDiffs.find(
+        (diff) =>
+          diff.elementId && localElements.has(diff.elementId) && disagreeing.has(diff.elementId),
+      ) ??
       serverDiffs.find((serverDiff) => {
         if (serverDiff.operation !== 'delete' || !serverDiff.elementId) return false;
         const removedSubtree = descendantIds(baseSvg, serverDiff.elementId);
-        return [...removedSubtree].some((id) => localElements.has(id));
+        return [...removedSubtree].some((id) => localElements.has(id) && disagreeing.has(id));
       }) ??
       diffs.find((localDiff) => {
         if (localDiff.operation !== 'delete' || !localDiff.elementId) return false;
         const removedSubtree = descendantIds(baseSvg, localDiff.elementId);
-        return [...removedSubtree].some((id) => serverElements.has(id));
+        return [...removedSubtree].some((id) => serverElements.has(id) && disagreeing.has(id));
       });
     if (conflictingElement) {
       throw staleLock(serverWorking.lock_version);
     }
 
-    if (serverDiffs.length > 0 || diffs.length > 0) {
-      const replay = replayEdits(serverSvg, diffs);
+    // Only this save's changes the server does not have yet are replayed.
+    const pendingDiffs = diffs.filter((diff) => !diff.elementId || disagreeing.has(diff.elementId));
+    if (pendingDiffs.length > 0) {
+      const replay = replayEdits(serverSvg, pendingDiffs);
       if (!replay.success) {
         throw new HttpError(409, 'The working copy could not be merged safely');
       }

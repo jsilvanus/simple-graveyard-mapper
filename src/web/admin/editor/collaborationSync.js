@@ -50,6 +50,27 @@ export function remoteChangeIds(acknowledged, remote) {
   ]);
 }
 
+/** A canonical text of an element and its subtree, so equal elements compare equal. */
+function signature(element) {
+  const attributes = Array.from(
+    { length: element.attributes?.length ?? 0 },
+    (_, index) => element.attributes[index],
+  )
+    .map((attribute) => `${attribute.name}=${attribute.value}`)
+    .sort()
+    .join(' ');
+  const children = Array.from(element.childNodes ?? [], (node) => {
+    if (node.nodeType === 1) return signature(node);
+    if (node.nodeType === 3) return `#${node.nodeValue}`;
+    return '';
+  }).join('');
+  return `<${element.tagName} ${attributes}>${children}</${element.tagName}>`;
+}
+
+function sameElement(a, b) {
+  return Boolean(a && b) && signature(a) === signature(b);
+}
+
 /**
  * @param {Document} acknowledged
  * @param {Document} local
@@ -134,6 +155,14 @@ export function findSyncConflicts(acknowledged, local, remote) {
       remoteElement.tagName !== acknowledgedElement.tagName
     ) {
       conflicts.add(id);
+    }
+  }
+  // Both editors made the same change (or both removed the element): not a conflict.
+  for (const id of [...conflicts]) {
+    const localElement = localById.get(id);
+    const remoteElement = remoteById.get(id);
+    if ((!localElement && !remoteElement) || sameElement(localElement, remoteElement)) {
+      conflicts.delete(id);
     }
   }
   return { conflicts, remoteIds };
@@ -277,4 +306,52 @@ export function serverMapDecision({
   if (saveInFlight) return 'wait-save';
   if (gestureActive) return 'wait-gesture';
   return 'apply';
+}
+
+/**
+ * Copies the given elements from `source` into an SVG text: an element that exists in both
+ * is replaced, one that exists only in `source` is added to its layer, and one that is gone
+ * from `source` is removed.
+ */
+function withElementsFrom(svg, source, ids) {
+  const doc = parse(svg);
+  for (const id of ids) {
+    const target = findById(doc, id);
+    const mine = findById(source, id);
+    if (!target && !mine) continue;
+    if (target && mine) {
+      target.parentNode.replaceChild(doc.importNode(mine, true), target);
+    } else if (target) {
+      target.parentNode.removeChild(target);
+    } else {
+      const parent = localParentForRemoteParent(doc, mine.parentNode);
+      parent.appendChild(doc.importNode(mine, true));
+    }
+  }
+  return serialize(doc);
+}
+
+/**
+ * "Keep mine" after a conflict: the local version of each conflicting element is kept, and
+ * everything else is merged in the usual way, so the other editor's rows stay. The result
+ * is checked again; when conflicts remain nothing is merged and they are returned.
+ * @param {{ baseSvg: string, localSvg: string, serverSvg: string }} input
+ * @returns {{ svg: string, conflicts: string[] }}
+ */
+export function keepMineMerge({ baseSvg, localSvg, serverSvg }) {
+  const { conflicts } = findSyncConflicts(parse(baseSvg), parse(localSvg), parse(serverSvg));
+  if (conflicts.size === 0) {
+    const doc = parse(localSvg);
+    const result = mergeOthersIntoDocument(doc, { acknowledgedSvg: baseSvg, remoteSvg: serverSvg });
+    return { svg: serialize(doc), conflicts: result.conflicts };
+  }
+  const ids = [...conflicts];
+  // With the conflicting elements taken from this editor on both sides of the merge, they
+  // carry no change for the merge to apply, and the other changes merge as usual.
+  const acknowledgedSvg = withElementsFrom(baseSvg, parse(localSvg), ids);
+  const remoteSvg = withElementsFrom(serverSvg, parse(localSvg), ids);
+  const doc = parse(localSvg);
+  const result = mergeOthersIntoDocument(doc, { acknowledgedSvg, remoteSvg });
+  if (result.conflicts.length > 0) return { svg: localSvg, conflicts: result.conflicts };
+  return { svg: serialize(doc), conflicts: [] };
 }
