@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.22.0
+
+- **Editor**: grave rows no longer split into thin slices. A row's direction comes from its stored start and end edges, which the flip, rotate and number buttons set. A row with no stored ends takes them from its shape once. Long rows, rows drawn with extra or nearly duplicate points, and rows merged by "Migrate all" are chosen from their four sides.
+- **Repair**: rows saved with the wrong ends by earlier versions are corrected on load, and the editor shows the corrected rows. Nothing else is changed.
+- **Grave detection and widths**: detected widths use the same unit as manual widths. Old share-based widths are converted when read. A grave divider can no longer be dragged to a negative width, and detected dividers keep at least half a grave from their neighbours.
+- **Map**: the centre line of a grave row runs between the middles of its ends.
+
 ## 0.19.2
 
 - **Preview**: a Simple map view hides grave rows and grave lines and shows each section's number inside its section. Full map stays the default. The saved preview SVG follows the selected view (#101).
