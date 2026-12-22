@@ -1,10 +1,10 @@
 # Changelog
 
-## 0.24.0
+## 0.25.0
 
 - **Editor: AI row suggestions**: the editor can show the rows an AI service found on the map, as dashed outlines. Choose a section or draw an area, see the estimated cost, and start. Each suggestion can be accepted, adjusted or rejected; accepting adds the row to the map in one undoable step. Nothing is saved on the map until a row is accepted. Shown only when the tool is switched on for the parish (see "Tekoälykartoitus" in the admin).
 
-## 0.23.0
+## 0.24.0
 
 - **AI grave mapping (server and admin)**: a parish can let an AI service read the grave rows of a map and suggest them. Off by default; a parish admin switches it on under "Tekoälykartoitus". Map images of the chosen area are sent to Anthropic, the cost is shown before a run, and each run and each month have a limit. Suggestions are only shown; nothing is saved on the map. See `docs/ai-mapping.md`.
 
