@@ -92,6 +92,24 @@ Buckets stay private. The app serves files itself.
 | ---------------------- | -------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
 | `METRICS_BEARER_TOKEN` | no       | unset   | At least 16 characters. When set, `GET /metrics` needs `Authorization: Bearer <token>`. In production, unset means `/metrics` answers 404. |
 
+### AI grave mapping
+
+Off unless `ANTHROPIC_API_KEY` is set and a parish switches the tool on. See
+[AI grave mapping](ai-mapping.md) for what is sent and the limits.
+
+| Variable                                    | Default           | Meaning                                                     |
+| ------------------------------------------- | ----------------- | ----------------------------------------------------------- |
+| `ANTHROPIC_API_KEY`                         | unset             | Key of the provider. Never logged or returned.              |
+| `AI_MODEL`                                  | `claude-opus-5-6` | Must be in the price table, or set the price overrides.     |
+| `AI_EFFORT`                                 | `medium`          | `low`, `medium`, `high`, `xhigh` or `max`.                  |
+| `AI_CROP_PX`                                | `1400`            | Crop side in pixels, 600..1900.                             |
+| `AI_CROP_OVERLAP_PX`                        | `350`             | Overlap, 0..600, below half of `AI_CROP_PX`.                |
+| `AI_MAX_RUN_USD`                            | `2`               | One run is refused or stopped above this.                   |
+| `AI_MONTHLY_USD`                            | `20`              | All runs of one parish in one UTC month.                    |
+| `AI_PRICE_INPUT_USD`, `AI_PRICE_OUTPUT_USD` | unset             | Set both together, only for a model not in the price table. |
+
+The daily retention job also clears the suggestions of AI runs older than 90 days.
+
 ## TDM reservation
 
 Sigma reserves its data against text and data mining (TDM), machine-readably
