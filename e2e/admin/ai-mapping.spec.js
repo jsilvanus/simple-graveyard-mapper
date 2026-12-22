@@ -241,6 +241,22 @@ async function runToResults(page) {
   await expect(page.getByRole('list', { name: 'Ehdotetut rivit' })).toBeVisible();
 }
 
+/** The corners of a polygon's points attribute, as a sorted list, so the order they are stored in does not matter. */
+function parsePoints(attr) {
+  return attr
+    .trim()
+    .split(/\s+/)
+    .map((p) => p.split(',').map(Number))
+    .sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+}
+
+function samePoints(a, b) {
+  return (
+    a.length === b.length &&
+    a.every((p, i) => Math.abs(p[0] - b[i][0]) < 0.5 && Math.abs(p[1] - b[i][1]) < 0.5)
+  );
+}
+
 const rowsOnMap = (page) => page.locator('.layers [data-kind="line"]');
 const items = (page) => page.locator('[data-ai-item]');
 
@@ -343,6 +359,43 @@ test.describe.serial('editor: AI row suggestions', () => {
     // Undo by keyboard, as the other editor specs do (the toolbar is partly covered by the collaboration indicator).
     await page.keyboard.press('Control+z');
     await expect(row).toHaveCount(0);
+  });
+
+  test('a corner dragged by hand is measured again, and accepting takes the dragged corners', async ({
+    page,
+  }) => {
+    await loginAs(page, 'dev-admin');
+    await publishFixture(page);
+    await fakeAi(page, { enabled: true, running: false, run: runOf({}) });
+    await page.goto(MAP);
+    await page.waitForSelector('[data-role="bg"]');
+    await runToResults(page);
+
+    const first = items(page).nth(0);
+    const accept = first.getByRole('button', { name: 'Hyväksy', exact: true });
+    const outline = page.locator('svg.canvas polygon[data-ai-id="r1"]');
+    const before = parsePoints(await outline.getAttribute('points'));
+
+    await first.getByRole('button', { name: 'Muokkaa kulmia', exact: true }).click();
+    // The top-left corner: the top-right one can sit under the open panel.
+    const handle = page.locator('svg.canvas circle.ai-handle[data-ai-handle="0"]');
+    const box = await handle.boundingBox();
+    const from = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+    await page.mouse.move(from.x, from.y);
+    await page.mouse.down();
+    await page.mouse.move(from.x + 10, from.y + 8, { steps: 8 });
+    await page.mouse.up();
+
+    // The dragged corner is measured again; accept waits for that.
+    await expect(accept).toBeEnabled();
+    const dragged = parsePoints(await outline.getAttribute('points'));
+    expect(samePoints(dragged, before)).toBe(false);
+
+    await accept.click();
+    const row = page.locator('.layers [id^="l-A-90-single-"]');
+    await expect(row).toHaveCount(1);
+    expect(samePoints(parsePoints(await row.getAttribute('points')), dragged)).toBe(true);
+    await expect(row).toHaveAttribute('data-grave-count', String(CELLS));
   });
 
   test('accept all takes only the unmarked suggestions', async ({ page }) => {

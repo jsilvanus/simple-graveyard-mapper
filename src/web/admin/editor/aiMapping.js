@@ -13,15 +13,18 @@ import { findRowCorners } from '../core/cornerFinder.js';
 import { getPoints } from '../core/editOps.js';
 import { sectionAt } from '../core/lineOps.js';
 import {
-  chooseSuggestedRow,
   createSuggestedRowsCommand,
   keepFewerReasons,
-  measureRowPlans,
   overlapsExistingRow,
-  reviewSuggestion,
   roughQuad,
-  suggestionWidths,
 } from '../core/aiSuggestions.js';
+import {
+  beginDrag,
+  canAccept,
+  createItemActions,
+  discardItem,
+  newItemState,
+} from '../core/aiItemState.js';
 
 const POLL_MS = 2000;
 const POLL_MAX_MS = 10000;
@@ -29,8 +32,6 @@ const POLL_MAX_MS = 10000;
 const MAX_PATCH_HALF_BG_PX = 900;
 /** The server's minimum side for an area, in background pixels. */
 const MIN_AREA_BG_PX = 100;
-/** Review reasons that a count typed by a person settles. */
-const COUNT_REASONS = ['count_differs', 'count_unread', 'numbers_differ'];
 const DRAG_SLOP_MOUSE = 6;
 const DRAG_SLOP_TOUCH = 12;
 const SVG_NS = 'http://www.w3.org/2000/svg';
@@ -164,6 +165,12 @@ export function createAiMapping(deps) {
   let processing = { done: 0, total: 0 };
 
   const bgTarget = () => deps.activeTarget();
+  /** Per-item measuring, drag and recount rules (aiItemState.js). */
+  const actions = createItemActions({
+    rowCandidates: deps.rowCandidates,
+    isLabelTaken: (it) => labelTaken(it),
+  });
+  const { recount, measure, endDrag, cancelDrag } = actions;
 
   /** Map rectangle -> background pixels of the active item, whole pixels inside the image. */
   function bgRect(rect, target) {
@@ -293,6 +300,7 @@ export function createAiMapping(deps) {
   }
 
   function closePanel() {
+    cancelActiveDrag();
     open = false;
     renderPanel();
   }
@@ -486,7 +494,7 @@ export function createAiMapping(deps) {
   }
 
   function clearCount() {
-    return items.filter((it) => it.reasons.length === 0 && it.section && !it.measuring).length;
+    return items.filter((it) => it.reasons.length === 0 && it.section && canAccept(it)).length;
   }
 
   function summaryText() {
@@ -514,6 +522,7 @@ export function createAiMapping(deps) {
           text: t('aiNewArea'),
           on: {
             click: () => {
+              cancelActiveDrag();
               view = 'area';
               message = '';
               renderPanel();
@@ -634,7 +643,7 @@ export function createAiMapping(deps) {
             class: 'ai-primary',
             'data-focus-key': `accept:${it.id}`,
             text: t('aiAccept'),
-            disabled: !deps.canWrite || it.measuring || undefined,
+            disabled: !deps.canWrite || !canAccept(it) || undefined,
             on: {
               click: (e) => {
                 e.stopPropagation();
@@ -663,6 +672,8 @@ export function createAiMapping(deps) {
             on: {
               click: (e) => {
                 e.stopPropagation();
+                discardItem(it);
+                if (handleDrag?.id === it.id) handleDrag = null;
                 items = items.filter((x) => x !== it);
                 if (selectedId === it.id) selectedId = null;
                 refreshReasons();
@@ -728,7 +739,7 @@ export function createAiMapping(deps) {
     const extra = [rereadingView(it), reasonsView(it)].filter(Boolean);
     if (before) before.before(...extra);
     const accept = li.querySelector(`[data-focus-key="accept:${CSS.escape(String(it.id))}"]`);
-    if (accept) accept.disabled = !deps.canWrite || it.measuring || undefined;
+    if (accept) accept.disabled = !deps.canWrite || !canAccept(it) || undefined;
     markSelected();
   }
 
@@ -996,7 +1007,7 @@ export function createAiMapping(deps) {
       measured: null,
       cornerConfident: confident,
       adjusted: false,
-      measuring: false,
+      ...newItemState(),
       userCount: null,
       section: sectionAt(doc, centre) ?? chosen?.label ?? null,
       label: s.label ?? '',
@@ -1007,57 +1018,6 @@ export function createAiMapping(deps) {
     };
     await measure(candidate);
     return candidate;
-  }
-
-  /**
-   * Divider measuring of the item's base corners, along each axis the row can take (see
-   * measureRowPlans), then its review. Only the base corners are measured; the choice is made
-   * from these measurements in recount.
-   */
-  async function measure(it) {
-    it.measuring = true;
-    try {
-      it.measured = await measureRowPlans(
-        it.baseCorners,
-        it.firstGrave,
-        it.angle,
-        deps.rowCandidates,
-      );
-    } finally {
-      it.measuring = false;
-    }
-    recount(it);
-  }
-
-  /**
-   * Review reasons, count and widths of an item. The reasons always come from the server's
-   * numbers and the divider count; a count typed by the user only sets the count and the widths.
-   */
-  function recount(it) {
-    if (!it.measured) return;
-    // The axis follows the typed count, else the AI's (see chooseSuggestedRow).
-    const chosen = chooseSuggestedRow(it.measured, it.userCount ?? it.suggestion.graves ?? null);
-    it.corners = chosen.corners;
-    it.startKnown = chosen.startKnown;
-    it.ends = chosen.ends;
-    it.endsManual = chosen.endsManual;
-    const review = reviewSuggestion({
-      suggestion: { ...it.suggestion, rect: it.aiRect },
-      // Until the corners are adjusted by hand, they are compared with the server's rectangle.
-      corners: it.adjusted ? null : it.corners,
-      cornerConfident: it.cornerConfident,
-      dividerCount: chosen.dividerCount,
-      labelTaken: labelTaken(it),
-      hasSection: Boolean(it.section),
-      startKnown: it.startKnown,
-    });
-    // A count typed by a person has been confirmed: the reasons about the count no longer apply.
-    it.reasons =
-      it.userCount === null
-        ? review.reasons
-        : review.reasons.filter((r) => !COUNT_REASONS.includes(r));
-    it.count = it.userCount ?? review.count;
-    it.widths = suggestionWidths(chosen.measured, it.count);
   }
 
   /**
@@ -1129,7 +1089,7 @@ export function createAiMapping(deps) {
   }
 
   function accept(it) {
-    if (!deps.canWrite || it.measuring) return;
+    if (!deps.canWrite || !canAccept(it)) return;
     if (!it.section) return setMessage(t('aiNeedSection'));
     if (!stillSameBackground([it])) return;
     if (!stillFree(it)) {
@@ -1147,7 +1107,7 @@ export function createAiMapping(deps) {
 
   function acceptClear() {
     if (!deps.canWrite) return;
-    const clear = items.filter((it) => it.reasons.length === 0 && it.section && !it.measuring);
+    const clear = items.filter((it) => it.reasons.length === 0 && it.section && canAccept(it));
     if (!stillSameBackground(clear)) return;
     const free = clear.filter((it) => stillFree(it));
     const skipped = clear.length - free.length;
@@ -1265,7 +1225,12 @@ export function createAiMapping(deps) {
     if (handle) {
       const owner = handle.getAttribute('data-ai-owner');
       const index = Number(handle.getAttribute('data-ai-handle'));
-      handleDrag = { id: owner, index };
+      const it = items.find((x) => x.id === owner);
+      if (it) {
+        cancelActiveDrag();
+        beginDrag(it);
+        handleDrag = { id: owner, index };
+      }
       return true;
     }
     const hit = target?.closest?.('[data-ai-id]');
@@ -1330,29 +1295,44 @@ export function createAiMapping(deps) {
   function onPointerCancel() {
     if (!areaGesture && !handleDrag) return false;
     areaGesture = null;
-    handleDrag = null;
+    cancelActiveDrag();
     deps.requestRender();
     return true;
   }
 
   function onToolChange(tool) {
     if (tool !== 'aiarea') areaGesture = null;
+    cancelActiveDrag();
   }
 
-  /** After a drag the orientation and the count are read again; accept waits for that. */
+  /** Waits for a measurement, then shows the panel again unless the editor was torn down. */
+  async function settle(pending) {
+    await pending;
+    if (!destroyed) renderPanel();
+  }
+
+  /** Pointer up on a handle: the dragged corners are measured; accept waits for that. */
   async function finishAdjust(it) {
-    // The dragged corners become the base the axes are derived from.
-    it.baseCorners = it.corners.map((p) => ({ x: p.x, y: p.y }));
-    it.cornerConfident = true;
-    it.adjusted = true;
     renderPanel();
-    await measure(it);
-    renderPanel();
+    await settle(endDrag(it));
+  }
+
+  /**
+   * Ends every drag in progress as cancelled: the corners from before the drag come back and are
+   * measured again, so no item stays locked.
+   */
+  function cancelActiveDrag() {
+    handleDrag = null;
+    for (const it of items) {
+      if (it.drag) void settle(cancelDrag(it));
+    }
   }
 
   function destroy() {
     destroyed = true;
     stopPolling();
+    handleDrag = null;
+    for (const it of items) discardItem(it);
     items = [];
     panel.remove();
     button.remove();

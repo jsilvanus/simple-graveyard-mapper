@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.25.1
+
+- **Editor: AI row suggestions, corners**: a corner dragged on a suggested row is kept. The row is measured again after the drag, and a measurement that finishes late, or a recount while the row is measured, no longer puts the old corners back. A suggestion is not accepted until its measurement is done, and a failed measurement leaves the row usable and marked for checking.
+
 ## 0.25.0
 
 - **Editor: AI row suggestions**: the editor can show the rows an AI service found on the map, as dashed outlines. Choose a section or draw an area, see the estimated cost, and start. Each suggestion can be accepted, adjusted or rejected; accepting adds the row to the map in one undoable step. Nothing is saved on the map until a row is accepted. Shown only when the tool is switched on for the parish (see "Tekoälykartoitus" in the admin).
