@@ -156,3 +156,19 @@ export function createClaudeReader({ apiKey, model, effort, client, logger }) {
     },
   };
 }
+
+/**
+ * The reader the server uses when a key is configured; undefined without one.
+ *
+ * @param {{ ai: { apiKey?: string, model: string, effort: 'low' | 'medium' | 'high' | 'xhigh' | 'max' } }} config
+ * @param {{ warn: (fields: object, message: string) => void }} [logger]
+ */
+export function readerFromConfig(config, logger) {
+  if (!config.ai.apiKey) return undefined;
+  return createClaudeReader({
+    apiKey: config.ai.apiKey,
+    model: config.ai.model,
+    effort: config.ai.effort,
+    logger,
+  });
+}

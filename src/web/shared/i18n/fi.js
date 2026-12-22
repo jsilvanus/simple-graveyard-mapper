@@ -840,4 +840,23 @@ export const strings = {
   'theme.system': 'Järjestelmä',
   'theme.light': 'Vaalea',
   'theme.dark': 'Tumma',
+  'aiMapping.admin.title': 'AI-kartoitus',
+  'aiMapping.admin.hint':
+    'AI-kartoitus lukee kartan hautarivit ja ehdottaa niitä kartalle. Kartan kuvia lähetetään valitusta alueesta ulkopuoliseen tekoälypalveluun (Anthropic, Claude).',
+  'aiMapping.admin.sendsImages':
+    'Kartan kuvat lähetetään palveluun. Palvelu saa lähettää ne eteenpäin vain ajon ajan.',
+  'aiMapping.admin.retention': 'Palvelu voi säilyttää kuvat enintään 30 päivää.',
+  'aiMapping.admin.noRecords': 'Hautatietoja tai Sigmassa olevia nimiä ei lähetetä.',
+  'aiMapping.admin.checkMap':
+    'Skannatussa kartassa voi olla kirjoitettuja nimiä. Tarkista kartta ennen ajoa.',
+  'aiMapping.admin.costs':
+    'Jokainen ajo maksaa rahaa. Kustannus näytetään ennen ajon aloittamista.',
+  'aiMapping.admin.notSetUp':
+    'AI-kartoitusta ei ole otettu käyttöön tällä palvelimella. Palvelun avainta ei ole asetettu.',
+  'aiMapping.admin.limits':
+    'Yhden ajon enimmäiskustannus on {maxRun} USD ja kuukauden enimmäiskustannus {monthly} USD.',
+  'aiMapping.admin.enabled': 'Salli AI-kartoitus tälle seurakunnalle',
+  'aiMapping.admin.save': 'Tallenna',
+  'aiMapping.admin.saved': 'Tallennettu.',
+  'aiMapping.admin.failed': 'Tallentaminen epäonnistui.',
 };
