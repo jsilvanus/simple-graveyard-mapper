@@ -31,6 +31,49 @@ const FIT_PADDING_RATIO = 0.1;
 /** Grave marker radius as a share of the map's larger side. */
 const GRAVE_MARKER_RATIO = 0.012;
 
+/** Built-in highlight colours. The viewer's settings and the map's defaults override them. */
+export const HIGHLIGHT_BUILTIN = { section: '#0072b2', line: '#e69f00', grave: '#b3261e' };
+const HIGHLIGHT_KEYS = /** @type {const} */ (['section', 'line', 'grave']);
+const COLOR_STORAGE_KEY = 'sigma.highlightColors';
+const HEX = /^#[0-9a-fA-F]{6}$/;
+
+/** Colours a visitor picked, from storage. Unknown or broken values are ignored. */
+function loadColorChoices() {
+  try {
+    const raw = JSON.parse(globalThis.localStorage?.getItem(COLOR_STORAGE_KEY) ?? 'null');
+    const out = {};
+    for (const key of HIGHLIGHT_KEYS) if (raw && HEX.test(raw[key])) out[key] = raw[key];
+    return out;
+  } catch {
+    return {};
+  }
+}
+
+/** @param {Record<string, string>} choices */
+function saveColorChoices(choices) {
+  try {
+    if (Object.keys(choices).length === 0) globalThis.localStorage?.removeItem(COLOR_STORAGE_KEY);
+    else globalThis.localStorage?.setItem(COLOR_STORAGE_KEY, JSON.stringify(choices));
+  } catch {
+    // Storage can be full or blocked; the colours then last for this visit only.
+  }
+}
+
+/**
+ * Default highlight colours written on the map's root element, so each
+ * published version can set its own.
+ * @param {Element} root
+ * @returns {Record<string, string>}
+ */
+export function readColorDefaults(root) {
+  const out = {};
+  for (const key of HIGHLIGHT_KEYS) {
+    const value = root.getAttribute(`data-highlight-${key}`);
+    if (value && HEX.test(value)) out[key] = value;
+  }
+  return out;
+}
+
 /** Constructed stylesheets per root, so mounting twice does not add copies. */
 const adopted = new WeakMap();
 
@@ -200,6 +243,9 @@ export async function mountMapView(container, options) {
     grave: null,
     /** @type {{ index: number } | null} the stepped presentation, when it is on */
     stepper: null,
+    /** Colours the visitor picked, and the map's own defaults. */
+    colorChoices: loadColorChoices(),
+    colorDefaults: /** @type {Record<string, string>} */ ({}),
     graveNodes: [],
     graveRows: [],
     pointers: new Map(),
@@ -305,6 +351,21 @@ export async function mountMapView(container, options) {
   /** @param {Element} node */
   const unmarkHl = (node) => {
     node.classList.remove('sm-hl', 'sm-hl-section', 'sm-hl-line');
+  };
+
+  /** Sets the highlight colours: the visitor's choice, else the map's default, else built in. */
+  const effectiveColors = () => {
+    const out = {};
+    for (const key of HIGHLIGHT_KEYS) {
+      out[key] = state.colorChoices[key] ?? state.colorDefaults[key] ?? HIGHLIGHT_BUILTIN[key];
+    }
+    return out;
+  };
+
+  const applyColors = () => {
+    const colors = effectiveColors();
+    for (const key of HIGHLIGHT_KEYS) svg.style.setProperty(`--sm-hl-${key}`, colors[key]);
+    for (const key of HIGHLIGHT_KEYS) ui.colorInputs[key].value = colors[key];
   };
 
   /** Removes a grave drawing (marker, label and row highlight). */
@@ -620,6 +681,8 @@ export async function mountMapView(container, options) {
       throw new Error('The map is not valid SVG');
     }
     const source = parsed.documentElement;
+    state.colorDefaults = readColorDefaults(source);
+    applyColors();
     svg.replaceChildren();
     for (const child of Array.from(source.childNodes)) {
       if (child.nodeType === 1) svg.appendChild(doc.importNode(child, true));
@@ -788,6 +851,22 @@ export async function mountMapView(container, options) {
   ui.zoomIn.addEventListener('click', () => zoomCentre(ZOOM_STEP));
   ui.zoomOut.addEventListener('click', () => zoomCentre(1 / ZOOM_STEP));
   ui.fit.addEventListener('click', fit);
+  ui.colorButton.addEventListener('click', () => {
+    ui.colorPanel.hidden = !ui.colorPanel.hidden;
+    ui.colorButton.setAttribute('aria-expanded', String(!ui.colorPanel.hidden));
+  });
+  for (const key of HIGHLIGHT_KEYS) {
+    ui.colorInputs[key].addEventListener('input', () => {
+      state.colorChoices = { ...state.colorChoices, [key]: ui.colorInputs[key].value };
+      saveColorChoices(state.colorChoices);
+      applyColors();
+    });
+  }
+  ui.colorReset.addEventListener('click', () => {
+    state.colorChoices = {};
+    saveColorChoices(state.colorChoices);
+    applyColors();
+  });
   ui.sectionSelect.addEventListener('change', () => {
     const section = ui.sectionSelect.value;
     highlight(section ? { section } : null);
@@ -885,10 +964,37 @@ function buildUi(doc, options) {
     role: 'group',
     'aria-label': t('map.layers'),
   });
+  const colorButton = make('button', {
+    type: 'button',
+    class: 'sm-btn',
+    text: '⚙',
+    'aria-label': t('map.colors.open'),
+    'aria-expanded': 'false',
+    title: t('map.colors.open'),
+  });
+  const colorInputs = {};
+  const colorRows = [];
+  for (const key of HIGHLIGHT_KEYS) {
+    const input = /** @type {HTMLInputElement} */ (
+      make('input', { type: 'color', 'aria-label': t(`map.colors.${key}`) })
+    );
+    colorInputs[key] = input;
+    colorRows.push(make('label', {}, [t(`map.colors.${key}`), input]));
+  }
+  const colorReset = make('button', {
+    type: 'button',
+    class: 'sm-btn',
+    text: t('map.colors.reset'),
+  });
+  const colorPanel = make(
+    'div',
+    { class: 'sm-colors', role: 'group', 'aria-label': t('map.colors.title'), hidden: true },
+    [make('p', { text: t('map.colors.title') }), ...colorRows, colorReset],
+  );
   const toolbar = make(
     'div',
     { class: 'sm-toolbar', role: 'toolbar', 'aria-label': t('map.label') },
-    [zoomIn, zoomOut, fit, sectionLabel, layerBox],
+    [zoomIn, zoomOut, fit, sectionLabel, layerBox, colorButton],
   );
 
   const svg = /** @type {SVGSVGElement} */ (doc.createElementNS(SVG_NS, 'svg'));
@@ -907,8 +1013,14 @@ function buildUi(doc, options) {
 
   // The TDM notice (P12) is filled once the meta is loaded; it is never collapsed.
   const notice = make('div', { class: 'sm-tdm-host' });
-  wrap.append(toolbar, viewport, status, notice);
+  wrap.append(toolbar, colorPanel, viewport, status, notice);
   return {
+    colorButton: /** @type {HTMLElement} */ (colorButton),
+    colorPanel: /** @type {HTMLElement} */ (colorPanel),
+    colorInputs: /** @type {Record<'section' | 'line' | 'grave', HTMLInputElement>} */ (
+      colorInputs
+    ),
+    colorReset: /** @type {HTMLElement} */ (colorReset),
     wrap,
     notice: /** @type {HTMLElement} */ (notice),
     svg,
