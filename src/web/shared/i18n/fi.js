@@ -842,9 +842,9 @@ export const strings = {
   'theme.dark': 'Tumma',
   'aiMapping.admin.title': 'AI-kartoitus',
   'aiMapping.admin.hint':
-    'AI-kartoitus lukee kartan hautarivit ja ehdottaa niitä kartalle. Kartan kuvia lähetetään valitusta alueesta ulkopuoliseen tekoälypalveluun (Anthropic, Claude).',
+    'AI-kartoitus lukee hautarivit kartan kuvasta ja ehdottaa niitä kartalle. Kartan kuvia lähetetään ulkopuoliseen tekoälypalveluun (Anthropic, Claude).',
   'aiMapping.admin.sendsImages':
-    'Kartan kuvat lähetetään palveluun. Palvelu saa lähettää ne eteenpäin vain ajon ajan.',
+    'Kuvat lähetetään vasta, kun joku aloittaa ajon, ja vain valitulta alueelta.',
   'aiMapping.admin.retention': 'Palvelu voi säilyttää kuvat enintään 30 päivää.',
   'aiMapping.admin.noRecords': 'Hautatietoja tai Sigmassa olevia nimiä ei lähetetä.',
   'aiMapping.admin.checkMap':

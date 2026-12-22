@@ -842,9 +842,9 @@ export const strings = {
   'theme.dark': 'Dark',
   'aiMapping.admin.title': 'AI mapping',
   'aiMapping.admin.hint':
-    'AI mapping reads the grave rows on the map and suggests them for the map. Map images of the chosen area are sent to an outside AI service (Anthropic, Claude).',
+    'AI mapping reads the grave rows from the map image and suggests them on the map. Map images are sent to an outside AI service (Anthropic, Claude).',
   'aiMapping.admin.sendsImages':
-    'Map images are sent to the service. The service may pass them on only while the run is working.',
+    'Images are sent only when someone starts a run, and only from the chosen area.',
   'aiMapping.admin.retention': 'The service may keep the images for up to 30 days.',
   'aiMapping.admin.noRecords': 'No grave records or names from Sigma are sent.',
   'aiMapping.admin.checkMap':

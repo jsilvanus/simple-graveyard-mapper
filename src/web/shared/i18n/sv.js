@@ -842,9 +842,9 @@ export const strings = {
   'theme.dark': 'Mörk',
   'aiMapping.admin.title': 'AI-kartläggning',
   'aiMapping.admin.hint':
-    'AI-kartläggning läser gravraderna på kartan och föreslår dem för kartan. Kartbilder av det valda området skickas till en extern AI-tjänst (Anthropic, Claude).',
+    'AI-kartläggning läser gravraderna i kartbilden och föreslår dem på kartan. Kartbilder skickas till en extern AI-tjänst (Anthropic, Claude).',
   'aiMapping.admin.sendsImages':
-    'Kartbilderna skickas till tjänsten. Tjänsten får skicka dem vidare endast under körningen.',
+    'Bilderna skickas först när någon startar en körning, och bara från det valda området.',
   'aiMapping.admin.retention': 'Tjänsten kan spara bilderna i högst 30 dagar.',
   'aiMapping.admin.noRecords': 'Gravuppgifter eller namn från Sigma skickas inte.',
   'aiMapping.admin.checkMap':
