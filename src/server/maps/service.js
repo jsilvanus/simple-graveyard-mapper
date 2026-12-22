@@ -989,6 +989,8 @@ export async function saveWorkingWithDiff(
     }
   }
 
+  // The changes this save still has to make on the server copy (all of them without a base).
+  let pendingDiffs = diffs;
   let mergedSvg = newSvg;
   if (hasClientBase && serverWorking) {
     const serverDiffs = computeDiff(baseSvg, serverSvg);
@@ -1022,7 +1024,7 @@ export async function saveWorkingWithDiff(
     }
 
     // Only this save's changes the server does not have yet are replayed.
-    const pendingDiffs = diffs.filter((diff) => !diff.elementId || disagreeing.has(diff.elementId));
+    pendingDiffs = diffs.filter((diff) => !diff.elementId || disagreeing.has(diff.elementId));
     if (pendingDiffs.length > 0) {
       const replay = replayEdits(serverSvg, pendingDiffs);
       if (!replay.success) {
@@ -1050,7 +1052,7 @@ export async function saveWorkingWithDiff(
     lockVersion = inserted.rows[0].lock_version;
     baseVersionNo = inserted.rows[0].base_version_no;
   } else {
-    const noChanges = diffs.length === 0 && hasClientBase;
+    const noChanges = pendingDiffs.length === 0 && hasClientBase;
     if (!noChanges) {
       const updated = await client.query(
         `UPDATE map_working_copies
@@ -1073,8 +1075,8 @@ export async function saveWorkingWithDiff(
   // 3. Append each local diff as an edit. No-op saves and legacy full-document
   // replacements do not create an edit event.
   if (serverWorking || diffs.length > 0) {
-    for (const diff of diffs) {
-      if (hasClientBase && diffs.length === 0) continue;
+    // Only the pending changes are logged: a save sent again must not log its changes twice.
+    for (const diff of pendingDiffs) {
       await appendEdit(client, {
         tenantId,
         graveyardId,

@@ -1,6 +1,7 @@
 import { diff, parse, serialize } from '../../../shared/svg/index.js';
 import { ensureLayer } from '../../../shared/svg/layers.js';
 import { walkElements } from '../../../shared/svg/xml.js';
+import { normalizeAttribute } from '../../../shared/svg/parse.js';
 
 function findById(doc, id) {
   for (const element of [doc.documentElement, ...walkElements(doc.documentElement)]) {
@@ -56,7 +57,7 @@ function signature(element) {
     { length: element.attributes?.length ?? 0 },
     (_, index) => element.attributes[index],
   )
-    .map((attribute) => `${attribute.name}=${attribute.value}`)
+    .map((attribute) => `${attribute.name}=${normalizeAttribute(attribute.name, attribute.value)}`)
     .sort()
     .join(' ');
   const children = Array.from(element.childNodes ?? [], (node) => {

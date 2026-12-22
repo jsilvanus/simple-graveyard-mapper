@@ -71,3 +71,15 @@ test('K5 keep mine returns map text', () => {
   const result = keepMineMerge({ baseSvg: base, localSvg: base, serverSvg: base });
   assert.equal(result.svg, serialize(parse(result.svg)));
 });
+
+// Numbers that differ only in rounding (local full precision, server rounded) are the same element.
+test('K6 the same change with numbers rounded differently is not a conflict', () => {
+  const acknowledged = map([row(1)]);
+  const local = map([row(1, '10.123456789,10 50,10 50,20 10,20')]);
+  const remote = map([row(1, '10.12346,10 50,10 50,20 10,20'), row(9, '70,10 95,10 95,20 70,20')]);
+  const result = mergeOthersIntoDocument(parse(local), {
+    acknowledgedSvg: acknowledged,
+    remoteSvg: remote,
+  });
+  assert.deepEqual(result.conflicts, []);
+});

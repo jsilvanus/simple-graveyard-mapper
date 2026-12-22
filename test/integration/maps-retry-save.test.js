@@ -87,6 +87,55 @@ describe('saving the same change again', () => {
     assert.ok(firstBody.lock_version >= 1);
   });
 
+  it('a retried add is logged once, keeps the lock version, and the log still rebuilds', async () => {
+    const withRow = BASE.replace(
+      '</g>\n  <g data-layer="graves"',
+      '<polygon id="l-A-3" data-kind="line" data-section="A" data-line="3" data-side="single" data-start="0" data-end="2" data-grave-count="3" points="10,30 40,30 40,40 10,40"/></g>\n  <g data-layer="graves"',
+    );
+    const logCount = async () =>
+      (
+        await owner.query(
+          'SELECT COUNT(*)::int AS n FROM graveyard_edit_log WHERE graveyard_id = $1',
+          [graveyardId],
+        )
+      ).rows[0].n;
+    const before = await logCount();
+    const first = await save(withRow, BASE, 1);
+    assert.equal(first.status, 200);
+    const { lock_version: lock } = await first.json();
+    const afterFirst = await logCount();
+    assert.equal(afterFirst, before + 1);
+
+    const again = await save(withRow, BASE, lock);
+    assert.equal(again.status, 200);
+    const { lock_version: lockAgain } = await again.json();
+    assert.equal(lockAgain, lock, 'a save with nothing new keeps the lock version');
+    assert.equal(await logCount(), afterFirst, 'a retried save adds no log entry');
+
+    // The log replays on top of a draft version, so the test puts one in place.
+    const {
+      rows: [working],
+    } = await owner.query(
+      'SELECT current_version_number AS base_version_no FROM map_working_copies WHERE graveyard_id = $1',
+      [graveyardId],
+    );
+    await owner.query(
+      `INSERT INTO graveyard_svg_versions
+         (tenant_id, graveyard_id, version_number, svg_content, is_draft, created_by)
+       VALUES ($1, $2, $3, $4, true, 'seed')
+       ON CONFLICT (graveyard_id, version_number)
+       DO UPDATE SET svg_content = EXCLUDED.svg_content, is_draft = true`,
+      [tenantId, graveyardId, working.base_version_no ?? 1, BASE],
+    );
+    const { loadWorkingCopyWithEdits } = await import('../../src/server/maps/service.js');
+    const { withTenant } = await import('../../src/server/db/withTenant.js');
+    const rebuilt = await withTenant(app.pool, tenantId, (client) =>
+      loadWorkingCopyWithEdits(client, graveyardId),
+    );
+    assert.ok(rebuilt, 'the log rebuilds the map');
+    assert.match(rebuilt.svg, /id="l-A-3"/);
+  });
+
   it('a different change to the same row is still a conflict', async () => {
     const first = await save(withCount(BASE, 9), BASE, 1);
     assert.equal(first.status, 200);
