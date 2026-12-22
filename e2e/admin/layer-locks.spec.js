@@ -35,10 +35,10 @@ test.describe('move lock and edit lock', () => {
     await page.mouse.click(at(0.2, 0.2).x, at(0.2, 0.2).y);
     await page.getByLabel('Osaston nimi (esim. II)').fill('L');
     await page.getByRole('button', { name: 'Lisää', exact: true }).click();
-    await expect(page.locator('.layers [id="s-L"]')).toHaveCount(1);
+    await expect(page.locator('.layers [id^="s-L"]')).toHaveCount(1);
 
     await page.getByRole('button', { name: 'Valitse (V)' }).click();
-    const section = page.locator('.layers [id="s-L"]');
+    const section = page.locator('.layers [id^="s-L"]');
     const before = await section.getAttribute('points');
     await page.mouse.move(at(0.5, 0.5).x, at(0.5, 0.5).y);
     await page.mouse.down();
@@ -50,7 +50,7 @@ test.describe('move lock and edit lock', () => {
     await expect(page.getByRole('complementary', { name: 'Valittu' })).toContainText('s-L');
 
     // A vertex handle still drags on press while the move lock is on.
-    const handle = page.locator('.overlay [data-owner="s-L"][data-index="2"]');
+    const handle = page.locator('.overlay [data-owner^="s-L"][data-index="2"]');
     const hb = await handle.boundingBox();
     await page.mouse.move(hb.x + hb.width / 2, hb.y + hb.height / 2);
     await page.mouse.down();

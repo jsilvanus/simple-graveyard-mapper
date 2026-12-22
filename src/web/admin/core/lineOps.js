@@ -20,6 +20,7 @@ import {
   insertBeforeOrAppend,
   resolve,
   setAttributesCommand,
+  newElementId,
   uniqueId,
 } from './editOps.js';
 import {
@@ -122,18 +123,18 @@ function insertCommand(doc, { layer, tag, attrs, label }) {
  * @param {any} doc
  * @param {{ section: string, line: number, lineLabel?: string, points: { x: number, y: number }[] }} row
  */
-export function createRowCommand(doc, { section, line, lineLabel = '', points, id = null }) {
+export function createRowCommand(doc, { section, line, lineLabel = '', points }) {
   if (!section) throw new Error('section is required');
   if (!Number.isInteger(line) || line < 1) throw new Error('line must be a positive whole number');
   if (points.length < 3) throw new Error('a row needs at least 3 points');
   const { start, end } = rowEndEdges(points);
-  const rowId = id ?? uniqueId(doc, `l-${section}-${line}-single`);
+  const id = newElementId(doc, `l-${section}-${line}-single`);
   const command = insertCommand(doc, {
     layer: 'lines',
     tag: 'polygon',
     label: 'Lisää rivi',
     attrs: {
-      id: rowId,
+      id,
       'data-kind': 'line',
       'data-section': section,
       'data-line': String(line),
@@ -147,7 +148,7 @@ export function createRowCommand(doc, { section, line, lineLabel = '', points, i
       points: formatPoints(points),
     },
   });
-  return { ...command, id: rowId };
+  return { ...command, id };
 }
 
 /**
@@ -194,9 +195,9 @@ export function createMultiRowsCommand(
   const strips = slicePolygon(points, rowCount);
   let nodes = null;
   const layerRef = { layer: 'lines' };
-  const firstLine = startLine;
+  const ids = strips.map((_, idx) => newElementId(doc, `l-${section}-${startLine + idx}-single`));
   return {
-    firstId: `l-${section}-${firstLine}-single`,
+    firstId: ids[0],
     label: `Lisää ${rowCount} riviä`,
     do(target) {
       const parent = resolve(target, layerRef);
@@ -206,7 +207,7 @@ export function createMultiRowsCommand(
           const line = startLine + idx;
           const { start, end } = rowEndEdges(strip);
           const el = target.createElementNS(SVG_NAMESPACE, 'polygon');
-          el.setAttribute('id', uniqueId(target, `l-${section}-${line}-single`));
+          el.setAttribute('id', ids[idx]);
           el.setAttribute('data-kind', 'line');
           el.setAttribute('data-section', section);
           el.setAttribute('data-line', String(line));
@@ -300,18 +301,9 @@ export function splitRowIntoRowsCommand(doc, id, rowCount) {
       for (const item of shifted) {
         const node = item.node;
         const nextLine = Number(node.getAttribute('data-line')) + rowCount - 1;
-        const kind = node.getAttribute('data-kind');
-        let id = null;
-        if (kind === 'grave') {
-          const grave = node.getAttribute('data-grave');
-          const slot = node.getAttribute('data-slot');
-          id = `g-${section}-${nextLine}-${grave}${slot ? `-${slot}` : ''}`;
-        } else {
-          const side = node.getAttribute('data-side') ?? 'single';
-          id = `l-${section}-${nextLine}-${side}`;
-        }
+        // Only the number moves: the id stays, so another editor's edit to this
+        // row still applies to it.
         node.setAttribute('data-line', String(nextLine));
-        node.setAttribute('id', uniqueId(target, id));
       }
       parent = current.parentNode;
       nextSibling = current.nextSibling;
@@ -375,7 +367,7 @@ export function splitRowCommand(doc, id) {
   ].map(({ side, points }) => {
     const { start, end } = rowEndEdges(points);
     return {
-      id: `l-${section}-${line}-${side}`,
+      id: newElementId(doc, `l-${section}-${line}-${side}`),
       side,
       points,
       start,
@@ -394,7 +386,7 @@ export function splitRowCommand(doc, id) {
       parent.removeChild(node);
       inserted = children.map((c) => {
         const el = target.createElementNS(SVG_NAMESPACE, 'polygon');
-        el.setAttribute('id', uniqueId(target, c.id));
+        el.setAttribute('id', c.id);
         el.setAttribute('data-kind', 'line');
         el.setAttribute('data-section', section);
         el.setAttribute('data-line', line);
@@ -826,6 +818,7 @@ export function createGravePointCommand(doc, { section, line, place, slot = null
     r: String(GRAVE_RADIUS),
   };
   if (slot) attrs['data-slot'] = slot;
+  attrs.id = newElementId(doc, base);
   return insertCommand(doc, { layer: 'graves', tag: 'circle', label: 'Lisää hauta', attrs });
 }
 
@@ -852,7 +845,7 @@ export function createFeatureElementCommand(doc, { kind, featureId, name, points
   }
   const base = `f-${kind}`;
   const attrs = {
-    id: uniqueId(doc, base),
+    id: newElementId(doc, base),
     'data-kind': kind,
     'data-feature': featureId,
     'data-name': name,
@@ -889,18 +882,6 @@ function polygonCentroid(points) {
   return { x: x / points.length, y: y / points.length };
 }
 
-function nextUniqueId(usedIds, base) {
-  if (!usedIds.has(base)) {
-    usedIds.add(base);
-    return base;
-  }
-  let n = 2;
-  while (usedIds.has(`${base}-${n}`)) n++;
-  const candidate = `${base}-${n}`;
-  usedIds.add(candidate);
-  return candidate;
-}
-
 /**
  * Assigns all line rows and grave points inside `sectionPoints` to `sectionLabel`,
  * preserving split `a`/`b` pairing and avoiding `(section, line)` / `id` collisions.
@@ -912,14 +893,11 @@ function nextUniqueId(usedIds, base) {
  */
 export function assignSectionContentsCommand(doc, sectionLabel, sectionPoints) {
   if (!sectionPoints || sectionPoints.length < 3) return null;
-  const usedIds = new Set();
   const usedLines = new Set();
   const rowGroups = new Map();
   const graves = [];
 
   for (const node of walkElements(doc.documentElement)) {
-    const id = node.getAttribute('id');
-    if (id) usedIds.add(id);
     const kind = node.getAttribute('data-kind');
     if (kind === 'line' && node.nodeName === 'polygon') {
       const sec = node.getAttribute('data-section') ?? '';
@@ -964,17 +942,16 @@ export function assignSectionContentsCommand(doc, sectionLabel, sectionPoints) {
     lineRemap.set(key, newLine);
 
     for (const n of nodes) {
-      const side = n.getAttribute('data-side') || 'single';
-      const newId = nextUniqueId(usedIds, `l-${sectionLabel}-${newLine}-${side}`);
+      const id = n.getAttribute('id');
       changes.push({
         node: n,
         before: {
-          id: n.getAttribute('id'),
+          id,
           'data-section': oldSec,
           'data-line': oldLine,
         },
         after: {
-          id: newId,
+          id,
           'data-section': sectionLabel,
           'data-line': newLine,
         },
@@ -986,7 +963,6 @@ export function assignSectionContentsCommand(doc, sectionLabel, sectionPoints) {
   for (const g of graves) {
     const oldSec = g.getAttribute('data-section') ?? '';
     const oldLine = g.getAttribute('data-line') ?? '';
-    const graveNo = g.getAttribute('data-grave') ?? '1';
     if (oldSec === sectionLabel) continue;
 
     const cx = Number(g.getAttribute('cx'));
@@ -997,16 +973,16 @@ export function assignSectionContentsCommand(doc, sectionLabel, sectionPoints) {
     if (!remappedLine && !inside) continue;
 
     const newLine = remappedLine ?? oldLine;
-    const newId = nextUniqueId(usedIds, `g-${sectionLabel}-${newLine}-${graveNo}`);
+    const id = g.getAttribute('id');
     changes.push({
       node: g,
       before: {
-        id: g.getAttribute('id'),
+        id,
         'data-section': oldSec,
         'data-line': oldLine,
       },
       after: {
-        id: newId,
+        id,
         'data-section': sectionLabel,
         'data-line': newLine,
       },

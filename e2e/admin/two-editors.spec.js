@@ -36,7 +36,7 @@ async function drawSection(page, name, [x0, y0, x1, y1]) {
   await page.mouse.click(at(x0, y0).x, at(x0, y0).y);
   await page.getByLabel('Osaston nimi (esim. II)').fill(name);
   await page.getByRole('button', { name: 'Lisää', exact: true }).click();
-  await expect(page.locator(`.layers [id="s-${name}"]`)).toHaveCount(1);
+  await expect(page.locator(`.layers [id^="s-${name}"]`)).toHaveCount(1);
 }
 
 /** The working copy as the server holds it now. */
@@ -50,7 +50,7 @@ async function expectSaved(page, names) {
   await expect
     .poll(async () => {
       const svg = await workingSvg(page);
-      return names.every((name) => svg.includes(`id="s-${name}"`));
+      return names.every((name) => new RegExp(`id="s-${name}(-[a-z0-9]{8})?"`).test(svg));
     })
     .toBe(true);
 }
@@ -86,8 +86,8 @@ test.describe('two editors on one map', () => {
     await pageA.goto(MAP);
     await pageB.goto(MAP);
     // Wait until both editors have loaded the seed map, before any answer is held.
-    await expect(pageA.locator('.layers [id="s-A"]')).toHaveCount(1);
-    await expect(pageB.locator('.layers [id="s-A"]')).toHaveCount(1);
+    await expect(pageA.locator('.layers [id^="s-A"]')).toHaveCount(1);
+    await expect(pageB.locator('.layers [id^="s-A"]')).toHaveCount(1);
 
     // Hold B's answers to the periodic check, so B saves without syncing: the window in which
     // the second save of B used to delete A's section. One held answer is released afterwards
@@ -107,7 +107,7 @@ test.describe('two editors on one map', () => {
     await expectSaved(pageA, ['Z']);
     await drawSection(pageB, 'Y', [0.6, 0.1, 0.8, 0.3]);
     await expectSaved(pageB, ['Z', 'Y']);
-    await expect(pageB.locator('.layers [id="s-Z"]')).toHaveCount(1);
+    await expect(pageB.locator('.layers [id^="s-Z"]')).toHaveCount(1);
     await drawSection(pageB, 'X', [0.1, 0.6, 0.3, 0.8]);
     await expectSaved(pageB, ['Z', 'Y', 'X']);
 
@@ -119,7 +119,7 @@ test.describe('two editors on one map', () => {
       await page.reload();
       await expect(page.locator('svg.canvas')).toBeVisible();
       for (const name of ['Z', 'Y', 'X']) {
-        await expect(page.locator(`.layers [id="s-${name}"]`)).toHaveCount(1);
+        await expect(page.locator(`.layers [id^="s-${name}"]`)).toHaveCount(1);
       }
       // The background item is not drawn as a .layers element, so check what the server holds.
       await expect.poll(async () => (await workingSvg(page)).includes('id="bg"')).toBe(true);
@@ -146,17 +146,18 @@ test.describe('two editors on one map', () => {
     // A draws X; A's save brings in B's Y, which must appear in A's document.
     await drawSection(pageA, 'X', [0.1, 0.6, 0.3, 0.8]);
     await expectSaved(pageA, ['Z', 'Y', 'X']);
-    await expect(pageA.locator('.layers [id="s-Y"]')).toHaveCount(1);
+    await expect(pageA.locator('.layers [id^="s-Y"]')).toHaveCount(1);
 
     // Undo removes only X: Y and Z stay on A's canvas and in the working copy.
     await pageA.locator('svg.canvas').click({ position: { x: 5, y: 5 } });
     await pageA.keyboard.press('Control+z');
-    await expect(pageA.locator('.layers [id="s-X"]')).toHaveCount(0);
-    await expect(pageA.locator('.layers [id="s-Y"]')).toHaveCount(1);
+    await expect(pageA.locator('.layers [id^="s-X"]')).toHaveCount(0);
+    await expect(pageA.locator('.layers [id^="s-Y"]')).toHaveCount(1);
     await expect
       .poll(async () => {
         const svg = await workingSvg(pageA);
-        return svg.includes('id="s-Y"') && svg.includes('id="s-Z"') && !svg.includes('id="s-X"');
+        const has = (n) => new RegExp(`id="s-${n}(-[a-z0-9]{8})?"`).test(svg);
+        return has('Y') && has('Z') && !has('X');
       })
       .toBe(true);
     await contextA.close();
@@ -173,8 +174,8 @@ test.describe('two editors on one map', () => {
     await loginAs(pageB, 'dev-mapper');
     await pageA.goto(MAP);
     await pageB.goto(MAP);
-    await expect(pageA.locator('.layers [id="s-A"]')).toHaveCount(1);
-    await expect(pageB.locator('.layers [id="s-A"]')).toHaveCount(1);
+    await expect(pageA.locator('.layers [id^="s-A"]')).toHaveCount(1);
+    await expect(pageB.locator('.layers [id^="s-A"]')).toHaveCount(1);
 
     // B draws Y, which is not saved yet when A's section Z is saved through the API.
     await drawSection(pageB, 'Y', [0.6, 0.1, 0.8, 0.3]);
@@ -198,7 +199,7 @@ test.describe('two editors on one map', () => {
       await page.reload();
       await expect(page.locator('svg.canvas')).toBeVisible();
       for (const name of ['Z', 'Y', 'X']) {
-        await expect(page.locator(`.layers [id="s-${name}"]`)).toHaveCount(1);
+        await expect(page.locator(`.layers [id^="s-${name}"]`)).toHaveCount(1);
       }
       await expect.poll(async () => (await workingSvg(page)).includes('id="bg"')).toBe(true);
     }

@@ -279,7 +279,7 @@ test.describe.serial('editor: AI row suggestions', () => {
 
     // Dashed outlines live in the overlay only.
     await expect(page.locator('svg.canvas [data-ai-id]').first()).toBeVisible();
-    await expect(page.locator('.layers #l-A-90-single')).toHaveCount(0);
+    await expect(page.locator('.layers [id^="l-A-90-single-"]')).toHaveCount(0);
     await shot(page, 'results-desktop');
   });
 
@@ -293,7 +293,7 @@ test.describe.serial('editor: AI row suggestions', () => {
 
     const before = await rowsOnMap(page).count();
     await items(page).nth(0).getByRole('button', { name: 'Hyväksy', exact: true }).click();
-    const row = page.locator('.layers #l-A-90-single');
+    const row = page.locator('.layers [id^="l-A-90-single-"]');
     await expect(row).toHaveCount(1);
     await expect(row).toHaveAttribute('data-grave-count', String(CELLS));
     await expect(row).toHaveAttribute('data-start', '3');
@@ -318,7 +318,7 @@ test.describe.serial('editor: AI row suggestions', () => {
     const accept = page.getByRole('button', { name: /Hyväksy kaikki, joissa ei ole huomautuksia/ });
     await expect(accept).toHaveText('Hyväksy kaikki, joissa ei ole huomautuksia (1)');
     await accept.click();
-    await expect(page.locator('.layers #l-A-90-single')).toHaveCount(1);
+    await expect(page.locator('.layers [id^="l-A-90-single-"]')).toHaveCount(1);
     // The marked suggestion is still waiting in the list.
     await expect(items(page)).toHaveCount(1);
     await expect(items(page).nth(0)).toHaveClass(/is-check/);

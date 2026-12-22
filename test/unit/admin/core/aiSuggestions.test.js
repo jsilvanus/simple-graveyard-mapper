@@ -4,6 +4,12 @@ import { parse, serialize } from '../../../../src/shared/svg/index.js';
 import { createHistory } from '../../../../src/web/admin/core/commands.js';
 import { resolve } from '../../../../src/web/admin/core/editOps.js';
 import { getGraveLayout } from '../../../../src/web/admin/core/graveOps.js';
+import { walkElements } from '../../../../src/shared/svg/xml.js';
+import { createRowCommand } from '../../../../src/web/admin/core/lineOps.js';
+import {
+  mergeOthersIntoDocument,
+  moveOwnNewNumbers,
+} from '../../../../src/web/admin/editor/collaborationSync.js';
 import {
   createSuggestedRowsCommand,
   keepFewerReasons,
@@ -167,13 +173,11 @@ test('createSuggestedRowsCommand: first grave at the left and right with uneven 
     const oriented = startAtFirstGrave(flatRow(), side).corners;
     const widths = ['0.5', '1.0', '2.5', '0.1'];
     const history = createHistory();
-    history.execute(
-      createSuggestedRowsCommand(doc, [
-        { section: 'II', label: '4', corners: oriented, graveCount: 4, widths },
-      ]),
-      doc,
-    );
-    const row = resolve(doc, 'l-II-4-single');
+    const cmd = createSuggestedRowsCommand(doc, [
+      { section: 'II', label: '4', corners: oriented, graveCount: 4, widths },
+    ]);
+    history.execute(cmd, doc);
+    const row = resolve(doc, cmd.ids[0]);
     assert.equal(row.getAttribute('data-start'), '3');
     assert.equal(row.getAttribute('data-end'), '1');
     assert.equal(row.getAttribute('data-ends'), 'manual');
@@ -188,19 +192,17 @@ test('createSuggestedRowsCommand: first grave at the left and right with uneven 
 
 test('createSuggestedRowsCommand: unknown start leaves the start defaults and sets no ends', () => {
   const doc = parse(BASE);
-  createHistory().execute(
-    createSuggestedRowsCommand(doc, [
-      {
-        section: 'II',
-        label: '9',
-        corners: flatRow(),
-        graveCount: 3,
-        startKnown: false,
-      },
-    ]),
-    doc,
-  );
-  const row = resolve(doc, 'l-II-9-single');
+  const cmd = createSuggestedRowsCommand(doc, [
+    {
+      section: 'II',
+      label: '9',
+      corners: flatRow(),
+      graveCount: 3,
+      startKnown: false,
+    },
+  ]);
+  createHistory().execute(cmd, doc);
+  const row = resolve(doc, cmd.ids[0]);
   assert.equal(row.getAttribute('data-grave-count'), '3');
   assert.equal(row.getAttribute('data-ends'), 'shape');
   assert.equal(row.getAttribute('data-start') === '3', false);
@@ -215,11 +217,11 @@ test('createSuggestedRowsCommand: undo removes all rows, redo adds the same agai
   ]);
   history.execute(cmd, doc);
   const afterDo = serialize(doc);
-  assert.ok(resolve(doc, 'l-II-1-single'));
-  assert.ok(resolve(doc, 'l-II-2-single'));
+  assert.ok(resolve(doc, cmd.ids[0]));
+  assert.ok(resolve(doc, cmd.ids[1]));
   history.undo(doc);
-  assert.equal(resolve(doc, 'l-II-1-single'), null);
-  assert.equal(resolve(doc, 'l-II-2-single'), null);
+  assert.equal(resolve(doc, cmd.ids[0]), null);
+  assert.equal(resolve(doc, cmd.ids[1]), null);
   history.redo(doc);
   assert.equal(serialize(doc), afterDo);
 });
@@ -396,4 +398,109 @@ test('reviewSuggestion uses the divider count when the AI count is null', () => 
     }).reasons,
     ['count_unread', 'start_unknown'],
   );
+});
+
+test('createSuggestedRowsCommand: two commands from equal documents give different ids', () => {
+  const first = createSuggestedRowsCommand(parse(BASE), [
+    { section: 'II', label: '1', corners: flatRow(100, 100) },
+  ]);
+  const second = createSuggestedRowsCommand(parse(BASE), [
+    { section: 'II', label: '1', corners: flatRow(100, 100) },
+  ]);
+  assert.equal(first.ids[0].startsWith('l-II-1-single-'), true);
+  assert.notEqual(first.ids[0], second.ids[0]);
+});
+
+test('createSuggestedRowsCommand: redo after undo gives the same ids', () => {
+  const doc = parse(BASE);
+  const history = createHistory();
+  const cmd = createSuggestedRowsCommand(doc, [
+    { section: 'II', label: '1', corners: flatRow(100, 100) },
+    { section: 'II', label: '2', corners: flatRow(100, 300) },
+  ]);
+  history.execute(cmd, doc);
+  const ids = [...cmd.ids];
+  history.undo(doc);
+  history.redo(doc);
+  assert.deepEqual(cmd.ids, ids);
+  assert.deepEqual(
+    ids.map((id) => resolve(doc, id)?.getAttribute('id')),
+    ids,
+  );
+});
+
+test('createSuggestedRowsCommand: undo removes only its own rows', () => {
+  const doc = parse(BASE);
+  const history = createHistory();
+  const other = createSuggestedRowsCommand(doc, [
+    { section: 'II', label: '3', corners: flatRow(100, 100) },
+  ]);
+  history.execute(other, doc);
+  const mine = createSuggestedRowsCommand(doc, [
+    { section: 'II', label: '4', corners: flatRow(100, 300) },
+    { section: 'II', label: '5', corners: flatRow(100, 500) },
+  ]);
+  history.execute(mine, doc);
+  history.undo(doc);
+  for (const id of mine.ids) assert.equal(resolve(doc, id), null);
+  assert.ok(resolve(doc, other.ids[0]));
+});
+
+test('createSuggestedRowsCommand: ids in one batch are distinct even when the numbers repeat', () => {
+  const doc = parse(BASE);
+  const cmd = createSuggestedRowsCommand(doc, [
+    { section: 'II', label: '5', corners: flatRow(100, 100) },
+    { section: 'II', label: '5', corners: flatRow(100, 300) },
+  ]);
+  assert.equal(new Set(cmd.ids).size, 2);
+  createHistory().execute(cmd, doc);
+  assert.ok(resolve(doc, cmd.ids[0]));
+  assert.ok(resolve(doc, cmd.ids[1]));
+});
+
+test('suggested rows that clash with another editor new row move, and undo still removes exactly them', () => {
+  // This editor accepts suggestions for rows 5 and 6 of section II; another editor adds row 5.
+  const ackSvg = BASE;
+  const doc = parse(BASE);
+  const history = createHistory();
+  const mine = createSuggestedRowsCommand(doc, [
+    { section: 'II', label: '5', corners: flatRow(100, 100) },
+    { section: 'II', label: '6', corners: flatRow(100, 300) },
+  ]);
+  history.execute(mine, doc);
+
+  const remoteDoc = parse(BASE);
+  const remote = createRowCommand(remoteDoc, {
+    section: 'II',
+    line: 5,
+    points: flatRow(100, 500),
+  });
+  createHistory().execute(remote, remoteDoc);
+  const remoteSvg = serialize(remoteDoc);
+  const remoteId = remote.id;
+
+  const merged = mergeOthersIntoDocument(doc, { acknowledgedSvg: ackSvg, remoteSvg });
+  assert.deepEqual(merged.conflicts, []);
+  const moved = moveOwnNewNumbers(doc, { ownNewIds: mine.ids, otherNewIds: [remoteId] });
+
+  // Own rows keep their order and move together to the next free numbers: 5, 6 -> 6, 7.
+  assert.deepEqual(
+    moved.rowMoves.map((m) => [m.from, m.to]),
+    [
+      ['5', '6'],
+      ['6', '7'],
+    ],
+  );
+  assert.equal(resolve(doc, mine.ids[0]).getAttribute('data-line'), '6');
+  assert.equal(resolve(doc, mine.ids[1]).getAttribute('data-line'), '7');
+  assert.equal(resolve(doc, remoteId).getAttribute('data-line'), '5');
+
+  // Undo of the suggestion command after the move removes exactly its own rows.
+  history.undo(doc);
+  for (const id of mine.ids) assert.equal(resolve(doc, id), null);
+  assert.ok(resolve(doc, remoteId));
+  const lineIds = [...walkElements(doc.documentElement)]
+    .filter((el) => el.getAttribute('data-kind') === 'line')
+    .map((el) => el.getAttribute('id'));
+  assert.deepEqual(lineIds, [remoteId]);
 });

@@ -38,13 +38,13 @@ test.describe.serial('admin editor', () => {
     await page.getByLabel('Osaston nimi (esim. II)').fill('II');
     await page.getByRole('button', { name: 'Lisää' }).click();
 
-    await expect(page.locator('.layers [id="s-II"]')).toHaveCount(1);
+    await expect(page.locator('.layers [id^="s-II"]')).toHaveCount(1);
 
     await page.locator('body').click({ position: { x: 5, y: 5 } });
     await page.keyboard.press('Control+z');
-    await expect(page.locator('.layers [id="s-II"]')).toHaveCount(0);
+    await expect(page.locator('.layers [id^="s-II"]')).toHaveCount(0);
     await page.keyboard.press('Control+Shift+z');
-    await expect(page.locator('.layers [id="s-II"]')).toHaveCount(1);
+    await expect(page.locator('.layers [id^="s-II"]')).toHaveCount(1);
 
     await expect(page.locator('.statusbar')).toContainText('Tallennettu', { timeout: 10_000 });
 
@@ -56,6 +56,6 @@ test.describe.serial('admin editor', () => {
     await expect(page.getByText(/Versio 1 ·/).first()).toBeVisible();
 
     await page.goto(MAP);
-    await expect(page.locator('.layers [id="s-II"]')).toHaveCount(1);
+    await expect(page.locator('.layers [id^="s-II"]')).toHaveCount(1);
   });
 });

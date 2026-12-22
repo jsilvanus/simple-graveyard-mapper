@@ -103,7 +103,13 @@ import {
 import { calculateCascadingUpdates } from '../core/rowCascadeOps.js';
 import { createCanvas, parseForCanvas } from './canvas.js';
 import { createCollaborativeIndicator, highlightUserElement } from './collaborativeIndicators.js';
-import { keepMineMerge, mergeOthersIntoDocument, serverMapDecision } from './collaborationSync.js';
+import {
+  keepMineMerge,
+  mergeOthersIntoDocument,
+  moveOwnNewNumbers,
+  otherAddedIds,
+  serverMapDecision,
+} from './collaborationSync.js';
 import { createUserProfile } from '../userProfile.js';
 import { createSpatialSelection } from './spatialSelection.js';
 import { createExportDialog } from './exportDialog.js';
@@ -527,21 +533,51 @@ export function mountEditor(container, ctx) {
    * changed: either the merge found a conflict, or it failed and the document was
    * restored to its state before the merge (undo history cleared).
    */
-  function mergeOthersInPlace(acknowledgedSvg, remoteSvg) {
+  function mergeOthersInPlace(acknowledgedSvg, remoteSvg, ownBaseSvg = acknowledgedSvg) {
     // Taken before the merge, so a failed merge can give back this editor's unsaved edits.
     const before = serialize(doc);
+    // This editor's new elements: those not in the base it had before its own change.
+    const ownBaseIds = new Set(
+      [...walkElements(parse(ownBaseSvg).documentElement)].map((el) => el.getAttribute('id')),
+    );
+    const ownNewIds = [...walkElements(doc.documentElement)]
+      .map((el) => el.getAttribute('id'))
+      .filter((id) => id && !ownBaseIds.has(id));
     try {
       const result = mergeOthersIntoDocument(doc, { acknowledgedSvg, remoteSvg });
-      if (result.conflicts.length > 0) return { status: 'conflict', remoteIds: [] };
-      return { status: 'merged', remoteIds: result.remoteIds };
+      if (result.conflicts.length > 0) {
+        return { status: 'conflict', remoteIds: [], movedIds: [], rowMoves: [] };
+      }
+      // A row another editor added with the same number: this editor's new rows move.
+      const otherNewIds = otherAddedIds(acknowledgedSvg, remoteSvg, ownNewIds);
+      const moved = moveOwnNewNumbers(doc, { ownNewIds, otherNewIds });
+      return {
+        status: 'merged',
+        remoteIds: result.remoteIds,
+        movedIds: moved.changed,
+        rowMoves: moved.rowMoves,
+      };
     } catch (err) {
       console.error('Merging other editors\u2019 changes failed:', err);
       doc = parse(before);
       history.clear();
       render();
       renderPanels();
-      return { status: 'conflict', remoteIds: [] };
+      return { status: 'conflict', remoteIds: [], movedIds: [], rowMoves: [] };
     }
+  }
+
+  /**
+   * Tells this editor's user, and saves the moved numbers, after others' rows took their numbers.
+   * Any moved element (a row, a road) is saved, but only a row gets the banner.
+   */
+  function noticeMovedRows(rowMoves, movedIds = []) {
+    if (rowMoves.length === 0 && movedIds.length === 0) return;
+    if (rowMoves.length > 0) {
+      const first = rowMoves[0];
+      showBanner(t('rowNumberMoved', { from: first.from, to: first.to }));
+    }
+    autosave?.markDirty();
   }
 
   async function saveWorking(lockVersion) {
@@ -564,16 +600,17 @@ export function mountEditor(container, ctx) {
         } else {
           // Others' rows saved meanwhile are merged in, so the next save does not
           // count them as deleted.
-          const result = mergeOthersInPlace(nextSvg, res.svg);
+          const result = mergeOthersInPlace(nextSvg, res.svg, baseSvg);
           if (result.status === 'conflict') {
             state.workingBaseSvg = nextSvg;
           } else {
             state.workingBaseSvg = res.svg;
-            if (result.remoteIds.length > 0) {
+            if (result.remoteIds.length > 0 || result.movedIds.length > 0) {
               ensureRoadLayer();
               render();
               renderPanels();
             }
+            noticeMovedRows(result.rowMoves, result.movedIds);
           }
         }
       }
@@ -4454,10 +4491,11 @@ export function mountEditor(container, ctx) {
           }
           try {
             const points = state.draft;
-            commit(createSectionCommand(doc, { label, points }));
+            const sectionCmd = createSectionCommand(doc, { label, points });
+            commit(sectionCmd);
             const assignCmd = assignSectionContentsCommand(doc, label, points);
             if (assignCmd) commit(assignCmd);
-            state.selection = resolveNewId(label);
+            state.selection = sectionCmd.id;
             state.draft = null;
             state.draftClosed = false;
             setTool('select');
@@ -4484,13 +4522,6 @@ export function mountEditor(container, ctx) {
     );
     if (state.draftClosed) setTimeout(() => input.focus(), 0);
     return form;
-  }
-
-  function resolveNewId(label) {
-    const exact = `s-${label}`;
-    if (resolve(doc, exact)) return exact;
-    for (let n = 2; n < 1000; n++) if (resolve(doc, `${exact}-${n}`)) return `${exact}-${n}`;
-    return null;
   }
 
   function relabelForm(node) {
@@ -4993,6 +5024,7 @@ export function mountEditor(container, ctx) {
       }
       render();
       renderPanels();
+      noticeMovedRows(result.rowMoves, result.movedIds);
       // Highlight the drawn element, not the document node: only the canvas copy has
       // the dataset and styles that the highlight uses.
       for (const id of result.remoteIds) {

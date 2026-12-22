@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { parse, serialize } from '../../../../src/shared/svg/index.js';
 import { createHistory } from '../../../../src/web/admin/core/commands.js';
+import { walkElements } from '../../../../src/shared/svg/xml.js';
 import {
   convertPathToPolygonCommand,
   createSectionCommand,
@@ -135,14 +136,20 @@ test('splitting a road creates independent left and right road objects', () => {
 
   const history = run(doc, splitRoadAtCenterPointCommand(doc, 'r-1', 1));
   assert.equal(resolve(doc, 'r-1').getAttribute('d'), 'M0,0L10,0');
-  const right = resolve(doc, 'r-2');
+  // The new half gets a new id with a random part; its data-id is still the next number.
+  const rightOf = () =>
+    [...walkElements(doc.documentElement)].find((n) =>
+      /^r-2-[a-z0-9]{8}$/.test(n.getAttribute('id') ?? ''),
+    ) ?? null;
+  const right = rightOf();
   assert.ok(right);
+  assert.equal(right.getAttribute('data-id'), '2');
   assert.equal(right.getAttribute('d'), 'M10,0L20,0');
   assert.notEqual(resolve(doc, 'r-1'), right);
 
   history.undo(doc);
   assert.equal(resolve(doc, 'r-1').getAttribute('d'), 'M0,0L10,0L20,0');
-  assert.equal(resolve(doc, 'r-2'), null);
+  assert.equal(rightOf(), null);
 });
 
 test('delete element and undo put it back in the same place', () => {
@@ -156,22 +163,24 @@ test('delete element and undo put it back in the same place', () => {
   assert.equal(resolve(doc, 's-II'), null);
 });
 
-test('creating a section uses a stable id and suffixes duplicates', () => {
+test('creating a section gives a new id with a random part, and redo keeps it', () => {
   const doc = fresh();
   const square = [
     { x: 200, y: 200 },
     { x: 300, y: 200 },
     { x: 300, y: 300 },
   ];
-  const history = run(doc, createSectionCommand(doc, { label: 'II', points: square }));
-  const created = resolve(doc, 's-II-2');
-  assert.ok(created, 'second section with the same label gets a suffix');
+  const command = createSectionCommand(doc, { label: 'II', points: square });
+  const history = run(doc, command);
+  const created = resolve(doc, command.id);
+  assert.match(command.id, /^s-II-[a-z0-9]{8}$/);
+  assert.ok(created);
   assert.equal(created.getAttribute('data-section'), 'II');
   assert.equal(created.getAttribute('points'), '200,200 300,200 300,300');
   history.undo(doc);
-  assert.equal(resolve(doc, 's-II-2'), null);
+  assert.equal(resolve(doc, command.id), null);
   history.redo(doc);
-  assert.ok(resolve(doc, 's-II-2'));
+  assert.ok(resolve(doc, command.id), 'redo gives the same id');
 });
 
 test('section needs a label and at least three points', () => {
@@ -286,22 +295,21 @@ test('a polygon operation on a path is refused', () => {
 test('moveElementsCommand translates multiple sections as one undoable and mergeable step', () => {
   const doc = fresh();
   const history = createHistory();
-  history.execute(
-    createSectionCommand(doc, {
-      label: 'III',
-      points: [
-        { x: 200, y: 0 },
-        { x: 250, y: 0 },
-        { x: 250, y: 50 },
-      ],
-    }),
-    doc,
-  );
-  history.execute(moveElementsCommand(doc, ['s-II', 's-III'], 10, 20, 'mv:grp'), doc);
-  history.execute(moveElementsCommand(doc, ['s-II', 's-III'], 5, -5, 'mv:grp'), doc);
+  const third = createSectionCommand(doc, {
+    label: 'III',
+    points: [
+      { x: 200, y: 0 },
+      { x: 250, y: 0 },
+      { x: 250, y: 50 },
+    ],
+  });
+  history.execute(third, doc);
+  const ids = ['s-II', third.id];
+  history.execute(moveElementsCommand(doc, ids, 10, 20, 'mv:grp'), doc);
+  history.execute(moveElementsCommand(doc, ids, 5, -5, 'mv:grp'), doc);
   assert.deepEqual(getPoints(resolve(doc, 's-II'))[0], { x: 15, y: 15 });
-  assert.deepEqual(getPoints(resolve(doc, 's-III'))[0], { x: 215, y: 15 });
+  assert.deepEqual(getPoints(resolve(doc, third.id))[0], { x: 215, y: 15 });
   history.undo(doc);
   assert.deepEqual(getPoints(resolve(doc, 's-II'))[0], { x: 0, y: 0 });
-  assert.deepEqual(getPoints(resolve(doc, 's-III'))[0], { x: 200, y: 0 });
+  assert.deepEqual(getPoints(resolve(doc, third.id))[0], { x: 200, y: 0 });
 });

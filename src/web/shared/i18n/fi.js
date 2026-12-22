@@ -490,6 +490,7 @@ export const strings = {
   conflictReload: 'Lataa uudelleen (hylkää omat muutokset)',
   conflictKeep: 'Säilytä omat muutokset',
   conflictKeepConfirm: 'Korvataanko toisen tallennus omillasi?',
+  rowNumberMoved: 'Rivi {from} on nyt rivi {to}, koska toinen käyttäjä lisäsi rivin {from}.',
   validation: 'Tarkistus',
   validationNoShape: 'Tälle kohteelle ei voi näyttää sijaintia (ei tunnistetta).',
   validationRemove: 'Poista',

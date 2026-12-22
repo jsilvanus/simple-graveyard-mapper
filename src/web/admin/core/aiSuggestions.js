@@ -327,16 +327,6 @@ function iouBelow(corners, rect) {
   return intersectionOverUnion(boundsOf(corners), rect) < MIN_CORNER_IOU;
 }
 
-/** Ids already in the document. */
-function documentIds(doc) {
-  const ids = new Set();
-  for (const node of walkElements(doc.documentElement)) {
-    const id = node.getAttribute('id');
-    if (id) ids.add(id);
-  }
-  return ids;
-}
-
 /**
  * One undoable command that adds every accepted row. Line numbers come from allocateLineNumber,
  * and rows in the same batch take the next free number, so they never share a number or an id.
@@ -354,7 +344,7 @@ function documentIds(doc) {
 export function createSuggestedRowsCommand(doc, rows) {
   if (!Array.isArray(rows) || rows.length === 0) throw new Error('at least one row is needed');
   const planned = new Map();
-  const taken = documentIds(doc);
+  const pickedIds = new Set();
   const items = rows.map((row) => {
     if (!row.section) throw new Error('section is required');
     const label = row.label ?? '';
@@ -364,18 +354,19 @@ export function createSuggestedRowsCommand(doc, rows) {
     used.add(line);
     planned.set(row.section, used);
 
-    const base = `l-${row.section}-${line}-single`;
-    let id = base;
-    for (let n = 2; taken.has(id); n++) id = `${base}-${n}`;
-    taken.add(id);
-
-    const command = createRowCommand(doc, {
-      section: row.section,
-      line,
-      lineLabel: label,
-      points: row.corners,
-      id,
-    });
+    // createRowCommand picks the id once, when the command is made (newElementId), so redo
+    // gives the same id. The rows of one batch are not in the document yet, so the id is
+    // also checked against the ids already picked in this batch.
+    let command;
+    do {
+      command = createRowCommand(doc, {
+        section: row.section,
+        line,
+        lineLabel: label,
+        points: row.corners,
+      });
+    } while (pickedIds.has(command.id));
+    pickedIds.add(command.id);
     const attrs = {};
     if (Number.isInteger(row.graveCount) && row.graveCount >= 1) {
       attrs['data-grave-count'] = String(row.graveCount);
@@ -388,7 +379,7 @@ export function createSuggestedRowsCommand(doc, rows) {
       attrs['data-end'] = '1';
       attrs['data-ends'] = 'manual';
     }
-    return { command, id, attrs };
+    return { command, id: command.id, attrs };
   });
 
   return {

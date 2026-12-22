@@ -64,11 +64,11 @@ test.describe.serial('editor precision and rollback', () => {
     }
     await page.getByLabel('Osaston nimi (esim. II)').fill('III');
     await page.getByRole('button', { name: 'Lisää' }).click();
-    await expect(page.locator('.layers [id="s-III"]')).toHaveCount(1);
+    await expect(page.locator('.layers [id^="s-III"]')).toHaveCount(1);
 
     // Select the section, then one of its vertices.
     await page.getByRole('button', { name: 'Valitse (V)' }).click();
-    await page.locator('.layers [id="s-III"]').click({ force: true });
+    await page.locator('.layers [id^="s-III"]').click({ force: true });
     await page.locator('.handle').nth(1).click({ force: true });
 
     // Zoom in to at least 4000% before typing exact numbers.
@@ -89,7 +89,7 @@ test.describe.serial('editor precision and rollback', () => {
 
     // Reload: the same points come back from the server.
     await page.reload();
-    await expect(page.locator('.layers [id="s-III"]')).toHaveCount(1);
+    await expect(page.locator('.layers [id^="s-III"]')).toHaveCount(1);
     expect(await workingSvg(page)).toBe(first);
 
     // Publish version 1.
@@ -99,7 +99,7 @@ test.describe.serial('editor precision and rollback', () => {
 
     // Change the vertex and publish version 2.
     await page.getByRole('button', { name: 'Valitse (V)' }).click();
-    await page.locator('.layers [id="s-III"]').click({ force: true });
+    await page.locator('.layers [id^="s-III"]').click({ force: true });
     await page.locator('.handle').nth(1).click({ force: true });
     await setVertex(page, '200.5', '80.25');
     await saved(page);

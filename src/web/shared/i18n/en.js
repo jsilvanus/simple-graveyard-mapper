@@ -489,6 +489,7 @@ export const strings = {
   conflictReload: 'Reload (discard your changes)',
   conflictKeep: 'Keep my changes',
   conflictKeepConfirm: 'Replace the other save with your changes?',
+  rowNumberMoved: 'Row {from} is now row {to}, because another user added row {from}.',
   validation: 'Check',
   validationNoShape: 'This item has no id, so it cannot be shown.',
   validationRemove: 'Remove',
