@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.27.0
+
+- **Agent reading, C4 (after a trial with a real agent)**: the instructions for Claude Code or another agent now skip a known row when its outline overlaps a known one by more than about half, or when it lies on the same strip with the same label nearby, and name a clearly misplaced known outline in the summary. Cut-off rows report only the visible part, with at least two whole cells and four sides; a row whose end line lies on the image edge is not cut off. A label is null when it is not printed in that image; a Roman label from I to XXXIX with an optional letter is accepted (one definition for the server and the editor). The first end of a leaning row (up to 45 degrees) is left or right. The merge keeps the label of a sighting when the winner has none. The agent gets a short Pillow script that draws the corners and enlarges the row ends; its files go with the scratch folder. The API prompt keeps version 2, with the shared rules changed.
+
 ## 0.26.0
 
 - **AI grave mapping with Claude Code or another agent**: a parish can give an area to Claude Code (or another agent with a shell that can view images) instead of the server. The editor shows "Anna Claude Codelle" and a text with the instructions and a key for that one run, valid for 24 hours; the agent reads one crop image at a time and posts the rows it sees. The server merges them as for a server run and the suggestions are shown for review. The agent never changes the map. No server key is needed, the run costs nothing in Sigma, and the rows already on the map in the area are sent to the agent without names. Earlier suggestions of the graveyard are listed in the panel. The admin switch works without a server key. See `docs/ai-mapping.md`.

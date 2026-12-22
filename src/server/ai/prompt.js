@@ -4,6 +4,7 @@
  * here and bump PROMPT_VERSION, which every run stores.
  */
 import { z } from 'zod';
+import { rowLabelOrNull } from '../../shared/rowLabel.js';
 
 export const PROMPT_VERSION = 2;
 
@@ -17,7 +18,6 @@ const MIN_THICKNESS_PX = 8;
 const CONVEX_TOLERANCE_SIN = 0.01;
 const MIN_GRAVES = 1;
 const MAX_GRAVES = 200;
-const LABEL_PATTERN = /^[\p{L}]{0,2}\s?\d{1,4}\s?[\p{L}]?$/u;
 
 /**
  * The rules that both readers follow: the API prompt (SYSTEM) and the instructions
@@ -26,13 +26,15 @@ const LABEL_PATTERN = /^[\p{L}]{0,2}\s?\d{1,4}\s?[\p{L}]?$/u;
 export const SHARED_RULES = `The picture is a greyscale scan of a cemetery plan. A grave row is a long narrow strip divided by lines into cells, one cell for each grave, usually with a printed number in each cell. Rows often lean: a row may be tilted by any angle, often about 1 degree, sometimes 8 to 40 degrees, and its two long sides need not be parallel. Two rows often share a long side: report each separately. Report every row, including vertical and slanted ones.
 
 For each row give:
-- corners: four points [x, y] in absolute pixels of THIS image, origin at the top left. They are the four corners of the row's printed outline, where its outer lines meet, in order around the row (either direction, any starting corner). Follow each printed line; a leaning row gets four corners on its own lines, never an upright box around it. The long sides need not be parallel. Do not include the label.
-- graves: the number of cells, counted cell by cell. Do not guess it from the numbers.
-- label: the printed row label without the word for row, or null.
+- corners: four points [x, y] in absolute pixels of THIS image, origin at the top left. They are the four corners of the row's printed outline, on the middle of its outer printed lines, where those lines meet, in order around the row (either direction, any starting corner). Follow each printed line; a leaning row gets four corners on its own lines, never an upright box around it. The long sides need not be parallel. Do not include the label.
+- graves: the number of cells, counted cell by cell. Count only whole cells in view. Do not guess it from the numbers.
+- label: the printed row label without the word for row (for example 13, 14A or XII), or null when no label is printed on this row in this image.
 - number_low, number_high: the smallest and the largest printed grave number, or null.
-- first_grave: the end of the row where the smallest number is: left, right, top, bottom or unknown.
+- first_grave: the end of the row where the smallest number is: left, right, top, bottom or unknown. For a row that leans up to 45 degrees from horizontal, the ends are left and right; for a steeper row they are top and bottom.
 - certainty: high, medium or low.
-- cut_off: true when the row continues past the edge of the image.
+- cut_off: true when the row continues past the edge of the image. A row whose end line lies exactly on the edge of the image is not cut off.
+
+A row cut off by the edge: report only its visible part, and only when at least two whole cells show and that part still has four sides. Otherwise leave it out; the neighbouring image has it.
 
 Paths, trees, buildings, section borders and empty areas are not rows. An image with no rows gives an empty list.
 
@@ -157,7 +159,7 @@ export function checkRows(answer, { width, height }) {
     rows.push({
       corners: quad.map(([x, y]) => [round1(x), round1(y)]),
       graves: raw.graves,
-      label: raw.label !== null && LABEL_PATTERN.test(raw.label.trim()) ? raw.label.trim() : null,
+      label: rowLabelOrNull(raw.label),
       number_low: wholeNumberOrNull(raw.number_low),
       number_high: wholeNumberOrNull(raw.number_high),
       first_grave: raw.first_grave,

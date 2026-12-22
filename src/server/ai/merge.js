@@ -200,11 +200,20 @@ function sameRow(a, b) {
 
 /**
  * Keeps the better of two sightings of one row: a row that is not cut off wins, then the higher
- * certainty, then the larger quad.
+ * certainty, then the larger quad. The winner keeps the label of the other sighting when it has
+ * none: a label printed in one image is the row's label even when the other image misses it.
  *
  * @param {Item} a @param {Item} b
  */
 function better(a, b) {
+  const winner = pickBetter(a, b);
+  const other = winner === a ? b : a;
+  if (winner.row.label !== null || other.row.label === null) return winner;
+  return { ...winner, row: { ...winner.row, label: other.row.label } };
+}
+
+/** @param {Item} a @param {Item} b */
+function pickBetter(a, b) {
   if (a.row.cut_off !== b.row.cut_off) return a.row.cut_off ? b : a;
   const rank = CERTAINTY_RANK[b.row.certainty] - CERTAINTY_RANK[a.row.certainty];
   if (rank !== 0) return rank > 0 ? b : a;

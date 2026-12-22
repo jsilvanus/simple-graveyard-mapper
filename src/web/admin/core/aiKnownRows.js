@@ -1,18 +1,18 @@
 /**
  * The rows already on the map that an agent should not report again: their own outlines in
  * background pixels, with the section and the printed label only. Names never go here: a label that does
- * not look like a row number (a short letter group, a number, at most four digits) is left out,
+ * not look like a row label (see shared/rowLabel.js) is left out,
  * and a section label longer than 20 characters is left out. Pure: no page access.
  */
 
 import { walkElements } from '../../../shared/svg/xml.js';
 import { getPoints } from './editOps.js';
+import { rowLabelOrNull } from '../../../shared/rowLabel.js';
 
 /** The most known rows a run may carry (the server refuses more). */
 export const MAX_KNOWN_ROWS = 1000;
 /** The most outline points one known row may carry (the server refuses more). */
 export const MAX_OUTLINE_POINTS = 24;
-const LABEL_PATTERN = /^[\p{L}]{0,2}\s?\d{1,4}\s?[\p{L}]?$/u;
 const SECTION_PATTERN = /^[\p{L}\d][\p{L}\d .-]{0,19}$/u;
 
 /**
@@ -20,8 +20,7 @@ const SECTION_PATTERN = /^[\p{L}\d][\p{L}\d .-]{0,19}$/u;
  * @returns {string | null} the value when it is a plain label, otherwise null
  */
 export function plainLabel(value) {
-  const text = String(value ?? '').trim();
-  return text && LABEL_PATTERN.test(text) ? text : null;
+  return rowLabelOrNull(value);
 }
 
 /** @returns {string | null} the section label when it is a plain short label */

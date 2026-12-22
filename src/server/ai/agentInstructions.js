@@ -5,6 +5,33 @@
  */
 import { SHARED_RULES } from './prompt.js';
 
+/** A small Pillow script the agent saves into the scratch folder and runs per crop. */
+const DRAW_SCRIPT = `import json, sys
+from PIL import Image, ImageDraw
+
+n = sys.argv[1]
+base = f"sigma-crops/crop-{n}"
+img = Image.open(base + ".png").convert("RGB")
+rows = json.load(open(base + ".json"))["rows"]
+draw = ImageDraw.Draw(img)
+tiles = []
+for row in rows:
+    pts = [tuple(p) for p in row["corners"]]
+    draw.line(pts + pts[:1], fill=(255, 0, 0), width=1)
+    for x, y in pts:
+        r = 40
+        tile = img.crop((int(x) - r, int(y) - r, int(x) + r, int(y) + r))
+        tiles.append(tile.resize((tile.width * 4, tile.height * 4), Image.NEAREST))
+img.save(base + "-drawn.png")
+if tiles:
+    cols = 4
+    w, h = tiles[0].size
+    sheet = Image.new("RGB", (cols * w, ((len(tiles) + cols - 1) // cols) * h), "white")
+    for i, tile in enumerate(tiles):
+        sheet.paste(tile, ((i % cols) * w, (i // cols) * h))
+    sheet.save(base + "-ends.png")
+`;
+
 /**
  * @param {{
  *   baseUrl: string, tenant: string, graveyard: string, runId: string,
@@ -27,8 +54,8 @@ Make only the four calls below. Change nothing else.
 
 - Run address: ${run}
 - Valid until ${expiresAt.toISOString()}.
-- Make a folder named \`sigma-crops\` in the folder you start in. The shell stays in that
-  start folder: no command uses \`cd\`. Every path is \`sigma-crops/...\` (\`sigma-crops/auth.txt\`,
+- Make a folder named \`sigma-crops\` in the folder your commands run in, and keep
+  every file in it: every path is \`sigma-crops/...\` (\`sigma-crops/auth.txt\`,
   \`sigma-crops/crop-N.png\`, \`sigma-crops/crop-N.json\`). Shell variables do not carry over
   between commands, so write the full run address in each command. The commands work in
   Linux and in Git Bash.
@@ -88,10 +115,10 @@ curl -s -X PUT -H @sigma-crops/auth.txt -H "Content-Type: application/json" \\
 2. Call 2 for that crop. If the status is 204, the crop is recorded: go back to step 1,
    because call 1 gives the new \`next\`.
 3. Open the image yourself at full size. Look at every grave row; do not guess a count.
-4. Call 3. Skip a row you see that is already among the known rows at the same place: its
-   outline lies on the known one. Do this even when your grave count differs from the
-   known count, and mention such a difference in the final summary. Write the other rows
-   as JSON.
+4. Call 3. Skip a row you see when it is already among the known rows: its outline
+   overlaps a known outline by more than about half, or it lies on the same strip with the
+   same label nearby. Name a clearly misplaced known outline in the final summary. Write
+   the other rows as JSON.
 5. Check the rows (see below), then send the JSON with call 4.
 6. Take \`next\` and \`finished\` from the reply of call 4. If not finished, repeat from
    step 2 with \`next\`.
@@ -100,10 +127,23 @@ If a reply says 409 "The run is finished", the run is finished: go to the end.
 
 ## Checking the corners
 
-Before you send, check each row, when you have a tool that can draw (Python with Pillow,
-or ImageMagick): draw the four corners over the image as thin lines, open the result,
-enlarge the ends of each row, and correct the corners. One round of correction is normally
-enough. Without such a tool, check the corners against the enlarged picture you read.
+Before you send, check each row: when you have a tool that can draw, draw the four corners
+over the image. The script below needs Python with Pillow. Check it with \`python3 -c "import PIL"\`; if that fails, run
+\`pip install pillow\`. If Pillow cannot be installed, check the corners against the enlarged
+picture you read instead.
+
+Save the script once into the scratch folder:
+
+\`\`\`
+cat > sigma-crops/draw.py <<'EOF'
+${DRAW_SCRIPT}EOF
+\`\`\`
+
+After you write \`sigma-crops/crop-N.json\`, run \`python3 sigma-crops/draw.py N\`. It writes
+\`sigma-crops/crop-N-drawn.png\` (the four corners of each row drawn as thin red lines) and
+\`sigma-crops/crop-N-ends.png\` (each corner enlarged four times). Open both, correct the
+corners, and send. One round of correction is normally enough. The helper files stay in
+\`sigma-crops\` and go with it at the end.
 
 ## The rules of a crop
 
@@ -112,8 +152,9 @@ ${SHARED_RULES}
 Corners and all coordinates are in this crop's pixels: the top left of the image is
 [0, 0]. A corner may lie a little outside the image (up to 5 pixels); further out, the row
 is dropped. A row that continues past the edge of the crop ends at that edge: its corners
-lie on the edge and it has \`"cut_off": true\`. Do not report a row twice because it shows in
-two crops; the server joins rows seen in neighbouring crops.
+lie on the edge and it has \`"cut_off": true\`. A row whose end line lies exactly on the edge of
+the crop is not cut off. Do not report a row twice because it shows in two crops; the server
+joins rows seen in neighbouring crops.
 
 ## Rules for this job
 
@@ -163,8 +204,9 @@ Every field is required. \`corners\` is a list of four points, each [x, y] with 
 \`graves\` is an integer, \`label\`, \`number_low\` and \`number_high\` are a string, an integer
 or null, \`first_grave\` is one of left, right, top, bottom, unknown, and \`certainty\` is one
 of high, medium, low. A label is at most two letters, up to four digits and one letter
-(for example \`13\` or \`14A\`), otherwise null. Use null for a number you cannot read. Do not
-add other fields.
+(for example \`13\` or \`14A\`), or a Roman numeral from I to XXXIX with an optional letter (for
+example \`XII\` or \`XIIa\`); otherwise null. Use null for a label or a number you cannot read.
+Do not add other fields.
 
 ## Rules for you
 
@@ -173,9 +215,9 @@ add other fields.
 - If a call answers 401, stop at once and tell the person that the text has expired
   or was replaced, and that they should make a new text in Sigma.
 - When the run is finished, or you have stopped, delete the whole \`sigma-crops\` folder
-  (it holds the key, the images and the answers).
+  (it holds the key, the images, the answers and the helper files).
 - End with a short summary for the person: how many rows you posted, how many crops
-  you answered, how many known rows you skipped with a different count, and which rows
-  you are not sure of (certainty low, or cut off).
+  you answered, how many known rows you skipped, any known outline that looks misplaced,
+  and which rows you are not sure of (certainty low, or cut off).
 `;
 }

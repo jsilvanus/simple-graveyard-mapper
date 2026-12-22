@@ -4,7 +4,7 @@ import { describe, it } from 'node:test';
 import { agentInstructions } from '../../../src/server/ai/agentInstructions.js';
 import { answerSchema, checkRows, SHARED_RULES, SYSTEM } from '../../../src/server/ai/prompt.js';
 
-const DIGEST_V2 = '5f26f2bff3d34e59bba43d8c96a6d989abc88334fa076886882eba506db4ba9d';
+const DIGEST_V2 = '62fb236ff1920b3497d9f9ffc94205c18e2a902ee7ac9c139e1f528b0f6ad39f';
 const KEY = `sgm_${'A'.repeat(43)}`;
 const RUN_ID = '0b6e6f5a-1c2d-4e3f-8a9b-0c1d2e3f4a5b';
 const text = agentInstructions({
@@ -15,9 +15,11 @@ const text = agentInstructions({
   key: KEY,
   expiresAt: new Date('2027-01-02T03:04:05.000Z'),
 });
+/** The text with every run of whitespace (a line break included) as one space, for wording checks. */
+const flat = text.replace(/\s+/g, ' ');
 
 describe('the API prompt', () => {
-  it('is the shared rules, unchanged by the split (PROMPT_VERSION 2 digest)', () => {
+  it('has the shared rules of PROMPT_VERSION 2 (digest of the C4 rules)', () => {
     const digest = createHash('sha256').update(SYSTEM).digest('hex');
     assert.equal(digest, DIGEST_V2);
   });
@@ -50,8 +52,10 @@ describe('agent instructions', () => {
     assert.ok(!text.includes('$KEY') && !text.includes('$RUN'), 'no shell variables');
   });
 
-  it('uses no cd in any command, and paths under sigma-crops/', () => {
-    assert.ok(!text.includes('cd '), 'the shell stays in the start folder');
+  it('names the folder the commands run in, and uses no cd', () => {
+    assert.ok(text.includes('the folder your commands run in'));
+    assert.ok(!text.includes('cd '), 'no command changes folder');
+    assert.ok(!text.includes('start folder'));
     assert.ok(!/(^|\s)\/(tmp|home|root)\//m.test(text));
     assert.ok(text.includes('`sigma-crops/auth.txt`'));
     assert.ok(text.includes('`sigma-crops/crop-N.json`'));
@@ -84,8 +88,41 @@ describe('agent instructions', () => {
     assert.ok(!text.includes('empty answer'));
   });
 
-  it('tells the agent to skip known rows at the same place whatever the count', () => {
-    assert.ok(/same place[\s\S]*count differs/.test(text));
+  it('tells the agent to skip known rows by overlap or by strip and label, and to name a misplaced one', () => {
+    assert.ok(flat.includes('overlaps a known outline by more than about half'));
+    assert.ok(flat.includes('same strip with the same label nearby'));
+    assert.ok(flat.includes('Name a clearly misplaced known outline'));
+    assert.doesNotMatch(flat, /count differs|different count|differing count|count differs/);
+  });
+
+  it('has no wording about a known count, since known rows carry none', () => {
+    assert.doesNotMatch(flat, /known count|differ/);
+  });
+
+  it('gives the cut-off rule: a row on the image edge is not cut off, a sliver is left out', () => {
+    assert.ok(flat.includes('lies exactly on the edge of'));
+    assert.ok(flat.includes('at least two whole cells'));
+    assert.ok(flat.includes('four sides'));
+    assert.ok(SHARED_RULES.includes('at least two whole cells'));
+    assert.ok(SHARED_RULES.includes('exactly on the edge of the image is not cut off'));
+  });
+
+  it('gives the label rule (null when not printed in this image) and the first_grave angle', () => {
+    assert.ok(SHARED_RULES.includes('or null when no label is printed on this row in this image'));
+    assert.ok(SHARED_RULES.includes('up to 45 degrees from horizontal'));
+    assert.ok(SHARED_RULES.includes('on the middle of its outer printed lines'));
+  });
+
+  it('accepts Roman labels in the text, and the example answer still has no Roman label', () => {
+    assert.ok(text.includes('a Roman numeral from I to XXXIX with an optional letter'));
+  });
+
+  it('gives a drawing script and says where its files go and that they are deleted', () => {
+    assert.ok(text.includes("cat > sigma-crops/draw.py <<'EOF'"));
+    assert.ok(text.includes('python3 sigma-crops/draw.py N'));
+    assert.ok(text.includes('crop-N-drawn.png') && text.includes('crop-N-ends.png'));
+    assert.ok(text.includes('python3 -c "import PIL"') && text.includes('pip install pillow'));
+    assert.ok(text.includes('helper files'));
   });
 
   it('carries the agent-only advice after the shared rules', () => {
@@ -97,14 +134,14 @@ describe('agent instructions', () => {
   });
 
   it('tells the agent about corners, outlines, the drop reasons and the drawing check', () => {
-    assert.ok(text.includes('"corners"'));
-    assert.ok(text.includes('outline'));
+    assert.ok(flat.includes('"corners"'));
+    assert.ok(flat.includes('outline'));
     assert.ok(
-      text.includes('outside_image') && text.includes('not_convex') && text.includes('too_thin'),
+      flat.includes('outside_image') && flat.includes('not_convex') && flat.includes('too_thin'),
     );
-    assert.ok(text.includes('draw the four corners'));
-    assert.ok(!text.includes('"box"'));
-    assert.ok(!text.includes('angle_deg'));
+    assert.ok(flat.includes('draw the four corners'));
+    assert.ok(!flat.includes('"box"'));
+    assert.ok(!flat.includes('angle_deg'));
   });
 
   it('carries the shared crop rules and a full example answer', () => {

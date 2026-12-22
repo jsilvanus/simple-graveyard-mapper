@@ -124,6 +124,26 @@ describe('mergeCropResults', () => {
     assert.equal(merged[0].certainty, 'low');
   });
 
+  it('keeps the label of the losing sighting when the winner has none', () => {
+    const corners = strip(100, 100, 200, 60, 0);
+    const merged = mergeCropResults([
+      sight({ x: 0, y: 0 }, [seen(corners, { x: 0, y: 0 }, { label: null })]),
+      sight({ x: 50, y: 0 }, [seen(corners, { x: 50, y: 0 }, { label: 'XII', certainty: 'low' })]),
+    ]);
+    assert.equal(merged.length, 1);
+    assert.equal(merged[0].certainty, 'high');
+    assert.equal(merged[0].label, 'XII');
+  });
+
+  it('keeps the winner label when both sightings have one', () => {
+    const corners = strip(100, 100, 200, 60, 0);
+    const merged = mergeCropResults([
+      sight({ x: 0, y: 0 }, [seen(corners, { x: 0, y: 0 }, { label: '14A' })]),
+      sight({ x: 50, y: 0 }, [seen(corners, { x: 50, y: 0 }, { label: '13', certainty: 'low' })]),
+    ]);
+    assert.equal(merged[0].label, '14A');
+  });
+
   it('joins two cut-off pieces of a leaning row, keeping each far end as it is', () => {
     for (const deg of [0, 1, 8, 28, -40, 45, 89, -89]) {
       const whole = strip(100, 300, 600, 60, deg);
