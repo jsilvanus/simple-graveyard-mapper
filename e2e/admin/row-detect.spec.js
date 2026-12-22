@@ -174,6 +174,22 @@ test.describe.serial('editor: save and detect graves from the row form', () => {
     await page.mouse.down();
     await page.mouse.move(b.x, b.y, { steps: 8 });
     await page.mouse.up();
+    // Debug for CI: print the state the wand saw, so a failure can be compared with a local run.
+    await page.waitForTimeout(1500);
+    const debug = await page.evaluate(() => ({
+      vw: window.innerWidth,
+      vh: window.innerHeight,
+      dpr: window.devicePixelRatio,
+      bgs: [...document.querySelectorAll('[data-role="bg"]')].map((el) => {
+        const r = el.getBoundingClientRect();
+        return { tag: el.tagName, w: Math.round(r.width), h: Math.round(r.height) };
+      }),
+      status: [...document.querySelectorAll('[role="status"]')].map((el) => el.textContent),
+      banner: [...document.querySelectorAll('[role="alert"], .banner')].map((el) => el.textContent),
+    }));
+    const png = (await page.screenshot()).toString('base64');
+    console.log('WAND-DEBUG ' + JSON.stringify(debug));
+    console.log('WAND-PNG ' + png);
     await expect(page.getByText('Rivi ehdotettu', { exact: false })).toBeVisible();
   });
 
