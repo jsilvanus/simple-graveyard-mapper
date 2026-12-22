@@ -300,6 +300,18 @@ export function mountEditor(container, ctx) {
     return canWrite && !state.locked.has(roadLayerForKind(kind));
   }
 
+  /** The background may be moved or scaled only when it is neither edit-locked nor move-locked. */
+  function canMoveBackground() {
+    return canWrite && !state.locked.has('background') && !state.moveLocked.has('background');
+  }
+
+  /** Placement change for a background item; the shared op refuses it while move-locked. */
+  function bgPlacementCommand(doc, id, changes, mergeKey) {
+    return updateBackgroundItemCommand(doc, id, changes, mergeKey, {
+      moveLocked: state.moveLocked.has('background'),
+    });
+  }
+
   // Throttle overlay rendering during drag operations to maintain smooth performance
   let overlayRenderScheduled = false;
   function scheduleOverlayRender() {
@@ -1873,7 +1885,10 @@ export function mountEditor(container, ctx) {
     ) {
       const bgId = target.getAttribute('data-bg-id') || null;
       state.activeBg = bgId;
-      state.drag = { kind: 'bg-scale', bgId, start: v, mergeKey: `bg-scale:${bgId}:${++dragSeq}` };
+      state.drag = canMoveBackground()
+        ? { kind: 'bg-scale', bgId, start: v, mergeKey: `bg-scale:${bgId}:${++dragSeq}` }
+        : null;
+      if (!state.drag) showBanner(t('layerMoveLock'));
       render();
       renderPanels();
       return;
@@ -1882,7 +1897,10 @@ export function mountEditor(container, ctx) {
     if (bgTarget && state.tool === 'select' && !state.locked.has('background')) {
       const bgId = bgTarget.getAttribute('data-bg-id') || null;
       state.activeBg = bgId;
-      state.drag = { kind: 'bg-move', bgId, last: v, mergeKey: `bg-move:${bgId}:${++dragSeq}` };
+      state.drag = canMoveBackground()
+        ? { kind: 'bg-move', bgId, last: v, mergeKey: `bg-move:${bgId}:${++dragSeq}` }
+        : null;
+      if (!state.drag) showBanner(t('layerMoveLock'));
       render();
       renderPanels();
       return;
@@ -2079,14 +2097,14 @@ export function mountEditor(container, ctx) {
           skipPanels: true,
         });
       }
-    } else if (d.kind === 'bg-move' && canWrite && !state.locked.has('background')) {
+    } else if (d.kind === 'bg-move' && canMoveBackground()) {
       const dx = v.x - d.last.x;
       const dy = v.y - d.last.y;
       d.last = v;
       const item = listBackgroundItems(doc).find((b) => b.id === d.bgId);
       if (!item) return;
       commit(
-        updateBackgroundItemCommand(
+        bgPlacementCommand(
           doc,
           d.bgId,
           {
@@ -2097,13 +2115,13 @@ export function mountEditor(container, ctx) {
         ),
         { mergeSyncBg: d.bgId, skipPanels: true },
       );
-    } else if (d.kind === 'bg-scale' && canWrite && !state.locked.has('background')) {
+    } else if (d.kind === 'bg-scale' && canMoveBackground()) {
       const item = listBackgroundItems(doc).find((b) => b.id === d.bgId);
       const dims = item ? bgDimensions(item) : null;
       if (!item || !dims) return;
       const scale = Math.max(0.01, (v.x - item.dx) / dims.w);
       commit(
-        updateBackgroundItemCommand(
+        bgPlacementCommand(
           doc,
           d.bgId,
           {
@@ -3220,6 +3238,10 @@ export function mountEditor(container, ctx) {
   function nudge(dx, dy) {
     if (!canWrite) return;
     const selected = resolve(doc, state.selection);
+    if (selected?.closest?.('g[data-layer="background"]') && !canMoveBackground()) {
+      showBanner(t('layerMoveLock'));
+      return;
+    }
     if (
       selected &&
       ['road', 'pathway'].includes(selected.getAttribute('data-kind')) &&
@@ -3856,11 +3878,16 @@ export function mountEditor(container, ctx) {
           type: 'number',
           step: '0.5',
           value,
-          disabled: canWrite && activeBg && !state.locked.has('background') ? undefined : '',
+          disabled: canWrite && activeBg && canMoveBackground() ? undefined : '',
           onchange: (e) => {
             if (!activeBg) return;
+            if (!canMoveBackground()) {
+              showBanner(t('layerMoveLock'));
+              renderPanels();
+              return;
+            }
             commit(
-              updateBackgroundItemCommand(doc, activeBg.id, {
+              bgPlacementCommand(doc, activeBg.id, {
                 [name]: String(Number(e.target.value)),
               }),
             );
