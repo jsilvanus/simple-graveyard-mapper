@@ -364,7 +364,6 @@ export function findRowCorners(image, rough, options = {}) {
     }
     profile.push({ Yc, share: n ? sum / n : 0 });
   }
-  const centreY = (Y0 + Y1) / 2;
   // Adjacent peaks only: no other strong line between the pair, so a row's top and bottom are
   // neighbours in the profile. Among those, the pair whose middle is nearest the box centre wins.
   // Strong peaks first; faint peaks only if no strong pair exists (a faint outline edge).
@@ -387,7 +386,9 @@ export function findRowCorners(image, rough, options = {}) {
         const b = peaks[j];
         if (b.Yc - t.Yc < 12) continue;
         if (j > i + 1) break;
-        const dist = Math.abs((t.Yc + b.Yc) / 2 - centreY);
+        // Middle of the pair near the box centre, and each line near its box edge.
+        const dist =
+          Math.abs((t.Yc + b.Yc) / 2 - (Y0 + Y1) / 2) + Math.abs(t.Yc - Y0) + Math.abs(b.Yc - Y1);
         if (!pair || dist < pair.dist) pair = { t: t.Yc, b: b.Yc, dist };
       }
     }
