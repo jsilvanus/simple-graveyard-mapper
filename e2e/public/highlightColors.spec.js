@@ -1,3 +1,4 @@
+/* global document */
 import { expect, test } from '@playwright/test';
 import { closeOwnerPool } from '../helpers/db.js';
 import { seedPublishedMap } from '../helpers/publicSetup.js';
