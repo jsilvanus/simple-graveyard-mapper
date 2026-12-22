@@ -11,6 +11,7 @@ import { withTenant } from '../db/withTenant.js';
 import { HttpError } from '../middleware/errors.js';
 import { emptyMapSvg, inspectStored, rethrowSvgError } from '../maps/documents.js';
 import { MAX_ASSET_BYTES, MAX_SIGMA_BYTES, storeAsset, storeTileset } from '../maps/assets.js';
+import { removeMissingBackgroundRefs } from '../maps/backgroundCleanup.js';
 import {
   diffRefsWithMap,
   findVersion,
@@ -930,9 +931,64 @@ export function createMapRouter({ pool, storage }) {
         });
         return stored.tileset;
       });
-      res.status(201).json({ tileset });
+      const cleanup = await cleanUpMissingBackgrounds(req);
+      res.status(201).json({ tileset, cleanup });
     }),
   );
+
+  /**
+   * After a tileset upload: drop background references whose files are gone.
+   * Runs in its own transaction, after the upload has committed. Any failure
+   * is logged and reported, but never fails the upload.
+   */
+  async function cleanUpMissingBackgrounds(req) {
+    const tenantId = req.tenant.id;
+    const graveyardId = req.graveyard.id;
+    try {
+      const result = await withTenant(pool, tenantId, async (client) => {
+        const cleaned = await removeMissingBackgroundRefs(client, {
+          tenantId,
+          graveyardId,
+          userSub: req.user.sub,
+          storage,
+        });
+        if (cleaned.removed.length > 0) {
+          await record(client, {
+            tenantId,
+            graveyardId,
+            actorSub: req.user.sub,
+            action: 'background.cleanup',
+            target: req.params.graveyard,
+            after: {
+              removed: cleaned.removed.length,
+              refs: cleaned.removed.map((r) => ({ kind: r.kind, id: r.id })),
+              lock_version: cleaned.lock_version,
+            },
+          });
+        }
+        return cleaned;
+      });
+      if (result.removed.length > 0) {
+        publishMapEvent(tenantId, graveyardId, {
+          type: 'map-changed',
+          lock_version: result.lock_version,
+          updated_by: req.user.sub,
+          updated_by_name: req.user.name,
+          updated_by_picture_url: req.user.pictureUrl ?? null,
+          updated_at: new Date().toISOString(),
+        });
+      }
+      return {
+        removed: result.removed.length,
+        historyMissing: result.historyMissing,
+        skipped: false,
+      };
+    } catch (err) {
+      // Storage or database trouble: keep everything, report that the cleanup was skipped.
+      console.error('Background cleanup skipped:', err?.message ?? err);
+      return { removed: 0, historyMissing: { versions: [], drafts: [] }, skipped: true };
+    }
+  }
 
   router.get(
     `${base}/tilesets/:id`,
