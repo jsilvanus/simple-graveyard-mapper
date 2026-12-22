@@ -1,3 +1,4 @@
+import { publishedGraveLayout } from '../../shared/svg/graveShapes.js';
 import express, { Router } from 'express';
 import { uploadLimit } from '../middleware/uploadLimit.js';
 import { invalidateGraveyardMaps } from '../services/publicMapCache.js';
@@ -506,6 +507,7 @@ export function createMapRouter({ pool, storage }) {
       const body = parseBody(publishSchema, req.body);
       const published = await withTenant(pool, req.tenant.id, async (client) => {
         const result = await publishWorking(client, {
+          graveLayoutFn: publishedGraveLayout,
           tenantId: req.tenant.id,
           graveyardId: req.graveyard.id,
           userSub: req.user.sub,
@@ -612,6 +614,7 @@ export function createMapRouter({ pool, storage }) {
       const body = parseBody(publishDraftSchema, req.body);
       const published = await withTenant(pool, req.tenant.id, async (client) => {
         const result = await publishDraft(client, {
+          graveLayoutFn: publishedGraveLayout,
           tenantId: req.tenant.id,
           graveyardId: req.graveyard.id,
           userSub: req.user.sub,
@@ -800,6 +803,7 @@ export function createMapRouter({ pool, storage }) {
 
       const published = await withTenant(pool, req.tenant.id, async (client) => {
         const result = await publishWorking(client, {
+          graveLayoutFn: publishedGraveLayout,
           tenantId: req.tenant.id,
           graveyardId: req.graveyard.id,
           userSub: req.user.sub,

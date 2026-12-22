@@ -1,3 +1,4 @@
+import { GRAVE_SHAPE_LAYER } from './graveShapes.js';
 import { parse, serialize } from './parse.js';
 import { attr, walkElements } from './xml.js';
 import { addDerivedRoadSurfaces } from './roadGeometry.js';
@@ -8,6 +9,7 @@ import { addDerivedRoadSurfaces } from './roadGeometry.js';
  * - The `graves` layer is always removed, and so is any element with
  *   `data-kind="grave"` anywhere else.
  * - `data-grave` and `data-slot` are removed from every remaining element.
+ * - Grave shapes are always kept.
  * - Layers are kept only when named in `layers`. Without `layers`, every layer
  *   except `graves` (and `background`, see below) is kept.
  * - The `background` layer is kept only when `includeBackground` is true.
@@ -27,6 +29,9 @@ export function publicView(doc, { layers, includeBackground = false } = {}) {
     let keep;
     if (layer === 'graves') keep = false;
     else if (layer === 'background') keep = includeBackground;
+    // Grave shapes always go with the map: the stepped search needs them, and
+    // visitors do not pick them as a layer.
+    else if (layer === GRAVE_SHAPE_LAYER) keep = true;
     else keep = !layers || layers.includes(layer);
     if (!keep) root.removeChild(child);
   }
