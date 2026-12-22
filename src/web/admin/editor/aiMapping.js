@@ -13,13 +13,13 @@ import { findRowCorners } from '../core/cornerFinder.js';
 import { getPoints } from '../core/editOps.js';
 import { sectionAt } from '../core/lineOps.js';
 import {
+  chooseSuggestedRow,
   createSuggestedRowsCommand,
   keepFewerReasons,
+  measureRowPlans,
   overlapsExistingRow,
   reviewSuggestion,
-  measureSuggestedRow,
   roughQuad,
-  startAtFirstGrave,
   suggestionWidths,
 } from '../core/aiSuggestions.js';
 
@@ -976,9 +976,9 @@ export function createAiMapping(deps) {
         confident = Boolean(found.confident);
       }
     }
-    const oriented = startAtFirstGrave(corners, s.first_grave, angle);
+    // Overlap is a property of the polygon, not of which corner starts it, so the corners as found do.
     const doc = deps.doc();
-    if (overlapsExistingRow(doc, oriented.corners)) return 'onMap';
+    if (overlapsExistingRow(doc, corners)) return 'onMap';
 
     const candidate = {
       id: s.id,
@@ -987,8 +987,13 @@ export function createAiMapping(deps) {
       firstGrave: s.first_grave,
       aiRect,
       geo: geoOf(item),
-      corners: oriented.corners,
-      startKnown: oriented.known,
+      // The corners as found. Every start and axis is derived from these, never from each other.
+      baseCorners: corners.map((p) => ({ x: p.x, y: p.y })),
+      corners,
+      startKnown: false,
+      ends: null,
+      endsManual: false,
+      measured: null,
       cornerConfident: confident,
       adjusted: false,
       measuring: false,
@@ -996,10 +1001,6 @@ export function createAiMapping(deps) {
       section: sectionAt(doc, centre) ?? chosen?.label ?? null,
       label: s.label ?? '',
       adjusting: false,
-      cands: null,
-      outW: 0,
-      reversed: false,
-      dividerCount: null,
       count: null,
       widths: [],
       reasons: [],
@@ -1008,16 +1009,20 @@ export function createAiMapping(deps) {
     return candidate;
   }
 
-  /** Divider count and widths of the item's corners, then its review. */
+  /**
+   * Divider measuring of the item's base corners, along each axis the row can take (see
+   * measureRowPlans), then its review. Only the base corners are measured; the choice is made
+   * from these measurements in recount.
+   */
   async function measure(it) {
     it.measuring = true;
     try {
-      // Measured along the row's own direction, the one a stored row gets (see measureSuggestedRow).
-      const m = await measureSuggestedRow(it.corners, it.startKnown, deps.rowCandidates);
-      it.cands = m.cands;
-      it.outW = m.outW;
-      it.reversed = m.reversed;
-      it.dividerCount = m.dividerCount;
+      it.measured = await measureRowPlans(
+        it.baseCorners,
+        it.firstGrave,
+        it.angle,
+        deps.rowCandidates,
+      );
     } finally {
       it.measuring = false;
     }
@@ -1029,12 +1034,19 @@ export function createAiMapping(deps) {
    * numbers and the divider count; a count typed by the user only sets the count and the widths.
    */
   function recount(it) {
+    if (!it.measured) return;
+    // The axis follows the typed count, else the AI's (see chooseSuggestedRow).
+    const chosen = chooseSuggestedRow(it.measured, it.userCount ?? it.suggestion.graves ?? null);
+    it.corners = chosen.corners;
+    it.startKnown = chosen.startKnown;
+    it.ends = chosen.ends;
+    it.endsManual = chosen.endsManual;
     const review = reviewSuggestion({
       suggestion: { ...it.suggestion, rect: it.aiRect },
       // Until the corners are adjusted by hand, they are compared with the server's rectangle.
       corners: it.adjusted ? null : it.corners,
       cornerConfident: it.cornerConfident,
-      dividerCount: it.dividerCount,
+      dividerCount: chosen.dividerCount,
       labelTaken: labelTaken(it),
       hasSection: Boolean(it.section),
       startKnown: it.startKnown,
@@ -1045,7 +1057,7 @@ export function createAiMapping(deps) {
         ? review.reasons
         : review.reasons.filter((r) => !COUNT_REASONS.includes(r));
     it.count = it.userCount ?? review.count;
-    it.widths = suggestionWidths(it, it.count);
+    it.widths = suggestionWidths(chosen.measured, it.count);
   }
 
   /**
@@ -1080,6 +1092,8 @@ export function createAiMapping(deps) {
       graveCount: it.count,
       widths: it.widths,
       startKnown: it.startKnown,
+      ends: it.ends,
+      endsManual: it.endsManual,
     };
   }
 
@@ -1327,9 +1341,8 @@ export function createAiMapping(deps) {
 
   /** After a drag the orientation and the count are read again; accept waits for that. */
   async function finishAdjust(it) {
-    const o = startAtFirstGrave(it.corners, it.firstGrave, it.angle);
-    it.corners = o.corners;
-    it.startKnown = o.known;
+    // The dragged corners become the base the axes are derived from.
+    it.baseCorners = it.corners.map((p) => ({ x: p.x, y: p.y }));
     it.cornerConfident = true;
     it.adjusted = true;
     renderPanel();

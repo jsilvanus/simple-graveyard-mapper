@@ -93,37 +93,53 @@ export function roughQuad(rect, angleDeg) {
   return [at(-L / 2, -H / 2), at(L / 2, -H / 2), at(L / 2, H / 2), at(-L / 2, H / 2)];
 }
 
+/** Edge lengths of a quadrilateral: edge i runs from corner i to corner i + 1. */
+function edgeLengths(corners) {
+  return [0, 1, 2, 3].map((i) => dist(corners[i], corners[(i + 1) % 4]));
+}
+
+/**
+ * The pair of opposite sides a row runs along (its long direction), by the rule the rows always
+ * used: the longer pair when the row is clearly oblong, else the pair whose direction is closer
+ * to `angleDeg`. Pair 0 is edges 0 and 2; pair 1 is edges 1 and 3. The ends are the other pair.
+ *
+ * @param {{ x: number, y: number }[]} corners
+ * @param {number} [angleDeg]
+ * @returns {0 | 1}
+ */
+export function alongPairOf(corners, angleDeg = 0) {
+  const p = corners;
+  const e = edgeLengths(p);
+  const longPair = e[0] + e[2];
+  const shortPair = e[1] + e[3];
+  if (longPair >= OBLONG_RATIO * shortPair) return 0;
+  if (shortPair >= OBLONG_RATIO * longPair) return 1;
+  const wanted = Math.abs(Number(angleDeg) || 0);
+  const off0 = Math.abs(foldedAngle(p[1].x - p[0].x, p[1].y - p[0].y) - wanted);
+  const off1 = Math.abs(foldedAngle(p[2].x - p[1].x, p[2].y - p[1].y) - wanted);
+  return off0 <= off1 ? 0 : 1;
+}
+
 /**
  * Orders the corners so that p0 -> p1 runs along the row from the first grave's end to the last
  * grave, and p3 lies beside p0. Then edge 3 (p3-p0) is the start side and edge 1 (p1-p2) the end
  * side, which is what `data-start="3"` and `data-end="1"` store.
  *
- * The long axis is the longer pair of opposite sides. A row that is not clearly oblong (one or
- * two graves) takes its axis from `angleDeg`. The first grave must fit that axis: left or right
- * for a flat row, top or bottom for a steep one. Otherwise, or for `unknown`, the reading order
- * is kept and `known` is false.
+ * The axis is the pair of sides the row runs along (see alongPairOf). Pass `along` (0 or 1) to
+ * use a chosen axis instead of the rule. The first grave must fit that axis: left or right for a
+ * flat row, top or bottom for a steep one. Otherwise, or for `unknown`, the reading order is kept
+ * and `known` is false.
  *
  * @param {{ x: number, y: number }[]} corners
  * @param {'left'|'right'|'top'|'bottom'|'unknown'|null|undefined} firstGrave
  * @param {number} [angleDeg] tilt used to pick the axis of a near-square row
+ * @param {0 | 1 | null} [along] the chosen axis (pair of sides), or null for the rule
  * @returns {{ corners: { x: number, y: number }[], known: boolean }}
  */
-export function startAtFirstGrave(corners, firstGrave, angleDeg = 0) {
+export function startAtFirstGrave(corners, firstGrave, angleDeg = 0, along = null) {
   const p = corners.map(copy);
   const unchanged = { corners: p, known: false };
-  const e = [0, 1, 2, 3].map((i) => dist(p[i], p[(i + 1) % 4]));
-  const longPair = e[0] + e[2];
-  const shortPair = e[1] + e[3];
-  // Pair 0: edges 0 and 2 are the long sides. Pair 1: edges 1 and 3.
-  let pair;
-  if (longPair >= OBLONG_RATIO * shortPair) pair = 0;
-  else if (shortPair >= OBLONG_RATIO * longPair) pair = 1;
-  else {
-    const wanted = Math.abs(Number(angleDeg) || 0);
-    const off0 = Math.abs(foldedAngle(p[1].x - p[0].x, p[1].y - p[0].y) - wanted);
-    const off1 = Math.abs(foldedAngle(p[2].x - p[1].x, p[2].y - p[1].y) - wanted);
-    pair = off0 <= off1 ? 0 : 1;
-  }
+  const pair = along === 0 || along === 1 ? along : alongPairOf(p, angleDeg);
   const axisStart = p[pair];
   const axisEnd = p[(pair + 1) % 4];
   const flat = Math.abs(axisEnd.x - axisStart.x) >= Math.abs(axisEnd.y - axisStart.y);
@@ -337,21 +353,22 @@ function iouBelow(corners, rect) {
 /**
  * The start and end edges a suggested row is stored with, and its direction. Both
  * createSuggestedRowsCommand and the grave measuring use this, so the widths are measured
- * along the same direction the row gets. A known start is stored as start 3, end 1; otherwise
- * the ends come from the shape (chooseRowEnds), as createRowCommand stores them.
+ * along the same direction the row gets. `ends` (when given) is used exactly. Otherwise a known
+ * start is stored as start 3, end 1, and an unknown one from the shape (chooseRowEnds).
  *
  * `axis` runs from the middle of the start side to the middle of the end side, the same
  * direction detectGravesForRow uses for a stored row.
  *
  * @param {{ x: number, y: number }[]} corners
  * @param {boolean} [startKnown] false when the first grave was not found (default true)
+ * @param {{ start: number, end: number } | null} [ends] the edges to use, if already chosen
  * @returns {{ ends: { start: number, end: number }, axis: { x: number, y: number } }}
  */
-export function suggestedRowDirection(corners, startKnown = true) {
-  const ends = startKnown !== false ? { start: 3, end: 1 } : chooseRowEnds(corners);
-  const from = sideMidpoint(corners, ends.start);
-  const to = sideMidpoint(corners, ends.end);
-  return { ends, axis: { x: to.x - from.x, y: to.y - from.y } };
+export function suggestedRowDirection(corners, startKnown = true, ends = null) {
+  const used = ends ?? (startKnown !== false ? { start: 3, end: 1 } : chooseRowEnds(corners));
+  const from = sideMidpoint(corners, used.start);
+  const to = sideMidpoint(corners, used.end);
+  return { ends: used, axis: { x: to.x - from.x, y: to.y - from.y } };
 }
 
 /**
@@ -362,11 +379,12 @@ export function suggestedRowDirection(corners, startKnown = true) {
  * @param {{ x: number, y: number }[]} corners
  * @param {boolean} [startKnown]
  * @param {(corners: { x: number, y: number }[], axis: { x: number, y: number }) => Promise<any>} rowCandidates
+ * @param {{ start: number, end: number } | null} [ends] the stored ends to measure along
  * @returns {Promise<{ axis: { x: number, y: number }, cands: any[] | null, outW: number,
  *   reversed: boolean, dividerCount: number | null }>}
  */
-export async function measureSuggestedRow(corners, startKnown, rowCandidates) {
-  const { axis } = suggestedRowDirection(corners, startKnown);
+export async function measureSuggestedRow(corners, startKnown, rowCandidates, ends = null) {
+  const { axis } = suggestedRowDirection(corners, startKnown, ends);
   const rc = await rowCandidates(corners, axis);
   if (rc.reason) {
     return { axis, cands: null, outW: 0, reversed: false, dividerCount: null };
@@ -377,6 +395,151 @@ export async function measureSuggestedRow(corners, startKnown, rowCandidates) {
     outW: rc.frame.outW,
     reversed: runsAgainstAxis(rc.frame, axis),
     dividerCount: estimateGraveCount(rc.cands, rc.frame.outW),
+  };
+}
+
+/** Rows whose longer side is at most this many times the shorter one may run either way. */
+export const DEEP_ROW_MAX_RATIO = 2.5;
+
+/**
+ * How oblong a row is, from the mean lengths of its opposite sides: the ratio of the longer to
+ * the shorter pair, and the pair that is longer (0 or 1, as alongPairOf numbers them).
+ *
+ * @param {{ x: number, y: number }[]} corners
+ * @returns {{ ratio: number, longerPair: 0 | 1 }}
+ */
+export function rowAspect(corners) {
+  const e = edgeLengths(corners);
+  const pairA = (e[0] + e[2]) / 2;
+  const pairB = (e[1] + e[3]) / 2;
+  const long = Math.max(pairA, pairB);
+  const short = Math.min(pairA, pairB);
+  return { ratio: short > 0 ? long / short : Infinity, longerPair: pairA >= pairB ? 0 : 1 };
+}
+
+/**
+ * The row's length along an axis: the mean length of the pair of sides that run along it.
+ *
+ * @param {{ x: number, y: number }[]} corners
+ * @param {0 | 1} along
+ */
+function lengthAlong(corners, along) {
+  const e = edgeLengths(corners);
+  return (e[along] + e[(along + 2) % 4]) / 2;
+}
+
+/**
+ * One axis of a row: its corners (ordered for a known start, else as found), whether the first
+ * grave fits it, its ends, and the divider measuring along those ends.
+ *
+ * @param {{ x: number, y: number }[]} base corners as found, never changed here
+ * @param {string} firstGrave
+ * @param {number} angleDeg
+ * @param {0 | 1} along
+ * @param {(corners: any, axis: any) => Promise<any>} rowCandidates
+ */
+async function measureAxis(base, firstGrave, angleDeg, along, rowCandidates) {
+  const oriented = startAtFirstGrave(base, firstGrave, angleDeg, along);
+  // Unknown: the two ends of this axis, lower index first (as chooseRowEnds orders a quadrilateral).
+  const ends = oriented.known
+    ? { start: 3, end: 1 }
+    : {
+        start: Math.min((along + 1) % 4, (along + 3) % 4),
+        end: Math.max((along + 1) % 4, (along + 3) % 4),
+      };
+  const measured = await measureSuggestedRow(oriented.corners, oriented.known, rowCandidates, ends);
+  return { along, corners: oriented.corners, known: oriented.known, ends, measured };
+}
+
+/**
+ * Measures a suggested row before any count is known. A row that is not deep (its longer side at
+ * most DEEP_ROW_MAX_RATIO times the shorter) is measured along both axes, so the count (typed
+ * later, or from the AI) can choose one; the rule's own axis is measured the same way. A row
+ * that is clearly oblong is measured along the rule's axis only, as before.
+ *
+ * `rowCandidates(corners, axis)` is the editor's divider detection. Two calls at most. The result
+ * is kept on the item and chosen from in chooseSuggestedRow, which is synchronous.
+ *
+ * @param {{ x: number, y: number }[]} baseCorners corners as found (the start is not applied)
+ * @param {string} firstGrave
+ * @param {number} angleDeg
+ * @param {(corners: any, axis: any) => Promise<any>} rowCandidates
+ * @returns {Promise<{ baseCorners: any, dual: boolean, today: 0 | 1,
+ *   plans: Partial<Record<0 | 1, any>> }>}
+ */
+export async function measureRowPlans(baseCorners, firstGrave, angleDeg, rowCandidates) {
+  const base = baseCorners.map(copy);
+  const { ratio } = rowAspect(base);
+  const dual = ratio <= DEEP_ROW_MAX_RATIO;
+  const today = alongPairOf(base, angleDeg);
+  const plans = {};
+  const axes = dual ? [0, 1] : [today];
+  for (const along of axes) {
+    plans[along] = await measureAxis(base, firstGrave, angleDeg, along, rowCandidates);
+  }
+  return { baseCorners: base, dual, today, plans };
+}
+
+/**
+ * Chooses the axis of a measured row and the start from the count: the typed count, else the
+ * AI's. Synchronous, so typing a count only re-reads the stored measurements.
+ *
+ * - Not deep, or a count of 1: the rule's axis, as before (`counted` false).
+ * - No count: the rule's axis, with the start unknown (`counted` true, `forceUnknown`).
+ * - A count of 2 or more: the one axis whose divider count equals it. If both do, the axis the
+ *   first grave fits, else the longer one. If neither does, the rule's axis with the start unknown.
+ *
+ * Reasons and widths follow the chosen axis' own measurement. A stored start is `ends` exactly:
+ * the known start (3 and 1) or, when unknown and counted, the two ends of the chosen axis with
+ * `endsManual` (the shape would otherwise pick the short sides again).
+ *
+ * @param {Awaited<ReturnType<typeof measureRowPlans>>} measured
+ * @param {number | null} count the typed count, else the AI's count, else null
+ * @returns {{ axis: 0 | 1, corners: { x: number, y: number }[], startKnown: boolean,
+ *   ends: { start: number, end: number }, endsManual: boolean, dividerCount: number | null,
+ *   measured: any }}
+ */
+export function chooseSuggestedRow(measured, count) {
+  const { plans, dual, today, baseCorners } = measured;
+  let axis = today;
+  let counted = false;
+  let forceUnknown = false;
+  if (dual && count === null) {
+    counted = true;
+    forceUnknown = true;
+  } else if (dual && count >= 2) {
+    counted = true;
+    const options = [0, 1].map((a) => ({
+      along: a,
+      dividerCount: plans[a].measured.dividerCount,
+      fits: plans[a].known,
+      length: lengthAlong(baseCorners, a),
+    }));
+    const matches = options.filter((o) => o.dividerCount === count);
+    if (matches.length === 1) axis = matches[0].along;
+    else if (matches.length === 2) {
+      const fitting = matches.filter((o) => o.fits);
+      const pick =
+        fitting.length === 1
+          ? fitting[0]
+          : matches[0].length === matches[1].length
+            ? matches.find((o) => o.along === today)
+            : matches.reduce((best, o) => (o.length > best.length ? o : best));
+      axis = pick.along;
+    } else {
+      forceUnknown = true;
+    }
+  }
+  const plan = plans[axis];
+  const startKnown = plan.known && !forceUnknown;
+  return {
+    axis,
+    corners: plan.corners,
+    startKnown,
+    ends: plan.ends,
+    endsManual: startKnown || counted,
+    dividerCount: plan.measured.dividerCount,
+    measured: plan.measured,
   };
 }
 
@@ -441,10 +604,11 @@ export function createSuggestedRowsCommand(doc, rows) {
     if (row.widths && row.widths.length > 0) {
       attrs['data-grave-widths'] = row.widths.map(String).join(',');
     }
-    const { ends } = suggestedRowDirection(row.corners, row.startKnown);
+    // The ends the row was measured along, when given; otherwise the ones its start implies.
+    const { ends } = suggestedRowDirection(row.corners, row.startKnown, row.ends ?? null);
     attrs['data-start'] = String(ends.start);
     attrs['data-end'] = String(ends.end);
-    if (row.startKnown !== false) attrs['data-ends'] = 'manual';
+    if (row.endsManual ?? row.startKnown !== false) attrs['data-ends'] = 'manual';
     return { command, id: command.id, attrs };
   });
 
