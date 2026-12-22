@@ -208,8 +208,29 @@ const items = (page) => page.locator('[data-ai-item]');
 
 async function shot(page, name) {
   mkdirSync(SHOTS, { recursive: true });
-  await page.screenshot({ path: `${SHOTS}/${name}.png`, fullPage: false });
+  // The Active Users box is hidden in the picture only; the app itself is unchanged.
+  await page.screenshot({
+    path: `${SHOTS}/${name}.png`,
+    fullPage: false,
+    style: '.collaborative-indicator { visibility: hidden !important; }',
+  });
 }
+
+/**
+ * The panel's text never shows a JavaScript null or undefined. Plain substrings, not word
+ * boundaries: "null" printed next to a capital letter (as in "nullKäynnistä") is still a leak.
+ */
+async function expectNoRawValues(page) {
+  const text = await page.locator('.ai-panel').textContent();
+  expect(text).not.toContain('null');
+  expect(text).not.toContain('undefined');
+}
+
+/** The Finnish reason for a count that differs from the dividers. */
+const COUNT_DIFFERS = 'Tekoälyn määrä ja viivojen määrä eroavat.';
+
+/** One suggestion whose AI count (18) differs from the 20 dividers; its numbers agree with 18. */
+const COUNT_OFF = { ...GOOD, id: 'r3', graves: 18, number_high: 18 };
 
 test.describe.serial('editor: AI row suggestions', () => {
   test.beforeAll(async () => {
@@ -381,6 +402,69 @@ test.describe.serial('editor: AI row suggestions', () => {
     await page.getByRole('button', { name: 'Ehdota rivejä tekoälyllä', exact: true }).click();
     await expect(page.getByText('Käsitellään kuvia: 0 / 1')).toBeVisible();
     await expect(page.getByRole('button', { name: 'Peru ajo', exact: true })).toBeVisible();
+  });
+
+  test('the panel never shows null or undefined in its views', async ({ page }) => {
+    await loginAs(page, 'dev-admin');
+    await publishFixture(page);
+    const state = {
+      enabled: true,
+      running: false,
+      run: runOf({ status: 'running', crops_done: 0, crops_total: 1 }),
+    };
+    await fakeAi(page, state);
+    await page.goto(MAP);
+    await page.waitForSelector('[data-role="bg"]');
+
+    await page.getByRole('button', { name: 'Ehdota rivejä tekoälyllä', exact: true }).click();
+    await expect(page.getByRole('button', { name: 'Laske arvio', exact: true })).toBeVisible();
+    await expectNoRawValues(page);
+
+    await drawArea(page);
+    await page.getByRole('button', { name: 'Laske arvio', exact: true }).click();
+    await expect(page.getByText('Lähetettäviä kuvia')).toBeVisible();
+    await expectNoRawValues(page);
+
+    await page.getByRole('button', { name: 'Käynnistä', exact: true }).click();
+    await expect(page.getByText('Käsitellään kuvia: 0 / 1')).toBeVisible();
+    await expectNoRawValues(page);
+
+    state.run = runOf({});
+    await expect(items(page)).toHaveCount(2, { timeout: 15_000 });
+    await expectNoRawValues(page);
+  });
+
+  test('a count that differs from the dividers is marked until a count is typed', async ({
+    page,
+  }) => {
+    await loginAs(page, 'dev-admin');
+    await publishFixture(page);
+    await fakeAi(page, { enabled: true, running: false, run: runOf({ suggestions: [COUNT_OFF] }) });
+    await page.goto(MAP);
+    await page.waitForSelector('[data-role="bg"]');
+    await runToResults(page);
+
+    const row = items(page).nth(0);
+    await expect(items(page)).toHaveCount(1);
+    await expect(row).toHaveClass(/is-check/);
+    await expect(row).toContainText(COUNT_DIFFERS);
+    const accept = page.getByRole('button', { name: /Hyväksy kaikki, joissa ei ole huomautuksia/ });
+    await expect(accept).toHaveText('Hyväksy kaikki, joissa ei ole huomautuksia (0)');
+
+    // A typed count confirms the count: the reason goes, and the row is offered by "accept all".
+    const count = row.locator('input[type="number"]');
+    await count.fill('20');
+    await count.press('Tab');
+    await expect(row).toHaveClass(/is-ok/);
+    await expect(row).not.toContainText(COUNT_DIFFERS);
+    await expect(accept).toHaveText('Hyväksy kaikki, joissa ei ole huomautuksia (1)');
+
+    // Emptying the field gives the count back to the reading, and the reason returns.
+    await count.fill('');
+    await count.press('Tab');
+    await expect(row).toHaveClass(/is-check/);
+    await expect(row).toContainText(COUNT_DIFFERS);
+    await expect(accept).toHaveText('Hyväksy kaikki, joissa ei ole huomautuksia (0)');
   });
 
   for (const [name, size] of [

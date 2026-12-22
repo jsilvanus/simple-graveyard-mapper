@@ -29,6 +29,8 @@ const POLL_MAX_MS = 10000;
 const MAX_PATCH_HALF_BG_PX = 900;
 /** The server's minimum side for an area, in background pixels. */
 const MIN_AREA_BG_PX = 100;
+/** Review reasons that a count typed by a person settles. */
+const COUNT_REASONS = ['count_differs', 'count_unread', 'numbers_differ'];
 const DRAG_SLOP_MOUSE = 6;
 const DRAG_SLOP_TOUCH = 12;
 const SVG_NS = 'http://www.w3.org/2000/svg';
@@ -331,7 +333,8 @@ export function createAiMapping(deps) {
     else if (view === 'processing') body.push(...processingView());
     else body.push(...resultsView());
     if (message) body.push(h('p', { class: 'ai-message', role: 'status', text: message }));
-    panel.replaceChildren(...body);
+    // replaceChildren turns null, undefined and false into the text "null" etc., so only nodes go in.
+    panel.replaceChildren(...body.filter((node) => node instanceof Node));
     panel.scrollTop = scroll;
     if (focusKey) {
       const node = panel.querySelector(`[data-focus-key="${CSS.escape(focusKey)}"]`);
@@ -1038,7 +1041,11 @@ export function createAiMapping(deps) {
       hasSection: Boolean(it.section),
       startKnown: it.startKnown,
     });
-    it.reasons = review.reasons;
+    // A count typed by a person has been confirmed: the reasons about the count no longer apply.
+    it.reasons =
+      it.userCount === null
+        ? review.reasons
+        : review.reasons.filter((r) => !COUNT_REASONS.includes(r));
     it.count = it.userCount ?? review.count;
     it.widths =
       it.count && it.cands
