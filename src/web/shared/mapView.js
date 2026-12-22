@@ -156,8 +156,12 @@ export function normalizeHighlight(value) {
  * @returns {Element[]}
  */
 export function findTargets(svg, target) {
+  // Grave shapes carry section and line too, but they are not rows: a row's
+  // highlight must not pick them up.
   const named = Array.from(svg.querySelectorAll('[data-section]')).filter(
-    (node) => node.getAttribute('data-section') === target.section,
+    (node) =>
+      node.getAttribute('data-section') === target.section &&
+      node.getAttribute('data-kind') !== 'grave-shape',
   );
   if (target.line !== undefined) {
     return named.filter((node) => node.getAttribute('data-line') === target.line);
