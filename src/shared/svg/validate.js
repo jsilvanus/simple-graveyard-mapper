@@ -177,7 +177,12 @@ export function validate(doc) {
   for (const [key, ids] of displayLabels) {
     if (ids.length < 2) continue;
     const [section, label] = key.split('\u0000');
-    warn('duplicate-line-number', `duplicate row number "${label}" in section ${section}`, ids[1]);
+    warnings.push({
+      rule: 'duplicate-line-number',
+      id: ids[1],
+      ids,
+      message: `duplicate row number "${label}" in section ${section}`,
+    });
   }
 
   // Rule 5: line geometry, edge indices and grave counts.

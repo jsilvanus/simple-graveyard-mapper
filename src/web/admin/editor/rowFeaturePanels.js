@@ -31,6 +31,18 @@ import { convertToPolygonTypeCommand, convertToPolylineTypeCommand } from '../co
 import { serializeRoadProfile } from '../core/roadGeometry.js';
 import { moveAvailability, reorderPlan } from './photoOrder.js';
 import { walkElements } from '../../../shared/svg/xml.js';
+
+/** An id for a new road that no element in the document already uses. */
+function uniqueRoadId(doc, base) {
+  const taken = new Set();
+  for (const el of walkElements(doc.documentElement)) {
+    const id = el.getAttribute('id');
+    if (id) taken.add(id);
+  }
+  let candidate = base;
+  for (let n = 2; taken.has(candidate); n += 1) candidate = `${base}-${n}`;
+  return candidate;
+}
 import {
   browserStorage,
   collectRowPieces,
@@ -55,13 +67,20 @@ export function findLayerByName(doc, layerName) {
 
 export function getNextRoadId(doc, kind = 'road') {
   const layerName = kind === 'pathway' ? 'pathways' : 'roads';
+  const prefix = kind === 'pathway' ? 'p-' : 'r-';
   const roadLayer = findLayerByName(doc, layerName);
   let maxId = 0;
   if (!roadLayer) return 1;
-  for (const el of walkElements(roadLayer)) {
-    if (el === roadLayer) continue;
+  // Scan the whole document, not only this layer: an element elsewhere may
+  // already own the id "r-N", and a second element with that id is rule 3.
+  for (const el of walkElements(doc.documentElement)) {
     const id = Number(el.getAttribute('data-id'));
     if (Number.isInteger(id) && id > maxId) maxId = id;
+    const ref = el.getAttribute('id') ?? '';
+    if (ref.startsWith(prefix) && /^\d+$/.test(ref.slice(prefix.length))) {
+      const n = Number(ref.slice(prefix.length));
+      if (n > maxId) maxId = n;
+    }
   }
   return maxId + 1;
 }
@@ -1138,7 +1157,7 @@ export function createRowFeaturePanels(deps) {
 
         if (!node) {
           node = target.createElementNS(SVG_NAMESPACE, 'path');
-          node.setAttribute('id', id_str);
+          node.setAttribute('id', uniqueRoadId(target, id_str));
           node.setAttribute('data-kind', kind);
           node.setAttribute('data-id', String(id));
           if (name) {

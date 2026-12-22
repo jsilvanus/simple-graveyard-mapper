@@ -4406,19 +4406,55 @@ export function mountEditor(container, ctx) {
     }
     const allWarnings = [...warnings, ...overlapWarnings];
     if (errors.length + allWarnings.length === 0) return el('p', { text: t('validationNone') });
-    const item = (issue, kind) =>
-      el('li', { class: kind }, [
-        el('button', {
-          type: 'button',
-          class: 'linkish',
-          text: `${kind === 'error' ? '⛔' : '⚠'} ${issue.message}`,
-          onclick: () => selectById(issue.id),
-        }),
-      ]);
+    const item = (issue, kind) => {
+      const ids = Array.isArray(issue.ids) ? issue.ids : issue.id ? [issue.id] : [];
+      const label = `${kind === 'error' ? '⛔' : '⚠'} ${issue.message}`;
+      const focus = el('button', {
+        type: 'button',
+        class: 'linkish',
+        text: label,
+        disabled: ids.length ? undefined : '',
+        title: ids.length ? undefined : t('validationNoShape'),
+        onclick: () => {
+          // A duplicate pair shows both rows: the first is selected, the second is named.
+          selectById(ids[0]);
+          if (ids.length > 1) showBanner(ids.map((x) => `#${x}`).join(', '));
+        },
+      });
+      const buttons = [focus];
+      const removable = ids[0] && resolve(doc, ids[0]) && kind === 'error' && canWrite;
+      if (removable && !isGroupWithShapes(resolve(doc, ids[0]))) {
+        buttons.push(
+          el('button', {
+            type: 'button',
+            class: 'danger',
+            text: t('validationRemove'),
+            title: t('validationRemoveHint'),
+            onclick: () => {
+              // Highlight first so the person sees what goes; Undo brings it back.
+              selectById(ids[0]);
+              const node = resolve(doc, ids[0]);
+              if (!node) return;
+              commit(removeElementCommand(doc, ids[0]));
+              showBanner(t('validationRemoved', { id: ids[0] }));
+              state.selection = null;
+              render();
+              renderPanels();
+            },
+          }),
+        );
+      }
+      return el('li', { class: kind }, buttons);
+    };
     return el('ul', { class: 'issues' }, [
       ...errors.map((i) => item(i, 'error')),
       ...allWarnings.map((i) => item(i, 'warning')),
     ]);
+  }
+
+  /** A group that still holds drawn shapes must not be removed from the check page. */
+  function isGroupWithShapes(node) {
+    return node?.nodeName === 'g' && [...node.childNodes].some((c) => c.nodeType === 1);
   }
 
   function selectById(id) {
