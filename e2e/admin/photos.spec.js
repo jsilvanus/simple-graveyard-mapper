@@ -58,8 +58,11 @@ test.describe.serial('editor: photo order in the feature panel (P11)', () => {
     await page.goto(MAP);
     const canvas = page.locator('svg.canvas');
     await expect(canvas).toBeVisible();
-    const box = await canvas.boundingBox();
-    await page.mouse.click(box.x + box.width * 0.85, box.y + box.height * 0.2);
+    // Wait for the church to be drawn, then click the shape itself. A click at a fixed
+    // spot of the canvas raced the first render of the map.
+    const church = canvas.locator(`[data-feature="${feature.id}"]`);
+    await expect(church).toBeVisible();
+    await church.click();
 
     const photos = page.locator('ul.photos li');
     await expect(photos).toHaveCount(2);
