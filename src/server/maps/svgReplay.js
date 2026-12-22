@@ -84,7 +84,8 @@ function geometryToAttributes(elementType, geometry) {
     }
 
     case 'g': {
-      if (geometry.transform !== undefined) attrs.transform = geometry.transform;
+      // An empty transform is no transform: never write transform="" into the drawing.
+      if (geometry.transform) attrs.transform = geometry.transform;
       break;
     }
 

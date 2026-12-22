@@ -83,6 +83,7 @@ export function createAutosave({
         const result = await save(version);
         version = result.lock_version;
         savedGeneration = startGeneration;
+        lastError = null;
         if (generation !== savedGeneration) {
           set('dirty');
           schedule();
@@ -154,6 +155,10 @@ export function createAutosave({
       cancelTimer();
     },
 
+    /** The error from the last failed save, or null after a save succeeds. */
+    get lastError() {
+      return lastError;
+    },
     get status() {
       return status;
     },

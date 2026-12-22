@@ -1011,6 +1011,9 @@ export async function saveWorkingWithDiff(
     } else {
       mergedSvg = serverWorking.svg;
     }
+    // The merge replays edit-log entries, which can bring back attributes the
+    // save path had already repaired, so the merged text is checked again.
+    mergedSvg = prepareSvg(mergedSvg).text;
   }
 
   let lockVersion;
