@@ -17,6 +17,7 @@
 
 const SEGMENTS = 8;
 const MIN_SHARE = 0.45;
+const PEAK_SHARE = 0.35;
 const RMS_OK = 1.0;
 const CONFIDENT = 0.6;
 
@@ -73,6 +74,7 @@ function intersect(a, b) {
 /** Least-squares line t -> v with outliers removed. */
 function fitLine(points, minShare) {
   let kept = points.filter((p) => p.share >= minShare);
+  if (kept.length < 2 && minShare > PEAK_SHARE) return fitLine(points, PEAK_SHARE);
   let fit = null;
   for (let pass = 0; pass < 3; pass++) {
     if (kept.length < 2) return { a: 0, b: 0, rms: Infinity, kept, ok: false };
@@ -362,26 +364,34 @@ export function findRowCorners(image, rough, options = {}) {
     }
     profile.push({ Yc, share: n ? sum / n : 0 });
   }
-  const peaks = [];
-  for (let i = 1; i < profile.length - 1; i++) {
-    const p = profile[i];
-    if (p.share >= minShare && p.share >= profile[i - 1].share && p.share >= profile[i + 1].share) {
-      peaks.push(p);
-    }
-  }
   const centreY = (Y0 + Y1) / 2;
   // Adjacent peaks only: no other strong line between the pair, so a row's top and bottom are
   // neighbours in the profile. Among those, the pair whose middle is nearest the box centre wins.
+  // Strong peaks first; faint peaks only if no strong pair exists (a faint outline edge).
   let pair = null;
-  for (let i = 0; i < peaks.length; i++) {
-    for (let j = i + 1; j < peaks.length; j++) {
-      const t = peaks[i];
-      const b = peaks[j];
-      if (b.Yc - t.Yc < 12) continue;
-      if (j > i + 1) break;
-      const dist = Math.abs((t.Yc + b.Yc) / 2 - centreY);
-      if (!pair || dist < pair.dist) pair = { t: t.Yc, b: b.Yc, dist };
+  for (const threshold of [MIN_SHARE, PEAK_SHARE]) {
+    const peaks = [];
+    for (let i = 1; i < profile.length - 1; i++) {
+      const p = profile[i];
+      if (
+        p.share >= threshold &&
+        p.share >= profile[i - 1].share &&
+        p.share >= profile[i + 1].share
+      ) {
+        peaks.push(p);
+      }
     }
+    for (let i = 0; i < peaks.length; i++) {
+      for (let j = i + 1; j < peaks.length; j++) {
+        const t = peaks[i];
+        const b = peaks[j];
+        if (b.Yc - t.Yc < 12) continue;
+        if (j > i + 1) break;
+        const dist = Math.abs((t.Yc + b.Yc) / 2 - centreY);
+        if (!pair || dist < pair.dist) pair = { t: t.Yc, b: b.Yc, dist };
+      }
+    }
+    if (pair) break;
   }
   if (!pair) return fail('no pair of horizontal lines inside the box');
   const topFit = fitLine(horizontal(pair.t, 3), minShare);
