@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { after, before, describe, it } from 'node:test';
 import sharp from 'sharp';
 import { createStorage } from '../../src/server/storage/index.js';
@@ -9,8 +9,12 @@ import { cookieFor, makeTenant, startApp, suffix } from './auth-harness.js';
 
 const FAKE_KEY = 'sk-ant-integration-fake-000000000000';
 const ROW = {
-  box: [20, 20, 200, 40],
-  angle_deg: 0,
+  corners: [
+    [20, 20],
+    [200, 20],
+    [200, 40],
+    [20, 40],
+  ],
   graves: 5,
   label: 'II 1',
   number_low: 1,
@@ -114,6 +118,25 @@ describe('AI mapping API', () => {
        VALUES ($1, $2, 'background', $3, 'image/png', $4, $5, $6, $7, 'tester')
        RETURNING id`,
       [tenant.tenant.id, north.id, key, buffer.length, sha, width, height],
+    );
+    return rows[0].id;
+  }
+
+  /** An asset row for a background whose file is not in storage. @returns {Promise<string>} asset id */
+  async function addMissingBackground(width, height) {
+    const { rows } = await owner.query(
+      `INSERT INTO assets (tenant_id, graveyard_id, kind, storage_key, mime, bytes, sha256,
+                           width, height, created_by)
+       VALUES ($1, $2, 'background', $3, 'image/png', 1, $4, $5, $6, 'tester')
+       RETURNING id`,
+      [
+        tenant.tenant.id,
+        north.id,
+        `${tenant.tenant.id}/${north.id}/missing-${randomUUID()}`,
+        createHash('sha256').update(randomUUID()).digest('hex'),
+        width,
+        height,
+      ],
     );
     return rows[0].id;
   }
@@ -238,7 +261,9 @@ describe('AI mapping API', () => {
       assert.equal(run.error_code, null);
       assert.equal(run.suggestions.length, 1);
       assert.equal(run.suggestions[0].id, 'r1');
-      assert.equal(run.suggestions[0].rect.x0, 20);
+      assert.deepEqual(run.suggestions[0].corners, ROW.corners);
+      assert.equal(run.suggestions[0].angle_deg, 0);
+      assert.equal(run.suggestions[0].rect, undefined);
       assert.ok(run.cost_usd > 0);
       assert.equal(run.estimated_usd, EXPECTED_ONE_CROP_USD);
     });
@@ -447,6 +472,18 @@ describe('AI mapping API', () => {
       assert.equal(run.status, 'failed');
       assert.equal(run.error_code, 'unavailable');
       reader.state = { ...reader.state, error: null };
+    });
+
+    it('fails the run with background_missing when a map image file is gone, and sends nothing for it', async () => {
+      const missing = await addMissingBackground(300, 300);
+      const before = reader.calls;
+      const res = await call('POST', `${base()}/runs`, cookies.mapper, area(missing));
+      assert.equal(res.status, 201);
+      const run = await waitForRun(res.body.run.id);
+      assert.equal(run.status, 'failed');
+      assert.equal(run.error_code, 'background_missing');
+      assert.equal(run.cost_usd, 0);
+      assert.equal(reader.calls, before, 'no request to the model for the crop');
     });
 
     it('stops at an authentication error', async () => {

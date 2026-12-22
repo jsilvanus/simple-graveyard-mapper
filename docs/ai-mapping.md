@@ -24,7 +24,7 @@ shown, and the mapper decides what to keep.
 | Right `map` on the graveyard       | `403`                              |
 | Server key `ANTHROPIC_API_KEY`     | `503`, "not set up on this server" |
 
-The switch is a parish setting (admin page "AI-kartoitus", or `PATCH
+The switch is a parish setting (admin page "Tekoälykartoitus", or `PATCH
 /t/:tenant/settings`). It is not part of the public TDM notice.
 
 ## Costs and limits
@@ -54,16 +54,30 @@ date written there, with the source URL). `AI_PRICE_INPUT_USD` and
 ## Runs
 
 A run is started by `POST` and worked in the server process after the response.
-Two crops are sent at a time. Each crop's rows are merged with the rows of the
-neighbouring crops (`src/server/ai/merge.js`). Two sightings are one row when
-their angles differ by at most 10 degrees, they share at least 60 % of the
-smaller box (10 % when both are cut off by their crops), and the centre of one
-lies on the line through the centre of the other along their mean angle, within
-half the thinner of the two rows. The thickness of a row comes from its box and
-tilt. Two cut-off pieces of one row are joined into one row, whose count is
-unknown (`graves` is null).
+Two crops are sent at a time. Each row is four corners (`corners`: `[x, y]` pairs
+in pixels of its crop, around the row in either order), so a leaning row is
+described by its own lines, not an upright box. A row is kept when its corners
+lie inside the crop (a corner up to 5 px outside is clamped; further out the row
+is dropped), it is a convex quadrilateral (a self-crossing input is sorted first),
+and its thickness, the thinner of its mean short side and the distance between its
+long sides, is at least 8 px. A dropped row is reported with a reason (`outside_image`,
+`not_a_quad`, `not_convex`, `too_thin`, `count_invalid`, `too_many`).
+
+Each crop's rows are merged with the rows of the neighbouring crops
+(`src/server/ai/merge.js`). Two sightings are one row when their tilts differ by
+at most 10 degrees, the convex overlap of the two quadrilaterals is at least 60 %
+of the smaller (10 % when both are cut off by their crops), and the centre of one
+lies on the line through the centre of the other along their mean tilt, within
+half the thinner of the two rows. Two parallel rows that share a long side are
+never one row. Two cut-off pieces of one row are joined into one row that keeps
+each outer piece's far end, so it follows the lean of both; three pieces join too.
+The join's count is unknown (`graves` is null).
 
 - `auth` or `rejected` from the provider stops the run as `failed`.
+- A map image whose file is not in storage (a tile the crop meets has no stored file)
+  stops the run as `failed` with `background_missing`. No request is sent for that crop
+  and no cost is booked; rows from the crops before are kept. The editor shows a message
+  that the map image file is missing.
 - Other errors and model refusals or truncations skip that crop. If every crop is
   skipped, the run is `failed` with the last code.
 - A run that is not updated for 10 minutes (the process stopped) is set to
@@ -72,8 +86,101 @@ unknown (`graves` is null).
   crop is sent. Requests already sent are not aborted: they finish, and their
   tokens and cost are added to the run, while its suggestions and count do not
   change.
+
+## Outline of a suggested row
+
+The editor draws each suggestion from the four corners the server or agent sent.
+This outline is the default and is what the mapper gets for every suggestion, from
+the server or from an agent. The corner finder's corners are used only when the
+finder is confident and each corner is within `max(6, min(15, 0.2 × row thickness))`
+background pixels of the rough corner in the same place. Otherwise the rough outline
+is kept. `Adjust corners` works as before. (`chooseOutline` in
+`src/web/admin/core/aiSuggestions.js`, which says whether the outline is `ai` or `finder`.)
+
+No corner is certain, so every suggestion card has a neutral line: "Tarkista kulmat
+kartalta." (check the corners on the map). When the corners came from the finder and
+have not been dragged by the person, the line says they were fitted to the lines in the
+image. A row without remarks shows no mark and no "ready" badge. The button that accepts
+the rows without remarks is shown only when there are some, and it says the person has
+checked the corners: "Olen tarkistanut kulmat: hyväksy rivit, joissa ei ole huomautuksia".
+The magic wand's corners are always proposed with the banner "Kulmat ovat ehdotus.
+Tarkista ne ennen tallennusta." The finder's `confident` value is an internal score, not
+a measure of accuracy: on 49 hand-drawn rows only 4 of 12 confident results were within
+10 px.
+
 - Suggestions are emptied after 90 days by the daily retention job. The run and
   its cost stay, so the monthly limit still counts them.
+
+## With Claude Code or another agent
+
+A run can also be given to an agent: Claude Code, or another agent with a shell
+that can view images. It needs no key on the server, no sign-in and no installed
+connector. The admin gets one text and gives it to the agent.
+
+1. The mapper chooses a section or draws an area and presses "Give to Claude
+   Code" (`POST .../ai-mapping/agent-runs`). The server plans the crops as for a
+   server run (at most 200 crops) and returns the text once.
+2. The agent works through the run with four calls under `/api/agent/t/:tenant/g/:graveyard/runs/:id`:
+   the run's status, one crop image (PNG), the known rows that meet the crop, and
+   its answer (`PUT .../crops/:n`). The answer is checked as for a server run.
+   A blank crop is answered by the server with `204` and no rows.
+   When a map image of the crop is missing from storage the server answers `409` with
+   `details.code` `background_missing`. The crop is not recorded and the run stays open:
+   the agent stops and tells the person, who can cancel the run.
+3. When every crop has an answer the run is `done` and the suggestions are shown for
+   review. The agent never changes the map. The key stays valid until it expires, so a
+   lost reply to the last answer can be checked: `GET` the run says `finished: true`,
+   and every other call gets `409`.
+
+### In the editor
+
+- The tool button shows when the parish has the switch on. "Estimate" and the server run show only when the server has a key. "Give to Claude Code" is the primary action when it does not.
+- After "Give to Claude Code" the panel shows the text read-only, with "Copy" (the clipboard, or the field selected when the clipboard is refused), three short steps, the progress "{done} / {total} images read" and the time the text is valid until. The text is kept in memory only: after a reload the panel shows the progress and "New text" (a new key; the old text stops working at once). "Cancel" ends the run and keeps what was found.
+- An agent run is polled every 5 seconds, every 15 seconds after 10 minutes, and not while the tab is hidden. When it ends, the suggestions open as for a server run.
+- Known rows are the rows of the map inside the area, in background pixels, with their section and printed label only. A label that does not look like a row number, and a section label over 20 characters, is not sent.
+- "Earlier suggestions" lists this graveyard's ended runs of the last 30 days that have suggestions. Opening one uses the whole map and needs the same background.
+
+### What leaves the server, and to whom
+
+- The agent's own provider receives the crop images and the text, through the
+  agent's own account: the agent app of the person who pastes the text (for
+  example Claude Code). Sigma sends nothing to a model for an agent run. Its
+  provider and retention terms apply to that account, not to Sigma.
+- The text carries the run's address and key. The known rows are sent to the
+  agent in the crop's pixels, with section and label only, never names.
+- The printed names on the map are part of the images and go to the agent with
+  them. The admin page asks the mapper to check the map first.
+
+### The key
+
+- One key per run, of the form `sgm_` and 32 random bytes. Only its SHA-256 is
+  stored. It is shown once in the text, is never in a URL, a log, the audit or an
+  error, and is compared in constant time.
+- It is valid for 24 hours. A new key and text for a running run (`POST
+.../runs/:id/agent-key`) replace the old key at once; use this for a lost text.
+- Cancel ends the run and its key, and keeps the suggestions found. When the key
+  expires the run is `stopped` with `agent_expired` if some crop was answered, and
+  `failed` with the same code when none was. Its suggestions are kept.
+- Every agent request is refused with the same `401` (wrong or old key, another
+  run, graveyard or tenant, a cancelled run, switch off, or expiry). The agent
+  routes read no cookie, allow no cross-origin use, send `Cache-Control: no-store`
+  and allow 120 requests a minute per address. They are mounted before the site
+  password gate: the key the run was made with is the check, and a gated site still
+  answers a valid key.
+- Agent runs are counted in the audit as `ai.mapping.start` (with
+  `executor: 'agent'`) and `ai.mapping.finish`; a new key is `ai.mapping.agent_key`.
+  The audit is written under the person who created the run.
+
+### Gates
+
+| Gate                                       | Refusal                              |
+| ------------------------------------------ | ------------------------------------ |
+| Tenant switch `ai_mapping_enabled`         | `403` to create, `401` for the agent |
+| Right `map` on the graveyard (create, key) | `403`                                |
+| Server key `ANTHROPIC_API_KEY`             | not needed                           |
+
+The agent's text is made by `src/server/ai/agentInstructions.js`; its rules are the
+same as the API prompt's (`SHARED_RULES` in `src/server/ai/prompt.js`).
 
 ## Audit
 
@@ -88,3 +195,5 @@ allow an underscore in the first segment.
 - `src/server/ai/crops.js`, `prompt.js`, `claude.js`, `merge.js`, `runs.js`
 - `src/server/routes/aiMapping.js` (API), `src/web/admin/pages/aiMapping.js` (admin switch)
 - `migrations/023_ai_mapping.sql` (tenant switch and `ai_mapping_runs`, row-level security forced)
+- `migrations/024_ai_agent_runs.sql` (agent columns on `ai_mapping_runs`)
+- `src/server/ai/agent.js`, `agentRuns.js`, `agentInstructions.js`, `src/server/routes/agent.js` (agent)

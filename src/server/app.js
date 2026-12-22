@@ -15,6 +15,7 @@ import { createPublicPageRouter } from './routes/publicPages.js';
 import { createStaticRouter } from './routes/static.js';
 import { createWellKnownRouter } from './routes/tdm.js';
 import { createMcpRouter } from './routes/mcp.js';
+import { createAgentRouter } from './routes/agent.js';
 import { tdmHeaders } from './tdm/headers.js';
 import { createStorage } from './storage/index.js';
 import { readerFromConfig } from './ai/claude.js';
@@ -26,12 +27,15 @@ const DEFAULT_DIST_DIR = fileURLToPath(new URL('../../dist/', import.meta.url));
 const WORKING_SAVE_PATH = /^\/api\/admin\/t\/[^/]+\/g\/[^/]+\/map\/working$/;
 const DRAFT_SAVE_PATH = /^\/api\/admin\/t\/[^/]+\/g\/[^/]+\/map\/draft$/;
 const CHECKPOINT_SAVE_PATH = /^\/api\/admin\/t\/[^/]+\/g\/[^/]+\/map\/checkpoint$/;
+/** An agent run may carry the known rows of a large area (its route sets 1 MB itself). */
+const AGENT_RUNS_PATH = /^\/api\/admin\/t\/[^/]+\/g\/[^/]+\/ai-mapping\/agent-runs$/;
 
 function isLargeMapSaveRequest(req) {
   return (
     (req.method === 'PUT' && WORKING_SAVE_PATH.test(req.path)) ||
     (req.method === 'POST' && DRAFT_SAVE_PATH.test(req.path)) ||
-    (req.method === 'POST' && CHECKPOINT_SAVE_PATH.test(req.path))
+    (req.method === 'POST' && CHECKPOINT_SAVE_PATH.test(req.path)) ||
+    (req.method === 'POST' && AGENT_RUNS_PATH.test(req.path))
   );
 }
 
@@ -80,6 +84,10 @@ export function buildApp({
 
   app.use(createHealthRouter({ pool }));
   app.use(createMetricsRouter({ config, metrics }));
+  // The agent's routes (AI mapping by Claude Code): bearer key only. Mounted before the
+  // site password gate, which an agent does not have, and before the session, which
+  // never sees their requests. The key the run was made with is the stronger check.
+  app.use(createAgentRouter({ pool, storage }));
   app.use(createAppGateRouter({ config }));
   app.use(createStaticRouter({ distDir }));
   app.use(createWellKnownRouter({ pool, baseUrl: config.baseUrl }));

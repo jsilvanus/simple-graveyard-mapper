@@ -217,6 +217,11 @@ const median = (xs) => {
  * @param {{ data: Uint8Array, width: number, height: number }} image grey pixels, row-major
  * @param {{ x: number, y: number }[]} rough four points around the row, in order around the rectangle
  * @param {{ minShare?: number, margin?: number }} [options]
+ * `confident` is a rough internal score, not a measure of accuracy: on 49 hand-drawn rows only 4
+ * of the 12 confident results were within 10 px. It is never shown to a person as certainty. It is
+ * one of the two checks chooseOutline makes before the corners are used (the other is the
+ * tolerance), and the person always checks the corners on the map.
+ *
  * @returns {{
  *   corners: ({ x: number, y: number }[] | null),
  *   angleDeg: number,

@@ -37,6 +37,7 @@ import {
   widthsFromLines,
 } from '../core/graveRectDetect.js';
 import { findRowCorners } from '../core/cornerFinder.js';
+import { createAiMapping } from './aiMapping.js';
 import {
   defaultCurve,
   formatRoadCenterline,
@@ -380,11 +381,27 @@ export function mountEditor(container, ctx) {
     onPointerMove: onMove,
     onPointerUp: onUp,
     onPointerCancel: onCancel,
-    shouldCapture: (e) => state.tool === 'wand' && e.button === 0,
+    shouldCapture: (e) => (state.tool === 'wand' || state.tool === 'aiarea') && e.button === 0,
     onViewChange: () => {
       updateStatus();
       positionFloatingRowForm();
     },
+  });
+  // AI row suggestions: the panel, the area tool and the dashed overlay (see aiMapping.js).
+  const aiMapping = createAiMapping({
+    base,
+    canWrite,
+    stage,
+    signal: ctx.signal,
+    doc: () => doc,
+    tool: () => state.tool,
+    setTool: (tool) => setTool(tool),
+    activeTarget: () => activeBgTarget(),
+    samplePatchAsync: (v, half) => samplePatchAsync(v, half),
+    rowCandidates: (points, axis) => rowCandidates(points, axis),
+    commit: (command) => commit(command),
+    requestRender: () => scheduleOverlayRender(),
+    zoom: () => canvas.viewport.zoom,
   });
   const floatingRowForm = el('div', {
     class: 'floating-row-form',
@@ -1108,6 +1125,7 @@ export function mountEditor(container, ctx) {
       mark.setAttribute('class', 'handle first');
       canvas.overlay.append(mark);
     }
+    aiMapping.drawOverlay(canvas.overlay, canvas.viewport.zoom);
     if (state.draft && state.draft.length > 0) {
       const isClosedPoly =
         state.draftClosed &&
@@ -1493,6 +1511,7 @@ export function mountEditor(container, ctx) {
 
   function onDown(e, v, target) {
     if (!v) return;
+    if (aiMapping.onPointerDown(e, v, target)) return;
     const doublePress = isDoublePress(e, v);
     const startIcon = target?.closest?.('[data-grave-start-side][data-owner]');
     if (startIcon && canWrite) {
@@ -1918,6 +1937,7 @@ export function mountEditor(container, ctx) {
   /** @param {PointerEvent} e @param {{x:number,y:number}} v */
   function onMove(e, v) {
     if (!v) return;
+    if (aiMapping.onPointerMove(e, v)) return;
     if (state.wandGesture) {
       updateWandGesture(e, v);
       return;
@@ -2089,6 +2109,7 @@ export function mountEditor(container, ctx) {
   }
 
   function onCancel() {
+    aiMapping.onPointerCancel();
     if (state.wandGesture) {
       const gesture = state.wandGesture;
       state.wandGesture = null;
@@ -2120,6 +2141,7 @@ export function mountEditor(container, ctx) {
   }
 
   function onUp(e, v) {
+    if (aiMapping.onPointerUp(e, v)) return;
     if (state.wandGesture) {
       const gesture = state.wandGesture;
       state.wandGesture = null;
@@ -2883,8 +2905,9 @@ export function mountEditor(container, ctx) {
   }
 
   /**
-   * The corner finder on a rough rectangle drawn with the wand. A confident result becomes the
-   * draft; a low-confidence one is still shown, with a warning, for the user to check.
+   * The corner finder on a rough rectangle drawn with the wand. Its corners always become the
+   * draft, and the banner always asks the person to check them: the finder's confidence is not
+   * a measure of accuracy (see findRowCorners).
    */
   async function runWandRectangle(a, b) {
     const x0 = Math.min(a.x, b.x);
@@ -2920,11 +2943,8 @@ export function mountEditor(container, ctx) {
     }));
     state.draftClosed = true;
     state.wandProposal = { isPair: false, graveCount: 0 };
-    if (found.confident) {
-      setStatus(t('wandProposed'));
-    } else {
-      showBanner(t('wandCornerLow'));
-    }
+    setStatus(t('wandProposed'));
+    showBanner(t('wandCornerCheck'));
     renderOverlay();
     renderPanels();
   }
@@ -3325,6 +3345,7 @@ export function mountEditor(container, ctx) {
       return;
     }
     state.tool = tool;
+    aiMapping.onToolChange(tool);
     state.selectedHandle = null;
     state.draft = null;
     state.pendingPoint = null;
@@ -3525,6 +3546,7 @@ export function mountEditor(container, ctx) {
           onclick: () => setTool('wand'),
         }),
       ]),
+      aiMapping.button,
       toolbarDropdown(t('toolRoad'), [
         ['roadwand', 'toolRoadWand'],
         ['road', 'toolRoad'],
@@ -5743,12 +5765,14 @@ export function mountEditor(container, ctx) {
   // Initial panels before data arrives.
   renderToolbar();
   setStatus(t('loading'));
+  void aiMapping.refresh();
 
   return () => {
     // Leaving the editor (for example by navigating within the app) must not
     // drop the last changes that were still waiting for the debounce timer.
     autosave?.flushNow().catch(() => {});
     autosave?.dispose();
+    aiMapping.destroy();
     collaborativeIndicator.dispose();
     drawers.dispose();
     canvas.destroy();

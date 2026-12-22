@@ -184,6 +184,10 @@ test.describe.serial('editor: save and detect graves from the row form', () => {
       await page.mouse.move(b.x, b.y, { steps: 8 });
       await page.mouse.up();
       await expect(page.getByText('Rivi ehdotettu', { exact: false })).toBeVisible();
+      // The corners are always a suggestion to check, whatever the finder's confidence.
+      await expect(
+        page.getByText('Kulmat ovat ehdotus. Tarkista ne ennen tallennusta.'),
+      ).toBeVisible();
     });
   }
 

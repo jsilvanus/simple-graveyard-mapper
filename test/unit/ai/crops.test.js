@@ -136,12 +136,8 @@ describe('renderCrop', () => {
     assert.equal(decoded.exif, undefined);
   });
 
-  it('leaves white where a tile is missing, and reports the crop as blank', async () => {
-    const source = {
-      width: 100,
-      height: 50,
-      tiles: [{ x: 0, y: 0, width: 100, height: 50, storageKey: 'gone' }],
-    };
+  it('leaves white where no tile is in the manifest, and reports the crop as blank', async () => {
+    const source = { width: 100, height: 50, tiles: [] };
     const result = await renderCrop({
       source,
       crop: { x: 0, y: 0, width: 100, height: 50 },
@@ -149,6 +145,65 @@ describe('renderCrop', () => {
     });
     assert.equal(result.blank, true);
     assert.ok(result.gray.every((v) => v === 255));
+  });
+
+  it('refuses a crop whose tile has a stored key, when the file is not in storage', async () => {
+    const source = {
+      width: 100,
+      height: 50,
+      tiles: [{ x: 0, y: 0, width: 100, height: 50, storageKey: 'gone' }],
+    };
+    await assert.rejects(
+      renderCrop({
+        source,
+        crop: { x: 0, y: 0, width: 100, height: 50 },
+        storage: storageOf(new Map()),
+      }),
+      (err) => err.code === 'background_missing' && !String(err.message).includes('gone'),
+    );
+  });
+
+  it('refuses a crop that meets a tile with no storage key, and not one that misses it', async () => {
+    const source = {
+      width: 200,
+      height: 50,
+      tiles: [
+        { x: 0, y: 0, width: 100, height: 50, storageKey: null },
+        { x: 100, y: 0, width: 100, height: 50, storageKey: 'right' },
+      ],
+    };
+    const right = await grayPng(100, 50, () => 0);
+    const storage = storageOf(new Map([['right', right]]));
+    await assert.rejects(
+      renderCrop({ source, crop: { x: 50, y: 0, width: 100, height: 50 }, storage }),
+      { code: 'background_missing' },
+    );
+    const outside = await renderCrop({
+      source,
+      crop: { x: 100, y: 0, width: 100, height: 50 },
+      storage,
+    });
+    assert.equal(outside.blank, false);
+  });
+
+  it('refuses the crop when the file of a second tile is missing, after the first was read', async () => {
+    const left = await grayPng(100, 50, () => 0);
+    const source = {
+      width: 200,
+      height: 50,
+      tiles: [
+        { x: 0, y: 0, width: 100, height: 50, storageKey: 'left' },
+        { x: 100, y: 0, width: 100, height: 50, storageKey: 'gone' },
+      ],
+    };
+    await assert.rejects(
+      renderCrop({
+        source,
+        crop: { x: 0, y: 0, width: 200, height: 50 },
+        storage: storageOf(new Map([['left', left]])),
+      }),
+      { code: 'background_missing' },
+    );
   });
 
   it('decodes a tile once when neighbouring crops share it', async () => {
