@@ -87,4 +87,4 @@ allow an underscore in the first segment.
 - Config values: `src/server/config.js` (`config.ai`)
 - `src/server/ai/crops.js`, `prompt.js`, `claude.js`, `merge.js`, `runs.js`
 - `src/server/routes/aiMapping.js` (API), `src/web/admin/pages/aiMapping.js` (admin switch)
-- `migrations/022_ai_mapping.sql` (tenant switch and `ai_mapping_runs`, row-level security forced)
+- `migrations/023_ai_mapping.sql` (tenant switch and `ai_mapping_runs`, row-level security forced)
