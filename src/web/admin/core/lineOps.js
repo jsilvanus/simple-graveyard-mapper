@@ -14,7 +14,14 @@ import {
 } from '../../../shared/svg/geometry.js';
 import { KIND_LAYER, SVG_NAMESPACE } from '../../../shared/svg/schema.js';
 import { walkElements } from '../../../shared/svg/xml.js';
-import { formatPoints, getPoints, resolve, setAttributesCommand, uniqueId } from './editOps.js';
+import {
+  formatPoints,
+  getPoints,
+  insertBeforeOrAppend,
+  resolve,
+  setAttributesCommand,
+  uniqueId,
+} from './editOps.js';
 import {
   chooseRowEnds,
   fourSides,
@@ -321,7 +328,7 @@ export function splitRowIntoRowsCommand(doc, id, rowCount) {
         if (id === null) node.removeAttribute('id');
         else node.setAttribute('id', id);
       }
-      if (parent) parent.insertBefore(original, nextSibling);
+      if (parent) insertBeforeOrAppend(parent, original, nextSibling);
     },
   };
 }
@@ -563,8 +570,7 @@ export function migrateLegacySplitRowsCommand(doc) {
         migration.parent = parent;
         migration.next = next;
         migration.element = el;
-        if (next) parent.insertBefore(el, next);
-        else parent.appendChild(el);
+        insertBeforeOrAppend(parent, el, next);
       }
     },
     undo(_target) {
@@ -580,10 +586,10 @@ export function migrateLegacySplitRowsCommand(doc) {
         if (!migration.parent) continue;
         if (migration.element?.parentNode) migration.parent.removeChild(migration.element);
         if (migration.pair.a.parentNode !== migration.parent) {
-          migration.parent.insertBefore(migration.pair.a, migration.next);
+          insertBeforeOrAppend(migration.parent, migration.pair.a, migration.next);
         }
         if (migration.pair.b.parentNode !== migration.parent) {
-          migration.parent.insertBefore(migration.pair.b, migration.next);
+          insertBeforeOrAppend(migration.parent, migration.pair.b, migration.next);
         }
       }
     },
