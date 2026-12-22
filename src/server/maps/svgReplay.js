@@ -199,6 +199,13 @@ function applyCreate(doc, elementId, elementType, newGeometry, newAttributes) {
   else if (elementId.startsWith('l-')) layerName = 'lines';
   else if (elementId.startsWith('g-')) layerName = 'graves';
 
+  // Background pictures and tilesets go into the background layer, not under <svg>.
+  if (
+    !layerName &&
+    (newAttributes?.['data-tileset'] != null || newAttributes?.['data-asset'] != null)
+  ) {
+    layerName = 'background';
+  }
   if (layerName) {
     // A missing layer is created, so a new shape never lands directly under <svg>.
     ensureLayer(doc, layerName).appendChild(elem);
