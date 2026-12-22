@@ -371,6 +371,7 @@ export function mountEditor(container, ctx) {
     onPointerMove: onMove,
     onPointerUp: onUp,
     onPointerCancel: onCancel,
+    shouldCapture: (e) => state.tool === 'wand' && e.button === 0,
     onViewChange: () => {
       updateStatus();
       positionFloatingRowForm();

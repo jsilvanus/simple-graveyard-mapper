@@ -153,48 +153,39 @@ test.describe.serial('editor: save and detect graves from the row form', () => {
     );
   });
 
-  test('magic wand drag draws a rectangle and proposes the row corners', async ({ page }) => {
-    // Desktop size: on the phone size the presence panel can cover the map's lower right,
-    // and the drag would end on that panel instead of the canvas.
-    await page.setViewportSize({ width: 1280, height: 900 });
-    await loginAs(page, 'dev-admin');
-    await publishFixture(page);
-    await page.goto(MAP);
-    const canvas = page.locator('svg.canvas');
-    await expect(canvas).toBeVisible();
-    await page.waitForSelector('[data-role="bg"]');
-    const bg = await page.evaluate(() => {
-      const els = [...document.querySelectorAll('[data-role="bg"]')];
-      const area = (el) => el.getBoundingClientRect().width * el.getBoundingClientRect().height;
-      const r = els.sort((a, b) => area(b) - area(a))[0].getBoundingClientRect();
-      return { x: r.x, y: r.y, width: r.width, height: r.height };
+  for (const [name, size] of [
+    ['desktop', { width: 1280, height: 900 }],
+    // Phone size: the presence panel can cover the map's lower right, so the drag has to
+    // finish over that panel. The wand captures the pointer, so the drag still ends on the map.
+    ['phone', { width: 390, height: 844 }],
+  ]) {
+    test(`magic wand drag draws a rectangle and proposes the row corners (${name})`, async ({
+      page,
+    }) => {
+      await page.setViewportSize(size);
+      await loginAs(page, 'dev-admin');
+      await publishFixture(page);
+      await page.goto(MAP);
+      const canvas = page.locator('svg.canvas');
+      await expect(canvas).toBeVisible();
+      await page.waitForSelector('[data-role="bg"]');
+      const bg = await page.evaluate(() => {
+        const els = [...document.querySelectorAll('[data-role="bg"]')];
+        const area = (el) => el.getBoundingClientRect().width * el.getBoundingClientRect().height;
+        const r = els.sort((a, b) => area(b) - area(a))[0].getBoundingClientRect();
+        return { x: r.x, y: r.y, width: r.width, height: r.height };
+      });
+      const at = (fx, fy) => ({ x: bg.x + bg.width * fx, y: bg.y + bg.height * fy });
+      await page.getByRole('button', { name: 'Taikasauva', exact: true }).click();
+      const a = at(0.05, 0.25);
+      const b = at(0.95, 0.7);
+      await page.mouse.move(a.x, a.y);
+      await page.mouse.down();
+      await page.mouse.move(b.x, b.y, { steps: 8 });
+      await page.mouse.up();
+      await expect(page.getByText('Rivi ehdotettu', { exact: false })).toBeVisible();
     });
-    const at = (fx, fy) => ({ x: bg.x + bg.width * fx, y: bg.y + bg.height * fy });
-    await page.getByRole('button', { name: 'Taikasauva', exact: true }).click();
-    const a = at(0.05, 0.25);
-    const b = at(0.95, 0.7);
-    await page.mouse.move(a.x, a.y);
-    await page.mouse.down();
-    await page.mouse.move(b.x, b.y, { steps: 8 });
-    await page.mouse.up();
-    // Debug for CI: print the state the wand saw, so a failure can be compared with a local run.
-    await page.waitForTimeout(1500);
-    const debug = await page.evaluate(() => ({
-      vw: globalThis.innerWidth,
-      vh: globalThis.innerHeight,
-      dpr: globalThis.devicePixelRatio,
-      bgs: [...document.querySelectorAll('[data-role="bg"]')].map((el) => {
-        const r = el.getBoundingClientRect();
-        return { tag: el.tagName, w: Math.round(r.width), h: Math.round(r.height) };
-      }),
-      status: [...document.querySelectorAll('[role="status"]')].map((el) => el.textContent),
-      banner: [...document.querySelectorAll('[role="alert"], .banner')].map((el) => el.textContent),
-    }));
-    const png = (await page.screenshot()).toString('base64');
-    console.log('WAND-DEBUG ' + JSON.stringify(debug));
-    console.log('WAND-PNG ' + png);
-    await expect(page.getByText('Rivi ehdotettu', { exact: false })).toBeVisible();
-  });
+  }
 
   test('detected lines survive publish and reload', async ({ page }) => {
     await loginAs(page, 'dev-admin');
