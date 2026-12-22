@@ -56,13 +56,16 @@ export async function copyText(text, field) {
 }
 
 /**
- * The agent view's nodes.
+ * The agent view's nodes, in this order: the progress, the steps, Copy (the main button), the
+ * expiry, the text, then New text and Cancel. Copy is near the top, so it stays in view on a
+ * phone, where the panel is short.
  *
  * @param {{
  *   text: string | null, expiresAt: string | null, done: number, total: number,
- *   canWrite: boolean, onCopy: (field: HTMLTextAreaElement) => void,
+ *   canWrite: boolean, busy: boolean, onCopy: (field: HTMLTextAreaElement) => void,
  *   onNewText: () => void, onCancel: () => void,
- * }} input `text` is null after a reload: the text is never kept in storage
+ * }} input `text` is null after a reload: the text is never kept in storage; `busy` is true
+ * while a request for a new text is out
  * @returns {Node[]}
  */
 export function agentPanelNodes({
@@ -71,29 +74,34 @@ export function agentPanelNodes({
   done,
   total,
   canWrite,
+  busy,
   onCopy,
   onNewText,
   onCancel,
 }) {
-  const progress = h('p', {
-    role: 'status',
-    'data-agent-progress': true,
-    text: t('aiAgentProgress', { done, total }),
-  });
-  const nodes = [progress];
+  const nodes = [
+    h('p', {
+      role: 'status',
+      'data-agent-progress': true,
+      text: t('aiAgentProgress', { done, total }),
+    }),
+  ];
   if (text) {
     const field = h('textarea', {
       id: 'ai-agent-text',
       class: 'ai-agent-text',
       'data-focus-key': 'agent-text',
       readonly: true,
-      rows: 8,
+      rows: 4,
       spellcheck: 'false',
       value: text,
     });
     nodes.push(
-      h('label', { for: 'ai-agent-text', text: t('aiAgentTextLabel') }),
-      field,
+      h('ol', { class: 'ai-agent-steps' }, [
+        h('li', { text: t('aiAgentStep1') }),
+        h('li', { text: t('aiAgentStep2') }),
+        h('li', { text: t('aiAgentStep3') }),
+      ]),
       h('div', { class: 'ai-actions' }, [
         h('button', {
           type: 'button',
@@ -102,11 +110,6 @@ export function agentPanelNodes({
           text: t('aiCopyInstructions'),
           on: { click: () => onCopy(field) },
         }),
-      ]),
-      h('ol', { class: 'ai-agent-steps' }, [
-        h('li', { text: t('aiAgentStep1') }),
-        h('li', { text: t('aiAgentStep2') }),
-        h('li', { text: t('aiAgentStep3') }),
       ]),
     );
     if (expiresAt) {
@@ -117,6 +120,7 @@ export function agentPanelNodes({
         }),
       );
     }
+    nodes.push(h('label', { for: 'ai-agent-text', text: t('aiAgentTextLabel') }), field);
   } else {
     nodes.push(h('p', { class: 'ai-notice', text: t('aiAgentReopened') }));
   }
@@ -126,7 +130,7 @@ export function agentPanelNodes({
         type: 'button',
         'data-focus-key': 'new-text',
         text: t('aiNewText'),
-        disabled: !canWrite || undefined,
+        disabled: !canWrite || busy || undefined,
         on: { click: onNewText },
       }),
       h('button', {

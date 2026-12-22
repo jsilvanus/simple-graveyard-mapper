@@ -1,4 +1,4 @@
-/* global document */
+/* global document, getComputedStyle */
 import { mkdirSync } from 'node:fs';
 import { expect, test } from '@playwright/test';
 import sharp from 'sharp';
@@ -820,6 +820,326 @@ test.describe.serial('editor: AI grave mapping by Claude Code (agent)', () => {
     expect((await request.get(url, { headers: { authorization: `Bearer ${key}` } })).status()).toBe(
       401,
     );
+  });
+
+  /** The row answer of the fixture's one crop: the synthetic row, in crop pixels (see test 2). */
+  function rowAnswer(rect) {
+    const { x, y } = rect;
+    return {
+      rows: [
+        {
+          box: [40 - x, 60 - y, 960 - x, 220 - y],
+          angle_deg: 0,
+          graves: CELLS,
+          label: '90',
+          number_low: 1,
+          number_high: CELLS,
+          first_grave: 'left',
+          certainty: 'high',
+          cut_off: false,
+        },
+      ],
+    };
+  }
+
+  /** Opens the agent view on the whole picture: the panel, the area, "Anna Claude Codelle". */
+  async function giveWholePicture(page) {
+    await page.waitForSelector('[data-role="bg"]');
+    await page.getByRole('button', { name: 'Ehdota rivejä tekoälyllä', exact: true }).click();
+    await drawArea(page);
+    const created = page.waitForRequest(
+      (req) => req.method() === 'POST' && req.url().endsWith('/ai-mapping/agent-runs'),
+    );
+    await page.getByRole('button', { name: 'Anna Claude Codelle', exact: true }).click();
+    const body = (await created).postDataJSON();
+    await expect(agentField(page)).toBeVisible();
+    return { body, ...addressOf(await agentField(page).inputValue()) };
+  }
+
+  test('1280x720: progress, steps, Copy, expiry, text, then New text and Cancel; Copy is the filled main button', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await loginAs(page, 'dev-admin');
+    await publishFixture(page);
+    await switchOn(page);
+    await page.goto(MAP);
+    await giveWholePicture(page);
+
+    const top = async (loc) => (await loc.boundingBox()).y;
+    const progress = page.locator('[data-agent-progress]');
+    const steps = page.locator('.ai-agent-steps');
+    const copy = page.getByRole('button', { name: 'Kopioi ohje', exact: true });
+    const field = agentField(page);
+    const newText = page.getByRole('button', { name: 'Uusi ohje', exact: true });
+    const cancel = page.getByRole('button', { name: 'Peru ajo', exact: true });
+    expect(await top(progress)).toBeLessThan(await top(steps));
+    expect(await top(steps)).toBeLessThan(await top(copy));
+    expect(await top(copy)).toBeLessThan(await top(field));
+    expect(await top(field)).toBeLessThan(await top(newText));
+    await expect(field).toHaveAttribute('rows', '4');
+    // The text is the full width of the panel (less its padding and border).
+    const panel = await page.locator('.ai-panel').boundingBox();
+    expect((await field.boundingBox()).width).toBeGreaterThanOrEqual(panel.width - 40);
+    // Copy is filled: the main button of the view.
+    await expect(copy).toHaveClass(/ai-primary/);
+    expect(await copy.evaluate((el) => getComputedStyle(el).backgroundColor)).not.toBe(
+      'rgba(0, 0, 0, 0)',
+    );
+    // Copy is in view at 1280x720 without scrolling the panel.
+    const copyBox = await copy.boundingBox();
+    expect(copyBox.y + copyBox.height).toBeLessThanOrEqual(720);
+    // New text and Cancel as well, as far as the panel's height allows.
+    const cancelBox = await cancel.boundingBox();
+    expect(cancelBox.y + cancelBox.height).toBeLessThanOrEqual(panel.y + panel.height + 1);
+    await cancel.click();
+    await expect(page.getByText('Ajo peruttiin.', { exact: false })).toBeVisible();
+  });
+
+  test('a 409 that adopts another run drops the text of the run before', async ({ page }) => {
+    await loginAs(page, 'dev-admin');
+    await publishFixture(page);
+    await page.goto(MAP);
+    const created = page.waitForRequest(
+      (req) => req.method() === 'POST' && req.url().endsWith('/ai-mapping/agent-runs'),
+    );
+    const { url, key } = await giveWholePicture(page);
+    const { rect } = (await created).postDataJSON();
+    // The agent answers: the run ends, and the text of that run is no longer kept.
+    const answer = await page.request.put(`${url}/crops/0`, {
+      headers: { authorization: `Bearer ${key}` },
+      data: rowAnswer(rect),
+    });
+    expect(answer.status()).toBe(200);
+    await expect(page.getByRole('list', { name: 'Ehdotetut rivit' })).toBeVisible({
+      timeout: 20_000,
+    });
+    await page.getByRole('button', { name: 'Uusi alue', exact: true }).click();
+
+    // Another run is on the server now: this tab's next request is refused with 409.
+    const OTHER = '22222222-2222-4222-8222-222222222222';
+    await page.route('**/ai-mapping**', (route) => {
+      const req = route.request();
+      const path = new URL(req.url()).pathname;
+      const json = (body, status = 200) =>
+        route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
+      if (req.method() === 'POST' && path === `${AI}/agent-runs`) {
+        return json({ error: 'A run is already running' }, 409);
+      }
+      if (req.method() === 'GET' && path === AI) {
+        return json({ available: false, enabled: true, recent_runs: [], active_run_id: OTHER });
+      }
+      if (req.method() === 'GET' && path === `${AI}/runs/${OTHER}`) {
+        return json({
+          run: {
+            id: OTHER,
+            executor: 'agent',
+            status: 'running',
+            crops_done: 0,
+            crops_total: 1,
+            cost_usd: 0,
+            error_code: null,
+            source: null,
+            created_at: new Date().toISOString(),
+          },
+        });
+      }
+      return route.fallback();
+    });
+    await page.getByRole('button', { name: 'Anna Claude Codelle', exact: true }).click();
+    // The other run is followed, and the text of the first one is not shown.
+    await expect(page.getByText('Ohjetta ei tallenneta selaimeen', { exact: false })).toBeVisible();
+    await expect(agentField(page)).toHaveCount(0);
+    await page.unroute('**/ai-mapping**');
+  });
+
+  test('the buttons are disabled while their request is out: one run, one text', async ({
+    page,
+  }) => {
+    await loginAs(page, 'dev-admin');
+    await publishFixture(page);
+    await page.goto(MAP);
+    await page.waitForSelector('[data-role="bg"]');
+    await page.getByRole('button', { name: 'Ehdota rivejä tekoälyllä', exact: true }).click();
+    await drawArea(page);
+    let release;
+    const gate = new Promise((resolve) => {
+      release = resolve;
+    });
+    let posts = 0;
+    await page.route(`**${AI}/agent-runs`, async (route) => {
+      if (route.request().method() === 'POST') {
+        posts += 1;
+        await gate;
+      }
+      return route.continue();
+    });
+    const anna = page.getByRole('button', { name: 'Anna Claude Codelle', exact: true });
+    await anna.click();
+    await expect(anna).toBeDisabled();
+    release();
+    await expect(agentField(page)).toBeVisible();
+    expect(posts).toBe(1);
+    await page.unroute(`**${AI}/agent-runs`);
+
+    let releaseKey;
+    const gateKey = new Promise((resolve) => {
+      releaseKey = resolve;
+    });
+    await page.route(`**${AI}/runs/*/agent-key`, async (route) => {
+      await gateKey;
+      return route.continue();
+    });
+    const newText = page.getByRole('button', { name: 'Uusi ohje', exact: true });
+    await newText.click();
+    await expect(newText).toBeDisabled();
+    releaseKey();
+    await expect(page.getByText('Uusi ohje on tehty. Vanha ohje ei enää toimi.')).toBeVisible();
+    await page.unroute(`**${AI}/runs/*/agent-key`);
+    await page.getByRole('button', { name: 'Peru ajo', exact: true }).click();
+    await expect(page.getByText('Ajo peruttiin.', { exact: false })).toBeVisible();
+  });
+
+  test('the tool button shows that suggestions are ready while the panel is closed', async ({
+    page,
+    request,
+  }) => {
+    await loginAs(page, 'dev-admin');
+    await publishFixture(page);
+    await page.goto(MAP);
+    const created = page.waitForRequest(
+      (req) => req.method() === 'POST' && req.url().endsWith('/ai-mapping/agent-runs'),
+    );
+    const { url, key } = await giveWholePicture(page);
+    const { rect } = (await created).postDataJSON();
+    await page.getByRole('button', { name: 'Sulje', exact: true }).click();
+    const tool = page.locator('[data-tool="ai-mapping"]');
+    await expect(tool).not.toHaveClass(/ai-tool-ready/);
+
+    // The agent answers while the panel is closed.
+    const answer = await request.put(`${url}/crops/0`, {
+      headers: { authorization: `Bearer ${key}` },
+      data: rowAnswer(rect),
+    });
+    expect(answer.status()).toBe(200);
+    await expect(tool).toHaveClass(/ai-tool-ready/, { timeout: 20_000 });
+    await expect(tool).toHaveAttribute('aria-label', /ehdotukset valmiit/);
+
+    await tool.click();
+    await expect(page.getByRole('list', { name: 'Ehdotetut rivit' })).toBeVisible();
+    await expect(tool).not.toHaveClass(/ai-tool-ready/);
+    await expect(tool).not.toHaveAttribute('aria-label', /valmiit/);
+  });
+
+  test('known rows: a row made with the row tool goes along with the next area, by section and label', async ({
+    page,
+  }) => {
+    await loginAs(page, 'dev-admin');
+    await publishFixture(page);
+    await page.goto(MAP);
+    await page.waitForSelector('[data-role="bg"]');
+    // A grave row by the row tool, inside section A, numbered 12. It is drawn on the picture.
+    await page.waitForSelector('[data-role="bg"]');
+    const bg = await backgroundBox(page);
+    const at = (fx, fy) => ({ x: bg.x + bg.width * fx, y: bg.y + bg.height * fy });
+    const click = (fx, fy) => page.mouse.click(at(fx, fy).x, at(fx, fy).y);
+    await page.getByRole('button', { name: 'Hautarivi', exact: true }).click();
+    for (const [fx, fy] of [
+      [0.3, 0.3],
+      [0.7, 0.3],
+      [0.7, 0.4],
+      [0.3, 0.4],
+    ]) {
+      await click(fx, fy);
+    }
+    await click(0.3, 0.3);
+    await page.getByLabel('Rivin numero').fill('12');
+    await page.getByRole('button', { name: 'Lisää rivi', exact: true }).click();
+    await expect(page.locator('.layers [id^="l-A-12-single"]')).toHaveCount(1);
+
+    // The next area covers the row: the row is sent as known, with its section and number.
+    await page.getByRole('button', { name: 'Ehdota rivejä tekoälyllä', exact: true }).click();
+    await drawArea(page);
+    const created = page.waitForRequest(
+      (req) => req.method() === 'POST' && req.url().endsWith('/ai-mapping/agent-runs'),
+    );
+    await page.getByRole('button', { name: 'Anna Claude Codelle', exact: true }).click();
+    const body = (await created).postDataJSON();
+    expect(body.known_rows).toHaveLength(1);
+    expect(body.known_rows[0]).toMatchObject({ section: 'A', label: '12' });
+    expect(body.known_rows[0].box).toHaveLength(4);
+    await page.getByRole('button', { name: 'Peru ajo', exact: true }).click();
+    await expect(page.getByText('Ajo peruttiin.', { exact: false })).toBeVisible();
+  });
+
+  test('earlier runs are fetched again when the area view opens', async ({ page, request }) => {
+    await loginAs(page, 'dev-admin');
+    await publishFixture(page);
+    await page.goto(MAP);
+    await page.waitForSelector('[data-role="bg"]');
+    await page.getByRole('button', { name: 'Ehdota rivejä tekoälyllä', exact: true }).click();
+    const list = page.locator('.ai-earlier-list li');
+    const before = await list.count();
+    await page.getByRole('button', { name: 'Sulje', exact: true }).click();
+
+    // An agent run is made and answered by the agent while the panel is closed.
+    const made = await page.request.post(`${AI}/agent-runs`, {
+      headers: WRITE,
+      data: {
+        source: { kind: 'asset', id: assetId },
+        rect: { x: 0, y: 0, width: 1000, height: 300 },
+        known_rows: [],
+      },
+    });
+    expect(made.status()).toBe(201);
+    const { agent, run } = await made.json();
+    const answer = await request.put(
+      `${agent.instructions.match(/Run address: (\S+)/)[1]}/crops/0`,
+      {
+        headers: {
+          authorization: `Bearer ${agent.instructions.match(/sgm_[A-Za-z0-9_-]{43}/)[0]}`,
+        },
+        data: rowAnswer({ x: 0, y: 0 }),
+      },
+    );
+    expect(answer.status()).toBe(200);
+    expect(run.id).toBeTruthy();
+
+    // Opening the area view again lists it, without a page reload.
+    await page.getByRole('button', { name: 'Ehdota rivejä tekoälyllä', exact: true }).click();
+    await expect(list).toHaveCount(before + 1);
+  });
+
+  test('phone: the panel is on top of the open properties drawer, and Copy is the element hit at 390x844', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await loginAs(page, 'dev-admin');
+    await publishFixture(page);
+    await switchOn(page);
+    await page.goto(MAP);
+    await giveWholePicture(page);
+    // The properties drawer is opened over the map after the panel: it must not cover the panel.
+    // The edge toggle of the drawer is under the panel now, so the drawer is opened by script.
+    await page.evaluate(() => document.querySelector('.drawer-edge-toggle.right').click());
+    await expect(page.locator('.drawer-edge-toggle.right')).toHaveAttribute(
+      'aria-expanded',
+      'true',
+    );
+    const hit = await page.evaluate(() => {
+      const copy = [...document.querySelectorAll('button')].find(
+        (b) => b.textContent.trim() === 'Kopioi ohje',
+      );
+      const r = copy.getBoundingClientRect();
+      const el = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+      return el?.closest('button') === copy && Boolean(el.closest('.ai-panel'));
+    });
+    expect(hit).toBe(true);
+    const panel = await page.locator('.ai-panel').boundingBox();
+    expect(panel.y).toBeGreaterThanOrEqual(0);
+    expect(panel.y + panel.height).toBeLessThanOrEqual(844);
+    await page.getByRole('button', { name: 'Peru ajo', exact: true }).click();
+    await expect(page.getByText('Ajo peruttiin.', { exact: false })).toBeVisible();
   });
 
   test('screenshots: the agent view with its text, and the phone width', async ({ page }) => {

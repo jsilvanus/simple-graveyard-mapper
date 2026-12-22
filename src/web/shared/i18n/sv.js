@@ -932,6 +932,7 @@ export const strings = {
   aiAgentExpiredNote: 'Instruktionens giltighetstid tog slut. Förslagen som hann läsas visas.',
   aiNewTextDone: 'Den nya instruktionen är klar. Den gamla fungerar inte längre.',
   aiNewText: 'Ny instruktion',
+  aiToolReady: 'förslagen är klara',
   aiAgentReopened: 'Instruktionen sparas inte i webbläsaren. Om du inte hittar den, skapa en ny.',
   aiAgentExpires: 'Instruktionen gäller till {time}.',
   aiAgentProgress: '{done} av {total} bilder lästa.',

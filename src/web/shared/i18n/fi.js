@@ -932,6 +932,7 @@ export const strings = {
     'Ohjeen voimassaoloaika päättyi. Näytetään ne ehdotukset, jotka ehdittiin lukea.',
   aiNewTextDone: 'Uusi ohje on tehty. Vanha ohje ei enää toimi.',
   aiNewText: 'Uusi ohje',
+  aiToolReady: 'ehdotukset valmiit',
   aiAgentReopened: 'Ohjetta ei tallenneta selaimeen. Jos et löydä sitä, tee uusi ohje.',
   aiAgentExpires: 'Ohje on voimassa {time} asti.',
   aiAgentProgress: '{done} / {total} kuvaa luettu.',

@@ -2809,6 +2809,35 @@ input[type='color']:disabled {
 }
 .ai-panel .ai-primary {
   font-weight: 600;
+  background: var(--accent);
+  color: var(--on-accent);
+  border-color: var(--accent);
+}
+.ai-panel .ai-agent-text {
+  display: block;
+  width: 100%;
+  box-sizing: border-box;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.85em;
+  resize: vertical;
+}
+/* The agent view is longer than the suggestions list: it may take most of the map's height. */
+.ai-panel[data-view='agent'] {
+  max-height: 80%;
+}
+/* The tool button shows that suggestions are ready while the panel is closed. */
+.ai-tool-button.ai-tool-ready {
+  position: relative;
+}
+.ai-tool-button.ai-tool-ready::after {
+  content: '';
+  position: absolute;
+  top: 0.15em;
+  right: 0.15em;
+  width: 0.5em;
+  height: 0.5em;
+  border-radius: 50%;
+  background: #b45309;
 }
 .ai-panel .ai-message {
   color: #8a4b00;
@@ -2901,7 +2930,8 @@ input[type='color']:disabled {
     right: 0.5em;
     width: auto;
     max-height: 42%;
-    /* Above the collaboration indicator (z-index 50 on phones), which would cover the list. */
-    z-index: 51;
+    /* Above the collaboration indicator (z-index 50 on phones), which would cover the list, and
+       above the properties drawer (z-index 100) and its edge toggle (101), which would cover it. */
+    z-index: 102;
   }
 }

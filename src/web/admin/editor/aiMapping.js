@@ -113,6 +113,7 @@ export function createAiMapping(deps) {
 
   const button = h('button', {
     type: 'button',
+    class: 'ai-tool-button',
     'data-tool': 'ai-mapping',
     text: t('aiMapButton'),
     hidden: true,
@@ -151,6 +152,8 @@ export function createAiMapping(deps) {
   /** The agent text and its expiry: in memory only, never in storage. */
   let agentText = null;
   let agentExpires = null;
+  /** True while a request for an agent text is out: its buttons are disabled, so no double run. */
+  let busy = false;
   /** Ended runs of this graveyard with suggestions, from the last GET. */
   let recentRuns = [];
 
@@ -245,12 +248,30 @@ export function createAiMapping(deps) {
     }
   }
 
+  /** The agent text belongs to one run: it goes when another run is adopted, opened or ends. */
+  function clearAgentText() {
+    agentText = null;
+    agentExpires = null;
+  }
+
+  /** The tool button tells that suggestions are ready, while the panel is closed. */
+  function markReady() {
+    button.classList.add('ai-tool-ready');
+    button.setAttribute('aria-label', `${t('aiMapButton')}, ${t('aiToolReady')}`);
+  }
+
+  function clearReady() {
+    button.classList.remove('ai-tool-ready');
+    button.removeAttribute('aria-label');
+  }
+
   /**
    * Follows a run on the server. `mine` runs are remembered in this tab; a run another person
    * started is followed only after the panel is opened, and is not remembered.
    */
   function adoptRun(id, savedSection, mine) {
     run = { id, status: 'running', crops_done: 0, crops_total: 0, cost_usd: 0 };
+    clearAgentText();
     section = savedSection ?? section;
     otherRunId = null;
     items = [];
@@ -301,11 +322,20 @@ export function createAiMapping(deps) {
 
   function openPanel() {
     open = true;
+    clearReady();
     if (!run && otherRunId) adoptRun(otherRunId, null, false);
     else if (run?.status === 'running') view = run.executor === 'agent' ? 'agent' : 'running';
     else if (items.length > 0) view = 'results';
     else if (view === 'results' || view === 'running') view = 'area';
     renderPanel();
+    if (view === 'area') refreshEarlier();
+  }
+
+  /** The ended runs are fetched again when the area view opens, so the list is current. */
+  function refreshEarlier() {
+    void refresh().then(() => {
+      if (open && view === 'area') renderPanel();
+    });
   }
 
   function closePanel() {
@@ -433,7 +463,7 @@ export function createAiMapping(deps) {
         class: available ? undefined : 'ai-primary',
         'data-focus-key': 'give-agent',
         text: t('aiGiveAgent'),
-        disabled: !ready || undefined,
+        disabled: !ready || busy || undefined,
         on: { click: () => void giveToAgent() },
       }),
       h('p', { class: 'ai-notice', text: t('aiAgentNotice') }),
@@ -536,6 +566,7 @@ export function createAiMapping(deps) {
       done: run?.crops_done ?? 0,
       total: run?.crops_total ?? 0,
       canWrite: deps.canWrite,
+      busy,
       onCopy: (field) => void copyAgentText(field),
       onNewText: () => void newAgentText(),
       onCancel: () => void cancelRun(),
@@ -600,6 +631,7 @@ export function createAiMapping(deps) {
               view = 'area';
               message = '';
               renderPanel();
+              refreshEarlier();
             },
           },
         }),
@@ -835,30 +867,22 @@ export function createAiMapping(deps) {
    * rows already on the map inside the area are sent as known rows (section and label only).
    */
   async function giveToAgent() {
+    if (busy) return;
     const current = currentRect();
     if (current.error) return setMessage(t(current.error));
     const source = sourceOf(current.target.item);
     const known = knownRowsIn(deps.doc(), { rect: current.rect, geo: geoOf(current.target.item) });
+    busy = true;
+    renderPanel();
+    let res;
     try {
-      const res = await api(`${apiBase}/agent-runs`, {
+      res = await api(`${apiBase}/agent-runs`, {
         method: 'POST',
         body: { source, rect: current.rect, known_rows: known },
         signal: deps.signal,
       });
-      run = { ...res.run, source: res.run.source ?? source };
-      rememberRun(run.id, section);
-      agentText = res.agent.instructions;
-      agentExpires = res.agent.expires_at;
-      items = [];
-      selectedId = null;
-      onMapCount = 0;
-      pollDelay = POLL_MS;
-      view = 'agent';
-      message = '';
-      estimate = null;
-      renderPanel();
-      schedulePoll(nextDelay());
     } catch (err) {
+      busy = false;
       if (err instanceof ApiError && err.status === 409) {
         await refresh();
         if (otherRunId) adoptRun(otherRunId, null, false);
@@ -866,7 +890,22 @@ export function createAiMapping(deps) {
         return;
       }
       setMessage(errorText(err));
+      return;
     }
+    busy = false;
+    run = { ...res.run, source: res.run.source ?? source };
+    rememberRun(run.id, section);
+    agentText = res.agent.instructions;
+    agentExpires = res.agent.expires_at;
+    items = [];
+    selectedId = null;
+    onMapCount = 0;
+    pollDelay = POLL_MS;
+    view = 'agent';
+    message = '';
+    estimate = null;
+    renderPanel();
+    schedulePoll(nextDelay());
   }
 
   /** Copies the text. On failure the field stays selected and the panel is not rebuilt. */
@@ -880,24 +919,29 @@ export function createAiMapping(deps) {
 
   /** A new key and text for this run. The old text stops working at once. */
   async function newAgentText() {
-    if (!run) return;
+    if (!run || busy) return;
+    busy = true;
+    renderPanel();
     try {
       const res = await api(`${apiBase}/runs/${encodeURIComponent(run.id)}/agent-key`, {
         method: 'POST',
         signal: deps.signal,
       });
+      busy = false;
       agentText = res.agent.instructions;
       agentExpires = res.agent.expires_at;
       view = 'agent';
       message = t('aiNewTextDone');
       renderPanel();
     } catch (err) {
+      busy = false;
       setMessage(errorText(err));
     }
   }
 
   /** Opens an earlier run from the list. Its section is not known, so the whole map is used. */
   async function openEarlier(id) {
+    clearAgentText();
     try {
       const res = await api(`${apiBase}/runs/${encodeURIComponent(id)}`, {
         signal: deps.signal,
@@ -983,6 +1027,7 @@ export function createAiMapping(deps) {
         signal: deps.signal,
       });
       run = { ...(res.run ?? { ...run, status: 'cancelled' }), source: run.source };
+      clearAgentText();
     } catch (err) {
       setMessage(errorText(err));
       return;
@@ -1039,6 +1084,11 @@ export function createAiMapping(deps) {
 
   /** A run that has ended: its error, or its suggestions read in the browser. */
   async function showFinished(finished) {
+    // The run has ended: its text and key are no longer of use.
+    clearAgentText();
+    if (!open && finished.status !== 'failed' && (finished.suggestions ?? []).length > 0) {
+      markReady();
+    }
     if (finished.status === 'failed') {
       rememberRun(null);
       view = 'area';
@@ -1051,6 +1101,7 @@ export function createAiMapping(deps) {
   async function loadPrevious() {
     const saved = rememberedRun();
     if (!saved) return;
+    clearAgentText();
     try {
       const res = await api(`${apiBase}/runs/${encodeURIComponent(saved.id)}`, {
         signal: deps.signal,

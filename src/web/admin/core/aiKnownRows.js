@@ -59,7 +59,9 @@ export function knownRowsIn(doc, { rect, geo }) {
     if (!meets) continue;
     out.push({
       section: plainSection(node.getAttribute('data-section')),
-      label: plainLabel(node.getAttribute('data-line-label')),
+      // The printed label when the row has one; a row without it (made before labels, or by a
+      // suggestion whose label is the number) is known by its row number.
+      label: plainLabel(node.getAttribute('data-line-label') || node.getAttribute('data-line')),
       box: [x0, y0, x1, y1],
     });
     if (out.length === MAX_KNOWN_ROWS) break;

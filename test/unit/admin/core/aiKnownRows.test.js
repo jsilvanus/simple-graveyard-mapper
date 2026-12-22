@@ -9,8 +9,8 @@ function mapWith(rows) {
     .map(
       (r, i) =>
         `<polygon id="l-${i}" data-kind="line" data-section="${r.section}"${
-          r.label ? ` data-line-label="${r.label}"` : ''
-        } points="${r.points}"/>`,
+          r.line ? ` data-line="${r.line}"` : ''
+        }${r.label ? ` data-line-label="${r.label}"` : ''} points="${r.points}"/>`,
     )
     .join('');
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 1000" data-sigma-schema="1">
@@ -74,6 +74,30 @@ describe('known rows of an area', () => {
     const [row] = knownRowsIn(doc, { rect: RECT, geo: GEO });
     assert.equal(row.section, null);
     assert.equal(row.label, '3');
+  });
+
+  it('reads the printed label of a row made in the editor, and the row number of an older one', () => {
+    // The editor writes data-line always and data-line-label only when there is a label.
+    const doc = mapWith([
+      { section: 'A', line: '3', label: 'II 7', points: '120,120 300,120 300,140 120,140' },
+      { section: 'A', line: '8', points: '120,160 300,160 300,180 120,180' },
+    ]);
+    const rows = knownRowsIn(doc, { rect: RECT, geo: GEO });
+    assert.deepEqual(
+      rows.map((r) => [r.section, r.label]),
+      [
+        ['A', 'II 7'],
+        ['A', '8'],
+      ],
+    );
+  });
+
+  it('a printed label that is not a plain label is left out, not replaced by the number', () => {
+    const doc = mapWith([
+      { section: 'A', line: '4', label: 'Virtanen', points: '120,120 300,120 300,140 120,140' },
+    ]);
+    const [row] = knownRowsIn(doc, { rect: RECT, geo: GEO });
+    assert.equal(row.label, null);
   });
 
   it('is empty for a map without rows', () => {

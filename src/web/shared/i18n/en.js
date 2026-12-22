@@ -932,6 +932,7 @@ export const strings = {
   aiAgentExpiredNote: 'The text expired. The suggestions read so far are shown.',
   aiNewTextDone: 'The new text is ready. The old one no longer works.',
   aiNewText: 'New text',
+  aiToolReady: 'suggestions ready',
   aiAgentReopened: 'The text is not kept in the browser. If you cannot find it, make a new one.',
   aiAgentExpires: 'The text is valid until {time}.',
   aiAgentProgress: '{done} of {total} images read.',
