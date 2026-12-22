@@ -321,6 +321,7 @@ export const strings = {
   rowAdd: 'Lisää rivi',
   rowSplitAdd: 'Lisää rivipari',
   rowNeedsNumber: 'Anna rivin numero (positiivinen kokonaisluku).',
+  rowCountTooMany: 'Rivillä voi olla enintään {max} hautaa. Anna pienempi määrä.',
   rowNeedsSection: 'Osasto on pakollinen.',
   graveNoRow: 'Hautapaikan pitää olla rivin sisällä.',
   graveAdd: 'Lisää hautapaikka',
