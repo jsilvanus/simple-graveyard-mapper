@@ -200,7 +200,10 @@ function applyCreate(doc, elementId, elementType, newGeometry, newAttributes) {
   else if (elementId.startsWith('g-')) layerName = 'graves';
 
   // Background pictures and tilesets go into the background layer, not under <svg>.
-  if (!layerName && (newAttributes?.['data-tileset'] != null || newAttributes?.['data-asset'] != null)) {
+  if (
+    !layerName &&
+    (newAttributes?.['data-tileset'] != null || newAttributes?.['data-asset'] != null)
+  ) {
     layerName = 'background';
   }
   if (layerName) {

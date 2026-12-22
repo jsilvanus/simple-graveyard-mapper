@@ -56,14 +56,20 @@ test.describe('background picture uploaded with the button survives a reload', (
     await page.locator('input[type="file"][accept*="sigma"]').setInputFiles(SIGMA);
     await saved;
 
-    const stored = await page.evaluate(async (url) => (await (await fetch(url)).json()).svg, WORKING);
+    const stored = await page.evaluate(
+      async (url) => (await (await fetch(url)).json()).svg,
+      WORKING,
+    );
     const layer = backgroundLayer(stored);
     expect(layer).toContain('data-tileset=');
     expect(stored.match(/data-tileset=/g)).toHaveLength(1);
 
     await page.reload();
     await expect(page.locator('svg.canvas')).toBeVisible();
-    const reloaded = await page.evaluate(async (url) => (await (await fetch(url)).json()).svg, WORKING);
+    const reloaded = await page.evaluate(
+      async (url) => (await (await fetch(url)).json()).svg,
+      WORKING,
+    );
     expect(backgroundLayer(reloaded)).toContain('data-tileset=');
   });
 });

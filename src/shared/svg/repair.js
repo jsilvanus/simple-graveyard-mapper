@@ -233,7 +233,15 @@ function reverseGraveWidths(el) {
   el.setAttribute('data-grave-widths', raw.split(',').filter(Boolean).reverse().join(','));
 }
 
-const BG_ITEM_ATTRS = ['data-asset', 'data-tileset', 'data-name', 'data-dx', 'data-dy', 'data-scale', 'data-opacity'];
+const BG_ITEM_ATTRS = [
+  'data-asset',
+  'data-tileset',
+  'data-name',
+  'data-dx',
+  'data-dy',
+  'data-scale',
+  'data-opacity',
+];
 
 /** Moves background items into the background layer and migrates a legacy layer. */
 function repairBackground(doc, changes) {
@@ -263,7 +271,11 @@ function repairBackground(doc, changes) {
       }
     }
     layer.appendChild(item);
-    changes.push({ rule: 2, id, message: 'Background picture moved out of the layer into an item of its own.' });
+    changes.push({
+      rule: 2,
+      id,
+      message: 'Background picture moved out of the layer into an item of its own.',
+    });
   }
 
   for (const el of strays) {
