@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.23.0
+## 0.24.0
 
 - **AI grave mapping (server and admin)**: a parish can let an AI service read the grave rows of a map and suggest them. Off by default; a parish admin switches it on under "AI-kartoitus". Map images of the chosen area are sent to Anthropic, the cost is shown before a run, and each run and each month have a limit. Suggestions are only shown; nothing is saved on the map. See `docs/ai-mapping.md`.
 

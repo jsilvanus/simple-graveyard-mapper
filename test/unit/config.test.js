@@ -57,6 +57,16 @@ describe('loadConfig', () => {
     assert.ok(Object.isFrozen(config.database));
   });
 
+  it('defaults the unused tileset cleanup to list and rejects unknown modes', () => {
+    assert.equal(loadConfig(DEV_ENV).unusedTilesetCleanup, 'list');
+    assert.equal(
+      loadConfig({ ...DEV_ENV, UNUSED_TILESET_CLEANUP: 'Remove' }).unusedTilesetCleanup,
+      'remove',
+    );
+    const problems = problemsOf(() => loadConfig({ ...DEV_ENV, UNUSED_TILESET_CLEANUP: 'delete' }));
+    assert.ok(problems.some((p) => p.includes('UNUSED_TILESET_CLEANUP')));
+  });
+
   it('requires a database connection', () => {
     const problems = problemsOf(() => loadConfig({ NODE_ENV: 'development' }));
     assert.ok(problems.some((p) => p.includes('DATABASE_URL')));
