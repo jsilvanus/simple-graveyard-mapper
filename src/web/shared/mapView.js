@@ -273,7 +273,7 @@ export async function mountMapView(container, options) {
   /** @param {Highlight | null} target @param {{ zoom?: boolean }} [opts] */
   const highlight = (target, { zoom = true } = {}) => {
     state.highlight = target;
-    for (const node of svg.querySelectorAll('.sm-hl')) node.classList.remove('sm-hl');
+    for (const node of svg.querySelectorAll('.sm-hl')) unmarkHl(node);
     ui.sectionSelect.value = target ? target.section : '';
     if (!target) {
       setStatus('');
@@ -285,14 +285,31 @@ export async function mountMapView(container, options) {
       setStatus(t('map.notFound', { target: label }), 'error');
       return;
     }
-    for (const node of matches) node.classList.add('sm-hl');
+    for (const node of matches) markHl(node);
     setStatus(t('map.highlighted', { target: label }));
     if (zoom) zoomToNodes(matches);
   };
 
+  /**
+   * Highlights a node with the colour of its kind: sections blue, grave lines
+   * orange. The grave itself is drawn as a red marker, not here.
+   * @param {Element} node
+   */
+  const markHl = (node) => {
+    node.classList.add('sm-hl');
+    node.classList.add(
+      node.getAttribute('data-kind') === 'section' ? 'sm-hl-section' : 'sm-hl-line',
+    );
+  };
+
+  /** @param {Element} node */
+  const unmarkHl = (node) => {
+    node.classList.remove('sm-hl', 'sm-hl-section', 'sm-hl-line');
+  };
+
   /** Removes a grave drawing (marker, label and row highlight). */
   const clearGraveDrawing = () => {
-    for (const node of state.graveRows) node.classList.remove('sm-hl');
+    for (const node of state.graveRows) unmarkHl(node);
     for (const node of state.graveNodes) node.remove();
     state.graveNodes = [];
     state.graveRows = [];
@@ -310,7 +327,7 @@ export async function mountMapView(container, options) {
     const rows = findTargets(svg, { section: String(result.section), line: String(result.line) });
     const sections = sectionNodes(String(result.section));
     const highlighted = [...sections, ...rows];
-    for (const node of highlighted) node.classList.add('sm-hl');
+    for (const node of highlighted) markHl(node);
     state.graveRows = highlighted;
     const nodes = [...rows, ...addMarker(result, '')];
     if (zoom && nodes.length > 0) zoomToNodes(nodes);
@@ -436,14 +453,14 @@ export async function mountMapView(container, options) {
       addSectionNumbers();
     } else if (name === 'sectionRed') {
       for (const node of sectionNodes(String(result.section))) {
-        node.classList.add('sm-hl');
+        markHl(node);
         state.graveRows.push(node);
       }
     } else if (name === 'lines') {
       svg.classList.remove('sm-simple');
     } else if (name === 'lineRed') {
       for (const node of lineNodes(result)) {
-        node.classList.add('sm-hl');
+        markHl(node);
         state.graveRows.push(node);
       }
     } else if (name === 'zoomSection') {

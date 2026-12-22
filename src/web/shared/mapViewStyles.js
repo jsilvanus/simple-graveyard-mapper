@@ -85,6 +85,16 @@ export const MAP_VIEW_CSS = `
   /* Halo: a white outline around the highlight keeps it visible over a dark background image. */
   filter: drop-shadow(0 0 1.5px #ffffff) drop-shadow(0 0 1.5px #ffffff);
 }
+/* Highlight colours by level. Blue and orange stay apart for colour-blind readers; the grave
+   stays red and is drawn as a marker. */
+.sm-svg .sm-hl-section {
+  fill: rgba(0, 114, 178, 0.26) !important;
+  stroke: #00609a !important;
+}
+.sm-svg .sm-hl-line {
+  fill: rgba(230, 159, 0, 0.42) !important;
+  stroke: #8a5a00 !important;
+}
 .sm-svg .sm-background { pointer-events: none; }
 /* Features are drawn without a fill, so only their stroke would take a click.
    Let the whole shape take the pointer, so a feature popup opens anywhere on it. */
