@@ -74,6 +74,67 @@ describe('mergeCropResults', () => {
     assert.equal(merged.length, 2);
   });
 
+  it('keeps two parallel tilted rows 80 px apart, one from each crop, as two rows', () => {
+    // 600 x 80 rows at 30 degrees: their boxes overlap by about three quarters.
+    const merged = mergeCropResults([
+      { crop: { x: 0, y: 0 }, rows: [row([120, 215, 680, 585], { angle_deg: 30 })] },
+      { crop: { x: 0, y: 0 }, rows: [row([80, 284, 640, 654], { angle_deg: 30 })] },
+    ]);
+    assert.equal(merged.length, 2);
+  });
+
+  it('keeps one tilted row seen in two crops as one row', () => {
+    const merged = mergeCropResults([
+      { crop: { x: 0, y: 0 }, rows: [row([120, 215, 680, 585], { angle_deg: 30 })] },
+      { crop: { x: 50, y: 0 }, rows: [row([75, 218, 635, 588], { angle_deg: 30 })] },
+    ]);
+    assert.equal(merged.length, 1);
+  });
+
+  it('joins a 2000 px row cut into two pieces that overlap by 350 px', () => {
+    // Share of the smaller piece is only about 0.39, so only the cut-off rule joins them.
+    const merged = mergeCropResults([
+      { crop: { x: 0, y: 0 }, rows: [row([100, 100, 1450, 180], { cut_off: true, graves: 4 })] },
+      { crop: { x: 1100, y: 0 }, rows: [row([0, 100, 900, 180], { cut_off: true, graves: 4 })] },
+    ]);
+    assert.equal(merged.length, 1);
+    assert.deepEqual(merged[0].rect, { x0: 100, y0: 100, x1: 2000, y1: 180 });
+    assert.equal(merged[0].graves, null);
+    assert.equal(merged[0].cut_off, true);
+  });
+
+  it('joins the same long row cut into two vertical pieces, angles 89 and -89', () => {
+    const merged = mergeCropResults([
+      {
+        crop: { x: 0, y: 0 },
+        rows: [row([100, 100, 204, 1450], { angle_deg: 89, cut_off: true })],
+      },
+      {
+        crop: { x: 0, y: 1100 },
+        rows: [row([100, 0, 204, 900], { angle_deg: -89, cut_off: true })],
+      },
+    ]);
+    assert.equal(merged.length, 1);
+    assert.deepEqual(merged[0].rect, { x0: 100, y0: 100, x1: 204, y1: 2000 });
+    assert.equal(merged[0].graves, null);
+  });
+
+  it('keeps two end-to-end rows that do not overlap as two rows, also when both are cut off', () => {
+    const merged = mergeCropResults([
+      { crop: { x: 0, y: 0 }, rows: [row([100, 100, 400, 180], { cut_off: true })] },
+      { crop: { x: 0, y: 0 }, rows: [row([420, 100, 700, 180], { cut_off: true })] },
+    ]);
+    assert.equal(merged.length, 2);
+  });
+
+  it('keeps 80 px rows overlapping by 10 px apart, also when both are cut off', () => {
+    const merged = mergeCropResults([
+      { crop: { x: 0, y: 0 }, rows: [row([100, 100, 400, 180], { cut_off: true })] },
+      { crop: { x: 0, y: 0 }, rows: [row([100, 170, 400, 250], { cut_off: true })] },
+    ]);
+    assert.equal(merged.length, 2);
+  });
+
   it('sorts top to bottom, then left to right, with ids r1, r2, ...', () => {
     const merged = mergeCropResults([
       {

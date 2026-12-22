@@ -2,14 +2,22 @@
  * Joins the rows that several overlapping crops report for the same grave row.
  * Pure: no I/O, so every rule is tested directly.
  *
- * Two rows are the same when they share at least 60 % of the smaller box and
- * their angles differ by at most 10 degrees. Two rows that share a long side
- * are different rows and are kept apart by the overlap test.
+ * Two sightings are the same row when their angles differ by at most 10 degrees,
+ * they share enough of the smaller box, and the centre of one lies on the line
+ * through the centre of the other, within half the thinner row. The last test
+ * is always applied: it keeps apart two parallel rows that overlap along a long
+ * side, which a share test alone cannot tell from one row seen twice.
  */
 
 /** Share of the smaller box that two boxes must have in common to be one row. */
 const SAME_ROW_SHARE = 0.6;
+/** Share needed when both sightings are cut off by their crop, whose boxes are partial. */
+const SAME_ROW_SHARE_CUT_OFF = 0.1;
 const SAME_ROW_ANGLE_DEG = 10;
+/** Thickness outside this range is not believed; the fallback is used instead. */
+const THICKNESS_MIN_PX = 8;
+/** Fallback thickness is at most this many pixels, and at most the box's own sides. */
+const THICKNESS_FALLBACK_MAX_PX = 60;
 const CERTAINTY_RANK = { low: 0, medium: 1, high: 2 };
 
 /**
@@ -56,25 +64,61 @@ function angleGap(a, b) {
 }
 
 /**
- * Two cut-off rows are one row when their centres lie on one line along the
- * mean angle, within half the thinner box.
+ * Mean of two angles on a line, where 89 and -89 are 2 degrees apart: the mean
+ * is 90, not 0. The second angle is moved by 180 degrees to lie within 90 of the
+ * first before averaging.
+ *
+ * @param {number} a @param {number} b degrees
+ * @returns {number} degrees
+ */
+function meanAxialAngle(a, b) {
+  let other = b;
+  if (other - a > 90) other -= 180;
+  else if (other - a < -90) other += 180;
+  return (a + other) / 2;
+}
+
+/**
+ * True thickness of a row from its bounding box and tilt:
+ * T = (h*|cos t| - w*|sin t|) / cos 2t. Near 45 degrees that formula is ill
+ * conditioned, and a value outside 8..min(w, h) is not believed either; both use
+ * min(w, h, 60) instead.
+ *
+ * @param {[number, number, number, number]} box
+ * @param {number} angleDeg
+ */
+function thicknessOf(box, angleDeg) {
+  const w = box[2] - box[0];
+  const h = box[3] - box[1];
+  const fallback = Math.min(w, h, THICKNESS_FALLBACK_MAX_PX);
+  const t = angleDeg * (Math.PI / 180);
+  const cos2 = Math.cos(2 * t);
+  if (Math.abs(cos2) < 0.3) return fallback;
+  const value = (h * Math.abs(Math.cos(t)) - w * Math.abs(Math.sin(t))) / cos2;
+  if (!(value >= THICKNESS_MIN_PX && value <= Math.min(w, h))) return fallback;
+  return value;
+}
+
+/**
+ * Whether the centre of b lies on the line through the centre of a, along the
+ * mean angle of the two rows, within half the thinner of the two rows.
  *
  * @param {Item} a @param {Item} b
  */
 function collinear(a, b) {
-  const theta = ((a.row.angle_deg + b.row.angle_deg) / 2) * (Math.PI / 180);
+  const theta = meanAxialAngle(a.row.angle_deg, b.row.angle_deg) * (Math.PI / 180);
   const ax = (a.box[0] + a.box[2]) / 2;
   const ay = (a.box[1] + a.box[3]) / 2;
   const bx = (b.box[0] + b.box[2]) / 2;
   const by = (b.box[1] + b.box[3]) / 2;
   // Distance of b's centre from the line through a's centre with direction theta.
   const across = Math.abs(-(bx - ax) * Math.sin(theta) + (by - ay) * Math.cos(theta));
-  const thinner = Math.min(thickness(a.box), thickness(b.box));
+  const thinner = Math.min(
+    thicknessOf(a.box, a.row.angle_deg),
+    thicknessOf(b.box, b.row.angle_deg),
+  );
   return across <= thinner / 2;
 }
-
-/** @param {[number, number, number, number]} box */
-const thickness = (box) => Math.min(box[2] - box[0], box[3] - box[1]);
 
 /**
  * @typedef {{ crop: number, row: CropRow, box: [number, number, number, number] }} Item
@@ -87,11 +131,11 @@ const thickness = (box) => Math.min(box[2] - box[0], box[3] - box[1]);
  */
 function sameRow(a, b) {
   if (a.crop === b.crop) return false;
-  const share = intersectionOf(a.box, b.box) / Math.min(areaOf(a.box), areaOf(b.box));
-  if (share < SAME_ROW_SHARE) return false;
   if (angleGap(a.row.angle_deg, b.row.angle_deg) > SAME_ROW_ANGLE_DEG) return false;
-  if (a.row.cut_off && b.row.cut_off) return collinear(a, b);
-  return true;
+  const bothCutOff = a.row.cut_off && b.row.cut_off;
+  const share = intersectionOf(a.box, b.box) / Math.min(areaOf(a.box), areaOf(b.box));
+  if (share < (bothCutOff ? SAME_ROW_SHARE_CUT_OFF : SAME_ROW_SHARE)) return false;
+  return collinear(a, b);
 }
 
 /**
