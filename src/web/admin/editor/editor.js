@@ -8,7 +8,6 @@
 import { resolveRowEnds } from '../../../shared/svg/rowEnds.js';
 import {
   centreLine,
-  diff,
   findOverlaps,
   parse,
   publicView,
@@ -105,6 +104,7 @@ import {
   keepMineMerge,
   mergeOthersIntoDocument,
   moveOwnNewNumbers,
+  otherAddedIds,
   serverMapDecision,
 } from './collaborationSync.js';
 import { createUserProfile } from '../userProfile.js';
@@ -529,7 +529,7 @@ export function mountEditor(container, ctx) {
         return { status: 'conflict', remoteIds: [], movedIds: [], rowMoves: [] };
       }
       // A row another editor added with the same number: this editor's new rows move.
-      const otherNewIds = diff(parse(acknowledgedSvg), parse(remoteSvg)).added.map((c) => c.id);
+      const otherNewIds = otherAddedIds(acknowledgedSvg, remoteSvg, ownNewIds);
       const moved = moveOwnNewNumbers(doc, { ownNewIds, otherNewIds });
       return {
         status: 'merged',
@@ -547,11 +547,16 @@ export function mountEditor(container, ctx) {
     }
   }
 
-  /** Tells this editor's user, and saves the moved numbers, after others' rows took their numbers. */
-  function noticeMovedRows(rowMoves) {
-    if (rowMoves.length === 0) return;
-    const first = rowMoves[0];
-    showBanner(t('rowNumberMoved', { from: first.from, to: first.to }));
+  /**
+   * Tells this editor's user, and saves the moved numbers, after others' rows took their numbers.
+   * Any moved element (a row, a road) is saved, but only a row gets the banner.
+   */
+  function noticeMovedRows(rowMoves, movedIds = []) {
+    if (rowMoves.length === 0 && movedIds.length === 0) return;
+    if (rowMoves.length > 0) {
+      const first = rowMoves[0];
+      showBanner(t('rowNumberMoved', { from: first.from, to: first.to }));
+    }
     autosave?.markDirty();
   }
 
@@ -585,7 +590,7 @@ export function mountEditor(container, ctx) {
               render();
               renderPanels();
             }
-            noticeMovedRows(result.rowMoves);
+            noticeMovedRows(result.rowMoves, result.movedIds);
           }
         }
       }
@@ -4901,7 +4906,7 @@ export function mountEditor(container, ctx) {
       }
       render();
       renderPanels();
-      noticeMovedRows(result.rowMoves);
+      noticeMovedRows(result.rowMoves, result.movedIds);
       // Highlight the drawn element, not the document node: only the canvas copy has
       // the dataset and styles that the highlight uses.
       for (const id of result.remoteIds) {

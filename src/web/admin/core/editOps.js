@@ -1058,11 +1058,10 @@ export function reorderBackgroundItemCommand(doc, itemId, direction) {
 }
 
 /**
- * @param {any} doc
- * @param {string} base
- * @returns {string} an id not present in the document
+ * Consonants and digits only. Without vowels the random part can never spell a word the
+ * server reads as a type (row, grave, line, section, feature).
  */
-const ID_CHARS = 'abcdefghijklmnopqrstuvwxyz0123456789';
+const ID_CHARS = 'bcdfghjkmnpqrstvwxz23456789';
 
 /** Fills the bytes with random values (the browser's or Node's Web Crypto). */
 function cryptoBytes(bytes) {
@@ -1087,10 +1086,10 @@ export function newElementId(doc, base, random = cryptoBytes) {
   }
   for (let attempt = 0; attempt < 100; attempt += 1) {
     let suffix = '';
-    // Bytes from 252 up are skipped, so every character is equally likely.
+    // Bytes from 243 up (243 = 27 * 9) are skipped, so every character is equally likely.
     while (suffix.length < 8) {
       for (const byte of random(new Uint8Array(8))) {
-        if (byte < 252 && suffix.length < 8) suffix += ID_CHARS[byte % 36];
+        if (byte < 243 && suffix.length < 8) suffix += ID_CHARS[byte % 27];
       }
     }
     const id = `${base}-${suffix}`;
@@ -1099,6 +1098,11 @@ export function newElementId(doc, base, random = cryptoBytes) {
   throw new Error('could not pick a free id');
 }
 
+/**
+ * @param {any} doc
+ * @param {string} base
+ * @returns {string} an id not present in the document
+ */
 export function uniqueId(doc, base) {
   const taken = new Set();
   for (const el of walkElements(doc.documentElement)) {

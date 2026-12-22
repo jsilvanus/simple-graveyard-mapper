@@ -130,7 +130,13 @@ function resolveSvgTagName(elementType, geometry, existingElement = null) {
   ) {
     return normalized;
   }
+  // The geometry says which tag it came from (see extractGeometry in svgDiff.js).
   if (Array.isArray(geometry?.points)) return 'polygon';
+  if (geometry?.d !== undefined) return 'path';
+  if (geometry?.rx !== undefined || geometry?.ry !== undefined) return 'ellipse';
+  if (geometry?.r !== undefined) return 'circle';
+  if (geometry?.x1 !== undefined) return 'line';
+  if (geometry?.width !== undefined) return 'rect';
   if (normalized === 'circle' || normalized === 'tree' || normalized === 'statue') return 'circle';
   return 'polygon';
 }
@@ -146,11 +152,12 @@ function resolveSvgTagName(elementType, geometry, existingElement = null) {
  * @returns {Element} New element
  */
 function createElement(doc, elementId, elementType, newGeometry, newAttributes) {
-  const elem = doc.createElement(resolveSvgTagName(elementType, newGeometry));
+  const tagName = resolveSvgTagName(elementType, newGeometry);
+  const elem = doc.createElement(tagName);
   elem.setAttribute('id', elementId);
 
-  // Apply geometry
-  const geomAttrs = geometryToAttributes(elementType, newGeometry);
+  // Apply geometry, by the tag the element is created with (never by a type read from its id).
+  const geomAttrs = geometryToAttributes(tagName, newGeometry);
   Object.entries(geomAttrs).forEach(([name, value]) => {
     elem.setAttribute(name, value);
   });

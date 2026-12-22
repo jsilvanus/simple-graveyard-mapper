@@ -5,6 +5,7 @@ import { createHistory } from '../../../../src/web/admin/core/commands.js';
 import {
   addBackgroundItemCommand,
   createSectionCommand,
+  newElementId,
 } from '../../../../src/web/admin/core/editOps.js';
 import {
   createFeatureElementCommand,
@@ -138,4 +139,19 @@ test('a split keeps the ids of the rows it shifts', () => {
   createHistory().execute(splitRowCommand(doc, 'l-II-12-single'), doc);
   assert.ok(idsOf(doc).has('l-II-13-single'));
   assert.equal(later.getAttribute('data-line'), '13');
+});
+
+test('U16 new id suffixes never contain a vowel, so they cannot spell a type word', () => {
+  const doc = parse('<svg xmlns="http://www.w3.org/2000/svg"></svg>');
+  // Every byte value is used in turn, so the suffix covers the whole byte range.
+  let counter = 0;
+  const random = (bytes) => {
+    for (let i = 0; i < bytes.length; i += 1) bytes[i] = (counter += 37) % 256;
+    return bytes;
+  };
+  for (let n = 0; n < 40; n += 1) {
+    const id = newElementId(doc, 'l-A-9-single', random);
+    assert.match(id, /^l-A-9-single-[bcdfghjkmnpqrstvwxz2-9]{8}$/);
+    assert.doesNotMatch(id.slice('l-A-9-single-'.length), /[aeiou]/);
+  }
 });

@@ -52,14 +52,34 @@ export function remoteChangeIds(acknowledged, remote) {
 }
 
 /**
- * Two changes to one element clash when both changed the same attribute, or when one side added
- * or removed the element. Changes to different attributes of one element merge.
+ * Ids of the elements another editor added in `remoteSvg` since `acknowledgedSvg`, without this
+ * editor's own new elements (its save answer may have been lost, so the server already has them).
+ */
+export function otherAddedIds(acknowledgedSvg, remoteSvg, ownNewIds) {
+  const own = new Set(ownNewIds);
+  return diff(parse(acknowledgedSvg), parse(remoteSvg))
+    .added.map((change) => change.id)
+    .filter((id) => !own.has(id));
+}
+
+/** Attributes whose changes may merge with another change on the same element. */
+const MERGEABLE_ATTRIBUTES = new Set(['data-line', 'data-line-label', 'data-section']);
+
+/**
+ * Two changes to one element clash when both changed the same attribute, when one side added or
+ * removed the element, or when both sides changed an attribute outside MERGEABLE_ATTRIBUTES.
  */
 function attributesClash(id, localChanges, remoteChanges) {
   const local = localChanges.changed.find((change) => change.id === id);
   const remote = remoteChanges.changed.find((change) => change.id === id);
   if (!local || !remote) return true;
-  return Object.keys(local.attrs ?? {}).some((name) => Object.hasOwn(remote.attrs ?? {}, name));
+  const localNames = Object.keys(local.attrs ?? {});
+  const remoteNames = Object.keys(remote.attrs ?? {});
+  if (localNames.some((name) => remoteNames.includes(name))) return true;
+  // Numbering may merge with any other change on the element. Two changes to anything else clash.
+  const localOther = localNames.some((name) => !MERGEABLE_ATTRIBUTES.has(name));
+  const remoteOther = remoteNames.some((name) => !MERGEABLE_ATTRIBUTES.has(name));
+  return localOther && remoteOther;
 }
 
 /** A canonical text of an element and its subtree, so equal elements compare equal. */
