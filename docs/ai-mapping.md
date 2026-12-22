@@ -72,6 +72,17 @@ unknown (`graves` is null).
   crop is sent. Requests already sent are not aborted: they finish, and their
   tokens and cost are added to the run, while its suggestions and count do not
   change.
+
+## Outline of a suggested row
+
+The editor draws each suggestion from the rectangle and tilt the server gives. This
+rough outline is the default and is what the mapper gets for every suggestion, from
+the server or from an agent. The corner finder's corners are used only when the
+finder is confident and each corner is within `max(6, min(15, 0.2 × row thickness))`
+background pixels of the rough corner in the same place. Otherwise the rough outline
+is kept and the row is marked for checking. `Adjust corners` works as before.
+(`chooseOutline` in `src/web/admin/core/aiSuggestions.js`.)
+
 - Suggestions are emptied after 90 days by the daily retention job. The run and
   its cost stay, so the monthly limit still counts them.
 

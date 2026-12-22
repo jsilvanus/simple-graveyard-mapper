@@ -628,3 +628,53 @@ export function createSuggestedRowsCommand(doc, rows) {
     },
   };
 }
+
+/**
+ * Tolerance for the corner finder, in background pixels: a corner may move this far from the
+ * rough outline and still be used. It grows with the row's thickness, between 6 and 15 px.
+ *
+ * @param {number} thicknessBg the row's shorter side, in background pixels
+ */
+export function cornerToleranceBg(thicknessBg) {
+  return Math.max(6, Math.min(15, 0.2 * thicknessBg));
+}
+
+/**
+ * Which outline a suggested row starts with. The rough quad, from the server's rectangle and
+ * angle, is the default: a measurement against hand-drawn rows showed its edges about 3 map units
+ * from the drawn ones, while the corner finder was often off. The corner finder's corners are
+ * used only when it is confident and each of its corners is within the tolerance of the rough
+ * quad's corner in the same place (the best of the four cyclic starts of the rough quad). If
+ * not, the rough quad is kept and the row is marked for checking.
+ *
+ * @param {{ rough: { x: number, y: number }[], found: { corners: { x: number, y: number }[] | null,
+ *   confident: boolean } | null, scale?: number }} input
+ *   rough and found in map units; scale is map units per background pixel
+ * @returns {{ corners: { x: number, y: number }[], cornerConfident: boolean }}
+ */
+export function chooseOutline({ rough, found, scale = 1 }) {
+  const copy = rough.map((p) => ({ x: p.x, y: p.y }));
+  if (!found?.confident || !Array.isArray(found.corners) || found.corners.length !== 4) {
+    return { corners: copy, cornerConfident: false };
+  }
+  const sides = rough.map((p, i) =>
+    Math.hypot(rough[(i + 1) % 4].x - p.x, rough[(i + 1) % 4].y - p.y),
+  );
+  const thicknessBg = Math.min(...sides) / scale;
+  const toleranceMap = cornerToleranceBg(thicknessBg) * scale;
+  let worst = Infinity;
+  for (let shift = 0; shift < 4; shift += 1) {
+    let most = 0;
+    for (let i = 0; i < 4; i += 1) {
+      const a = found.corners[i];
+      const b = rough[(i + shift) % 4];
+      most = Math.max(most, Math.hypot(a.x - b.x, a.y - b.y));
+    }
+    worst = Math.min(worst, most);
+  }
+  if (!(worst <= toleranceMap)) return { corners: copy, cornerConfident: false };
+  return {
+    corners: found.corners.map((p) => ({ x: p.x, y: p.y })),
+    cornerConfident: true,
+  };
+}

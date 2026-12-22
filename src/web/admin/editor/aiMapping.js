@@ -13,6 +13,7 @@ import { findRowCorners } from '../core/cornerFinder.js';
 import { getPoints } from '../core/editOps.js';
 import { sectionAt } from '../core/lineOps.js';
 import {
+  chooseOutline,
   createSuggestedRowsCommand,
   keepFewerReasons,
   overlapsExistingRow,
@@ -945,8 +946,9 @@ export function createAiMapping(deps) {
   }
 
   /**
-   * One server suggestion as a review item: exact corners from the corner finder (or the rough
-   * box), start from the first grave, the divider count, and the reasons to check it.
+   * One suggestion as a review item: the rough outline, or the corner finder's corners when it is
+   * confident and agrees with the rough outline (see chooseOutline), start from the first grave,
+   * the divider count, and the reasons to check it.
    * Returns null when it falls outside the chosen section, or 'onMap' when it is already a row.
    */
   async function analyse(s, target, chosen) {
@@ -983,8 +985,14 @@ export function createAiMapping(deps) {
           { data: patch.gray, width: patch.w, height: patch.h },
           rough.map(toPatch),
         );
-        corners = found.corners.map(toMap);
-        confident = Boolean(found.confident);
+        // The rough quad stays unless the finder is confident and agrees with it.
+        const outline = chooseOutline({
+          rough,
+          found: { corners: found.corners.map(toMap), confident: Boolean(found.confident) },
+          scale,
+        });
+        corners = outline.corners;
+        confident = outline.cornerConfident;
       }
     }
     // Overlap is a property of the polygon, not of which corner starts it, so the corners as found do.
