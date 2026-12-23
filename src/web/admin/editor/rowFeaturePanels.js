@@ -162,6 +162,14 @@ export function createRowFeaturePanels(deps) {
       value: initialGraveCount ? String(initialGraveCount) : '',
       'aria-label': t('rowGravesPerRow'),
     });
+    const partsInput = el('input', {
+      type: 'number',
+      min: '1',
+      max: '50',
+      step: '1',
+      value: '1',
+      'aria-label': t('rowPartsCreate'),
+    });
     const msg = el('p', { class: 'error', role: 'alert' });
     const estimateHint = el('p', { class: 'hint', role: 'status' });
 
@@ -174,6 +182,9 @@ export function createRowFeaturePanels(deps) {
       if (!lineLabel) return (msg.textContent = t('rowNeedsNumber'));
       if (graveVal > MAX_GRAVES_PER_ROW)
         return (msg.textContent = t('rowCountTooMany', { max: MAX_GRAVES_PER_ROW }));
+      // Empty means 1: no split. Otherwise the same split as "Jaa hautarivi" after creation.
+      const parts = partsInput.value.trim() === '' ? 1 : Math.floor(Number(partsInput.value));
+      if (!(parts >= 1 && parts <= 50)) return (msg.textContent = t('rowPartsRange', { max: 50 }));
       try {
         const num = allocateLineNumber(deps.doc(), sec, lineLabel);
         const create = createRowCommand(deps.doc(), {
@@ -182,20 +193,31 @@ export function createRowFeaturePanels(deps) {
           lineLabel,
           points,
         });
-        deps.commit(create);
-        if (Number.isInteger(graveVal) && graveVal >= 1) {
-          deps.commit(
-            setAttributesCommand(
+        // Same merge key: the row, its count and its split are one undo step.
+        const mergeKey = `create-row-${create.id}`;
+        deps.commit({ ...create, mergeKey });
+        const counted = Number.isInteger(graveVal) && graveVal >= 1;
+        if (counted) {
+          deps.commit({
+            ...setAttributesCommand(
               deps.doc(),
               create.id,
               { 'data-grave-count': String(graveVal) },
               t('rowCount'),
             ),
-          );
+            mergeKey,
+          });
+        }
+        let selectId = create.id;
+        if (parts > 1) {
+          const split = splitRowIntoRowsCommand(deps.doc(), create.id, parts);
+          deps.commit({ ...split, mergeKey });
+          selectId = split.firstId;
         }
         deps.setTool('select');
-        deps.afterChange({ selection: create.id, clearDraft: true });
-        if (Number.isInteger(graveVal) && graveVal >= 1) {
+        deps.afterChange({ selection: selectId, clearDraft: true });
+        // A split already gives each part its grave lines, so detection runs only without one.
+        if (counted && parts === 1) {
           void deps.detectGraves?.(create.id, points, graveVal);
         }
       } catch (err) {
@@ -226,6 +248,8 @@ export function createRowFeaturePanels(deps) {
         el('label', {}, [t('rowLine'), line]),
         el('label', {}, [t('rowGravesPerRow'), gravesPerRow]),
         estimateHint,
+        el('label', {}, [t('rowPartsCreate'), partsInput]),
+        el('p', { class: 'hint', text: t('rowPartsHint') }),
         el('button', {
           type: 'submit',
           class: 'primary',
