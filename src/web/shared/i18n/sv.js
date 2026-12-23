@@ -799,8 +799,12 @@ export const strings = {
   importSigmaFile: 'Importera Sigma-fil',
   selectFile: 'Ingen fil vald',
   chooseFile: 'Välj fil',
-  selectSigmaFile: 'Välj en .sigma-fil för import',
-  importConfirmReplace: 'Importen ersätter kartans arbetsversion med filen. Fortsätta?',
+  selectSigmaFile:
+    'Välj en .sigma-fil att importera till kartans arbetsversion. Den publiceras inte förrän du publicerar den.',
+  importConfirmReplace:
+    'Importen ersätter hela kartans arbetsversion med filen. Objekt som inte finns i filen tas bort ur arbetsversionen. Fortsätta?',
+  importConfirmMerge:
+    'Importen ändrar kartans arbetsversion. Den publiceras inte förrän du publicerar den. Fortsätta?',
   uploadingFile: 'Laddar upp fil...',
   importFile: 'Importera',
   importComplete: 'Importen är klar!',

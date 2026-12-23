@@ -800,8 +800,12 @@ export const strings = {
   importSigmaFile: 'Tuo Sigma-tiedosto',
   selectFile: 'Tiedostoa ei ole valittu',
   chooseFile: 'Valitse tiedosto',
-  selectSigmaFile: 'Valitse .sigma-tiedosto tuotavaksi',
-  importConfirmReplace: 'Tuonti korvaa tämän kartan työversion tiedostolla. Jatketaanko?',
+  selectSigmaFile:
+    'Valitse .sigma-tiedosto, joka tuodaan tämän kartan työversioon. Sitä ei julkaista, ennen kuin julkaiset sen.',
+  importConfirmReplace:
+    'Tuonti korvaa tämän kartan koko työversion tiedostolla. Kohteet, joita tiedostossa ei ole, poistuvat työversiosta. Jatketaanko?',
+  importConfirmMerge:
+    'Tuonti muuttaa tämän kartan työversiota. Sitä ei julkaista, ennen kuin julkaiset sen. Jatketaanko?',
   uploadingFile: 'Ladataan tiedostoa...',
   importFile: 'Tuo',
   importComplete: 'Tuonti valmis!',
