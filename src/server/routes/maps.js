@@ -1539,18 +1539,15 @@ export function createMapRouter({ pool, storage }) {
       }
 
       await withTenant(pool, req.tenant.id, async (client) => {
-        // Get working copy for local version
+        // A graveyard with nothing saved yet imports into the empty map, as GET map/working shows it.
         const working = await findWorking(client, req.graveyard.id);
-        if (!working) {
-          throw new HttpError(404, 'Map not found');
-        }
-
         try {
           // Perform import with selected merge mode
           const result = await importSigma({
             sigmaBuffer: req.file.buffer,
             mergeMode: options.merge_mode,
-            localSvg: working.svg,
+            localSvg: working ? working.svg : emptyMapSvg(),
+            noWorkingCopy: !working,
             localEditLog: (
               await getEditHistory(client, { graveyardId: req.graveyard.id, limit: 500 })
             ).edits,

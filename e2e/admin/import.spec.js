@@ -1,13 +1,40 @@
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { expect, test } from '@playwright/test';
 import { closeOwnerPool, resetDatabase, seedGraveyard, seedTenant } from '../helpers/db.js';
 import { loginAs } from '../helpers/auth.js';
 import { BASE_URL } from '../helpers/env.js';
 import { fixtureMapSvg, publishMap } from '../helpers/maps.js';
+import { writeZip } from '../../src/server/storage/zip.js';
 
 const MAP = '/admin/#/t/example/g/main/map';
+const FRESH_MAP = '/admin/#/t/example/g/fresh/map';
+const FRESH_WORKING = '/api/admin/t/example/g/fresh/map/working';
+const TILED_SIGMA = fileURLToPath(
+  new URL('../../test/fixtures/sigma/tileset-small.sigma', import.meta.url),
+);
+const SECTION_POINTS = '10,10 200,10 200,120 10,120';
+
+/** A sigma file with one section and no other layer content. */
+function sectionsOnlySigma() {
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 1000" data-sigma-schema="1">
+  <g data-layer="sections" data-name="sections" data-visible-default="true" data-sort="1"><polygon id="s-A" data-kind="section" data-section="A" points="${SECTION_POINTS}"/></g>
+</svg>
+`;
+  const manifest = JSON.stringify({ sigma_version: '1.0', graveyard_id: 'fresh' });
+  return writeZip([
+    { name: 'manifest.json', data: manifest },
+    { name: 'map.svg', data: svg },
+  ]);
+}
+
+/** The points of the section with id s-A in a stored map. */
+function sectionPoints(svg) {
+  const tag = svg.match(/<polygon[^>]*\bid="s-A"[^>]*>/)?.[0] ?? '';
+  return tag.match(/\bpoints="([^"]*)"/)?.[1];
+}
 
 /** Counts elements by data-kind, to compare the drawn map before and after import. */
 function countKinds(svg) {
@@ -103,5 +130,59 @@ test.describe.serial('map import from the editor', () => {
 
     await page.waitForTimeout(1000);
     expect(importRequests).toEqual([]);
+  });
+  test('a graveyard with nothing saved takes a sections-only file, then a background keeps the sections', async ({
+    page,
+  }) => {
+    await seedGraveyard({ slug: 'fresh', name: 'Fresh graveyard' });
+    const emptyPath = path.join(mkdtempSync(path.join(tmpdir(), 'sigma-empty-')), 'sections.sigma');
+    writeFileSync(emptyPath, sectionsOnlySigma());
+
+    await loginAs(page, 'dev-admin');
+    await page.goto(FRESH_MAP);
+    await expect(page.locator('svg.canvas')).toBeVisible();
+
+    await page.getByTitle('Import map from sigma file').click();
+    const importDialog = page.locator('dialog.import-dialog');
+    await expect(importDialog).toBeVisible();
+    await importDialog.locator('input[type="file"]').setInputFiles(emptyPath);
+
+    const importResponses = [];
+    page.on('response', (r) => {
+      if (r.url().includes('/g/fresh/import') && r.request().method() === 'POST') {
+        importResponses.push(r.status());
+      }
+    });
+    page.once('dialog', (confirm) => confirm.accept());
+    await importDialog.locator('button.btn-primary').click();
+    await expect.poll(() => importResponses.length, { timeout: 30_000 }).toBeGreaterThan(0);
+    expect(importResponses).toEqual([200]);
+
+    const imported = await page.context().request.get(FRESH_WORKING, {
+      headers: { Origin: BASE_URL },
+    });
+    expect(imported.status()).toBe(200);
+    const importedSvg = (await imported.json()).svg;
+    expect(importedSvg).toContain('data-section="A"');
+    expect(sectionPoints(importedSvg)).toBe(SECTION_POINTS);
+
+    // Add a tiled background picture from the editor and check the sections again.
+    await page.reload();
+    await expect(page.locator('svg.canvas')).toBeVisible();
+    const saved = page.waitForResponse(
+      (r) => r.url().endsWith('/map/working') && r.request().method() === 'PUT' && r.ok(),
+    );
+    await page.locator('input[type="file"][accept*="sigma"]').setInputFiles(TILED_SIGMA);
+    await saved;
+
+    const stored = await page.context().request.get(FRESH_WORKING, {
+      headers: { Origin: BASE_URL },
+    });
+    const storedSvg = (await stored.json()).svg;
+    expect(sectionPoints(storedSvg)).toBe(SECTION_POINTS);
+    const background = storedSvg.match(/<[^>]*data-tileset="[^"]*"[^>]*>/)?.[0] ?? '';
+    expect(background).toContain('data-dx="0"');
+    expect(background).toContain('data-dy="0"');
+    expect(background).toContain('data-scale="1"');
   });
 });
