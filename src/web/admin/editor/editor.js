@@ -229,6 +229,57 @@ function setRoadGeometryCommand(doc, ref, { points, profile, curves }, label, me
  * @param {{ tenant: string, graveyard: string, rights: string[], navigate: (h: string) => void, signal: AbortSignal }} ctx
  * @returns {() => void} cleanup
  */
+/**
+ * The tool hot keys. The key handler, the toolbar letters and the tooltips all read this table,
+ * so they cannot drift apart. Tools that are not listed have no key.
+ */
+const TOOL_KEYS = {
+  select: 'V',
+  section: 'O',
+  line: 'G',
+  road: 'R',
+  feature: 'F',
+  wand: 'W',
+};
+
+/** The tool that a typed letter selects, or null. */
+function toolForKey(key) {
+  const letter = key.toUpperCase();
+  return Object.keys(TOOL_KEYS).find((tool) => TOOL_KEYS[tool] === letter) ?? null;
+}
+
+/** Shortcut shown beside a button on mouse screens; hidden from screen readers and on touch. */
+function keyHint(text) {
+  const fine =
+    typeof matchMedia === 'function' && matchMedia('(hover: hover) and (pointer: fine)').matches;
+  return fine ? el('span', { class: 'tool-key', 'aria-hidden': 'true', text }) : null;
+}
+
+/** Key that saves a local draft (a file download). It is not a tool, so it is not in TOOL_KEYS. */
+const LOCAL_DRAFT_KEY = 'S';
+
+/** Save-draft shortcut as shown to the user: Cmd on Apple devices, Ctrl elsewhere. */
+const SAVE_DRAFT_HINT =
+  typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform || '')
+    ? '⌘S'
+    : 'Ctrl+S';
+
+/** A tool button: its label, a tooltip with the hot key, and the key shown as a letter on mouse screens. */
+function toolButton(tool, label, attrs = {}) {
+  const key = TOOL_KEYS[tool];
+  return el(
+    'button',
+    {
+      type: 'button',
+      'data-tool': tool,
+      title: key ? `${label} (${key})` : label,
+      text: label,
+      ...attrs,
+    },
+    key ? [keyHint(key)].filter(Boolean) : [],
+  );
+}
+
 export function mountEditor(container, ctx) {
   const base = mapPath(ctx.tenant, ctx.graveyard);
   /** Key for this map's unfinished drawing in localStorage. */
@@ -3133,12 +3184,20 @@ export function mountEditor(container, ctx) {
 
   /** @param {KeyboardEvent} e */
   function onKey(e) {
-    // Letter shortcuts must not fire while someone types in a field.
-    if (
+    const typing =
       e.target instanceof HTMLElement &&
-      (/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName) || e.target.isContentEditable)
-    )
+      (/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName) || e.target.isContentEditable);
+    // Ctrl+S (Cmd+S) saves the draft, also while typing: leaving the field saves its value first.
+    // The browser's own save dialog is always suppressed.
+    if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 's') {
+      e.preventDefault();
+      if (e.target instanceof Element && e.target.closest('dialog')) return;
+      if (typing) e.target.blur();
+      void openSaveDraft();
       return;
+    }
+    // Letter shortcuts must not fire while someone types in a field.
+    if (typing) return;
     const mod = e.ctrlKey || e.metaKey;
     const key = e.key;
     if (mod && key.toLowerCase() === 'z' && !e.shiftKey) {
@@ -3192,28 +3251,13 @@ export function mountEditor(container, ctx) {
       e.preventDefault();
       return;
     }
-    if (!mod && (key === 'v' || key === 'V')) {
-      setTool('select');
+    const hotTool = !mod && !e.altKey && key.length === 1 ? toolForKey(key) : null;
+    if (hotTool) {
+      setTool(hotTool);
       return;
     }
-    if (!mod && (key === 's' || key === 'S')) {
-      setTool('section');
-      return;
-    }
-    if (!mod && (key === 'g' || key === 'G')) {
-      setTool('line');
-      return;
-    }
-    if (!mod && (key === 'r' || key === 'R')) {
-      setTool('road');
-      return;
-    }
-    if (!mod && (key === 'f' || key === 'F')) {
-      setTool('feature');
-      return;
-    }
-    if (!mod && (key === 'w' || key === 'W')) {
-      setTool('wand');
+    if (!mod && !e.altKey && key.length === 1 && key.toUpperCase() === LOCAL_DRAFT_KEY) {
+      downloadLocalDraft();
       return;
     }
     if (key.startsWith('Arrow') && state.selection) {
@@ -3550,36 +3594,23 @@ export function mountEditor(container, ctx) {
 
   function renderToolbar() {
     toolbar.replaceChildren(
-      el('button', {
-        type: 'button',
-        'data-tool': 'select',
+      toolButton('select', t('toolSelect'), {
         'aria-pressed': String(state.tool === 'select'),
-        text: t('toolSelect'),
         onclick: () => setTool('select'),
       }),
-      el('button', {
-        type: 'button',
-        'data-tool': 'section',
+      toolButton('section', t('toolSection'), {
         'aria-pressed': String(state.tool === 'section'),
-        text: t('toolSection'),
         disabled: canWrite ? undefined : '',
         onclick: () => setTool('section'),
       }),
       el('div', { class: 'toolbar-tool-group' }, [
-        el('button', {
-          type: 'button',
-          'data-tool': 'line',
+        toolButton('line', t('toolLine'), {
           'aria-pressed': String(state.tool === 'line'),
-          text: t('toolLine'),
-          title: `${t('toolLine')} (G)`,
           disabled: canWrite ? undefined : '',
           onclick: () => setTool('line'),
         }),
-        el('button', {
-          type: 'button',
-          'data-tool': 'wand',
+        toolButton('wand', t('toolWand'), {
           'aria-pressed': String(state.tool === 'wand'),
-          text: t('toolWand'),
           disabled: canWrite ? undefined : '',
           onclick: () => setTool('wand'),
         }),
@@ -3591,12 +3622,8 @@ export function mountEditor(container, ctx) {
         ['pathway', 'toolPathway'],
       ]),
       el('div', { class: 'toolbar-tool-group feature-tool-group' }, [
-        el('button', {
-          type: 'button',
-          'data-tool': 'feature',
+        toolButton('feature', t('toolFeature'), {
           'aria-pressed': String(state.tool === 'feature'),
-          text: t('toolFeature'),
-          title: `${t('toolFeature')} (F)`,
           disabled: canWrite ? undefined : '',
           onclick: () => setTool('feature'),
         }),
@@ -3696,17 +3723,27 @@ export function mountEditor(container, ctx) {
         text: t('previewWorking'),
         onclick: openPreview,
       }),
-      el('button', {
-        type: 'button',
-        text: t('draftSaveLocal'),
-        onclick: downloadLocalDraft,
-      }),
-      el('button', {
-        type: 'button',
-        text: t('draftSave'),
-        disabled: canWrite ? undefined : '',
-        onclick: openSaveDraft,
-      }),
+      el(
+        'button',
+        {
+          type: 'button',
+          title: `${t('draftSaveLocal')} (${LOCAL_DRAFT_KEY})`,
+          text: t('draftSaveLocal'),
+          onclick: downloadLocalDraft,
+        },
+        [keyHint(LOCAL_DRAFT_KEY)].filter(Boolean),
+      ),
+      el(
+        'button',
+        {
+          type: 'button',
+          title: `${t('draftSave')} (${SAVE_DRAFT_HINT})`,
+          text: t('draftSave'),
+          disabled: canWrite ? undefined : '',
+          onclick: openSaveDraft,
+        },
+        [keyHint(SAVE_DRAFT_HINT)].filter(Boolean),
+      ),
       el('button', {
         type: 'button',
         class: 'primary',
@@ -3727,11 +3764,8 @@ export function mountEditor(container, ctx) {
         'div',
         { class: 'toolbar-dropdown-menu' },
         tools.map(([tool, labelKey]) =>
-          el('button', {
-            type: 'button',
-            'data-tool': tool,
+          toolButton(tool, t(labelKey), {
             'aria-pressed': String(state.tool === tool),
-            text: t(labelKey),
             disabled:
               canWrite &&
               (tool === 'road' || tool === 'roadwand'
