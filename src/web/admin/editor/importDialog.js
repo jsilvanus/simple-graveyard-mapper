@@ -47,15 +47,6 @@ function el(tag, attrs = {}, children = []) {
         element.appendChild(document.createTextNode(child));
       }
     }
-  } else if (Array.isArray(attrs) && typeof attrs !== 'string') {
-    // Children as second argument (when no attrs)
-    for (const child of attrs) {
-      if (child instanceof Node) {
-        element.appendChild(child);
-      } else if (typeof child === 'string') {
-        element.appendChild(document.createTextNode(child));
-      }
-    }
   }
 
   return element;
@@ -238,7 +229,9 @@ export function createImportDialog(mapBase, graveyardName, callbacks = {}) {
   async function performImport() {
     if (!fileInput.files[0] || isImporting) return;
     // Import writes into the working draft, so ask first. Cancel sends nothing.
-    if (!window.confirm(t('importConfirmReplace'))) return;
+    const confirmKey =
+      options.merge_mode === 'fresh' ? 'importConfirmReplace' : 'importConfirmMerge';
+    if (!window.confirm(t(confirmKey))) return;
 
     isImporting = true;
     importBtn.disabled = true;

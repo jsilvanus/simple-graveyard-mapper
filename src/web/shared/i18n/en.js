@@ -800,8 +800,10 @@ export const strings = {
   selectFile: 'No file selected',
   chooseFile: 'Choose File',
   selectSigmaFile:
-    'Choose a .sigma file. Its elements are added to this map; the merge option decides what happens to existing ones.',
+    'Choose a .sigma file to import into this map’s working draft. It is not published until you publish it.',
   importConfirmReplace: 'Importing replaces the working draft of this map with the file. Continue?',
+  importConfirmMerge:
+    'Importing changes the working draft of this map. It is not published until you publish it. Continue?',
   uploadingFile: 'Uploading file...',
   importFile: 'Import',
   importComplete: 'Import complete!',

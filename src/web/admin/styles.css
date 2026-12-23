@@ -832,25 +832,6 @@ ul.layers {
     border-color: var(--accent);
   }
 
-  .admin-form-inline {
-    flex-direction: column;
-    align-items: stretch;
-  }
-
-  .admin-form-inline label {
-    max-width: 100%;
-  }
-
-  .admin-table {
-    font-size: 0.9em;
-    margin: 0.5em 0;
-  }
-
-  .admin-table th,
-  .admin-table td {
-    padding: 0.4em;
-  }
-
   .actions-cell {
     flex-direction: column;
   }
@@ -869,10 +850,6 @@ ul.layers {
   .lang-switch button {
     padding: 0.25em 0.5em;
     font-size: 0.85em;
-  }
-
-  .admin-manage {
-    max-width: 100%;
   }
 
   .badge-row {
@@ -2469,7 +2446,7 @@ input[type='color']:disabled {
 }
 
 .modal-large {
-  min-width: 800px;
+  min-width: min(800px, calc(100vw - 1.5rem));
   max-width: 1000px;
   max-height: 85vh;
   display: flex;
@@ -2977,5 +2954,16 @@ input[type='color']:disabled {
   .admin-table th,
   .admin-table td {
     padding: 0.4em;
+  }
+}
+
+/* On phones the header wraps, and the centred toggle covered its text. Keep it
+   in the top-right corner, clear of the title and the theme button. */
+@media (max-width: 768px) {
+  .ui-toggle-button,
+  .ui-toggle-button:hover {
+    left: auto;
+    right: 6px;
+    transform: none;
   }
 }

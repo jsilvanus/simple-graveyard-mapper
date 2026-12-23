@@ -800,8 +800,10 @@ export const strings = {
   selectFile: 'Ingen fil vald',
   chooseFile: 'Välj fil',
   selectSigmaFile:
-    'Välj en .sigma-fil. Dess objekt läggs till i den här kartan; sammanslagningsalternativet avgör vad som händer med befintliga objekt.',
+    'Välj en .sigma-fil att importera till kartans arbetsversion. Den publiceras inte förrän du publicerar den.',
   importConfirmReplace: 'Importen ersätter kartans arbetsversion med filen. Fortsätta?',
+  importConfirmMerge:
+    'Importen ändrar kartans arbetsversion. Den publiceras inte förrän du publicerar den. Fortsätta?',
   uploadingFile: 'Laddar upp fil...',
   importFile: 'Importera',
   importComplete: 'Importen är klar!',
