@@ -235,7 +235,7 @@ function setRoadGeometryCommand(doc, ref, { points, profile, curves }, label, me
  */
 const TOOL_KEYS = {
   select: 'V',
-  section: 'S',
+  section: 'O',
   line: 'G',
   road: 'R',
   feature: 'F',
@@ -254,6 +254,9 @@ function keyHint(text) {
     typeof matchMedia === 'function' && matchMedia('(hover: hover) and (pointer: fine)').matches;
   return fine ? el('span', { class: 'tool-key', 'aria-hidden': 'true', text }) : null;
 }
+
+/** Key that saves a local draft (a file download). It is not a tool, so it is not in TOOL_KEYS. */
+const LOCAL_DRAFT_KEY = 'S';
 
 /** Save-draft shortcut as shown to the user: Cmd on Apple devices, Ctrl elsewhere. */
 const SAVE_DRAFT_HINT =
@@ -3253,6 +3256,10 @@ export function mountEditor(container, ctx) {
       setTool(hotTool);
       return;
     }
+    if (!mod && !e.altKey && key.length === 1 && key.toUpperCase() === LOCAL_DRAFT_KEY) {
+      downloadLocalDraft();
+      return;
+    }
     if (key.startsWith('Arrow') && state.selection) {
       e.preventDefault();
       const step = e.shiftKey ? 10 : e.altKey ? 0.1 : 1;
@@ -3716,11 +3723,16 @@ export function mountEditor(container, ctx) {
         text: t('previewWorking'),
         onclick: openPreview,
       }),
-      el('button', {
-        type: 'button',
-        text: t('draftSaveLocal'),
-        onclick: downloadLocalDraft,
-      }),
+      el(
+        'button',
+        {
+          type: 'button',
+          title: `${t('draftSaveLocal')} (${LOCAL_DRAFT_KEY})`,
+          text: t('draftSaveLocal'),
+          onclick: downloadLocalDraft,
+        },
+        [keyHint(LOCAL_DRAFT_KEY)].filter(Boolean),
+      ),
       el(
         'button',
         {

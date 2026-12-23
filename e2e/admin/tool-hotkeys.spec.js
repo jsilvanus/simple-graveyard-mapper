@@ -26,6 +26,7 @@ test.describe('tool hot keys on the toolbar', () => {
     await expect(wand).toHaveAttribute('title', /\(W\)$/);
     await expect(page.locator('button[data-tool="select"]')).toHaveAttribute('title', /\(V\)$/);
     await expect(page.locator('button[data-tool="line"]')).toHaveAttribute('title', /\(G\)$/);
+    await expect(page.locator('button[data-tool="section"]')).toHaveAttribute('title', /\(O\)$/);
 
     await page.locator('body').click({ position: { x: 1, y: 1 } });
     await page.keyboard.press('w');
