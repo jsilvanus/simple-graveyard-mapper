@@ -235,7 +235,7 @@ function setRoadGeometryCommand(doc, ref, { points, profile, curves }, label, me
  */
 const TOOL_KEYS = {
   select: 'V',
-  section: 'O',
+  section: 'S',
   line: 'G',
   road: 'R',
   feature: 'F',
@@ -255,8 +255,9 @@ function keyHint(text) {
   return fine ? el('span', { class: 'tool-key', 'aria-hidden': 'true', text }) : null;
 }
 
-/** Key that saves a local draft (a file download). It is not a tool, so it is not in TOOL_KEYS. */
+/** Shift+S saves a local draft (a file download). It is not a tool, so it is not in TOOL_KEYS. */
 const LOCAL_DRAFT_KEY = 'S';
+const LOCAL_DRAFT_HINT = 'Shift+S';
 
 /** Save-draft shortcut as shown to the user: Cmd on Apple devices, Ctrl elsewhere. */
 const SAVE_DRAFT_HINT =
@@ -3251,13 +3252,14 @@ export function mountEditor(container, ctx) {
       e.preventDefault();
       return;
     }
+    // Shift+S first: it must not select the section tool.
+    if (!mod && !e.altKey && e.shiftKey && key === LOCAL_DRAFT_KEY) {
+      downloadLocalDraft();
+      return;
+    }
     const hotTool = !mod && !e.altKey && key.length === 1 ? toolForKey(key) : null;
     if (hotTool) {
       setTool(hotTool);
-      return;
-    }
-    if (!mod && !e.altKey && key.length === 1 && key.toUpperCase() === LOCAL_DRAFT_KEY) {
-      downloadLocalDraft();
       return;
     }
     if (key.startsWith('Arrow') && state.selection) {
@@ -3727,11 +3729,11 @@ export function mountEditor(container, ctx) {
         'button',
         {
           type: 'button',
-          title: `${t('draftSaveLocal')} (${LOCAL_DRAFT_KEY})`,
+          title: `${t('draftSaveLocal')} (${LOCAL_DRAFT_HINT})`,
           text: t('draftSaveLocal'),
           onclick: downloadLocalDraft,
         },
-        [keyHint(LOCAL_DRAFT_KEY)].filter(Boolean),
+        [keyHint(LOCAL_DRAFT_HINT)].filter(Boolean),
       ),
       el(
         'button',
