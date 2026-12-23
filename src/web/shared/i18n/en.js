@@ -799,7 +799,8 @@ export const strings = {
   importSigmaFile: 'Import Sigma File',
   selectFile: 'No file selected',
   chooseFile: 'Choose File',
-  selectSigmaFile: 'Select a .sigma file to import',
+  selectSigmaFile:
+    'Choose a .sigma file. Its elements are added to this map; the merge option decides what happens to existing ones.',
   importConfirmReplace: 'Importing replaces the working draft of this map with the file. Continue?',
   uploadingFile: 'Uploading file...',
   importFile: 'Import',

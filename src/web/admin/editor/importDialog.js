@@ -10,6 +10,12 @@ import { t } from '../../shared/i18n/index.js';
 function el(tag, attrs = {}, children = []) {
   const element = document.createElement(tag);
 
+  // Children may be passed as the second argument: el('div', [child, ...]).
+  if (Array.isArray(attrs)) {
+    children = attrs;
+    attrs = {};
+  }
+
   if (typeof attrs === 'string') {
     // If second arg is string, it's the text content
     element.textContent = attrs;

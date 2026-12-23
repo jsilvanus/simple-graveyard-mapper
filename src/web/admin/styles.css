@@ -2042,7 +2042,7 @@ input[type='color']:disabled {
   border: 1px solid var(--line);
   border-radius: 0.4em;
   box-shadow: 0 4px 16px rgba(0, 0, 0, 0.2);
-  max-width: 500px;
+  max-width: min(500px, calc(100vw - 1.5rem));
   padding: 0;
   background: var(--panel);
 }
@@ -2368,8 +2368,10 @@ input[type='color']:disabled {
 /* Import & Conflict Resolution Dialogs */
 
 .import-dialog {
-  min-width: 500px;
-  max-width: 600px;
+  box-sizing: border-box;
+  width: min(600px, calc(100vw - 1.5rem));
+  min-width: 0;
+  max-width: min(600px, calc(100vw - 1.5rem));
 }
 
 .import-dialog .file-selection {
@@ -2948,5 +2950,32 @@ input[type='color']:disabled {
     /* Above the collaboration indicator (z-index 50 on phones), which would cover the list, and
        above the properties drawer (z-index 100) and its edge toggle (101), which would cover it. */
     z-index: 102;
+  }
+}
+
+/* Admin pages on phones. These come after the base .admin-* rules, which would
+   otherwise override them (same specificity, later in the file). */
+.admin-table-host {
+  max-width: 100%;
+  overflow-x: auto;
+}
+@media (max-width: 768px) {
+  .admin-manage {
+    max-width: 100%;
+  }
+  .admin-form-inline {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .admin-form-inline label {
+    max-width: 100%;
+  }
+  .admin-table {
+    font-size: 0.9em;
+    margin: 0.5em 0;
+  }
+  .admin-table th,
+  .admin-table td {
+    padding: 0.4em;
   }
 }

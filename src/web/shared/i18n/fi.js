@@ -800,7 +800,8 @@ export const strings = {
   importSigmaFile: 'Tuo Sigma-tiedosto',
   selectFile: 'Tiedostoa ei ole valittu',
   chooseFile: 'Valitse tiedosto',
-  selectSigmaFile: 'Valitse .sigma-tiedosto tuotavaksi',
+  selectSigmaFile:
+    'Valitse .sigma-tiedosto. Sen kohteet lisätään tähän karttaan; yhdistämisvaihtoehto määrää, mitä olemassa oleville kohteille tehdään.',
   importConfirmReplace: 'Tuonti korvaa tämän kartan työversion tiedostolla. Jatketaanko?',
   uploadingFile: 'Ladataan tiedostoa...',
   importFile: 'Tuo',
