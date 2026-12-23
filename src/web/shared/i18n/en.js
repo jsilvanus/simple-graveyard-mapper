@@ -801,7 +801,8 @@ export const strings = {
   chooseFile: 'Choose File',
   selectSigmaFile:
     'Choose a .sigma file to import into this map’s working draft. It is not published until you publish it.',
-  importConfirmReplace: 'Importing replaces the working draft of this map with the file. Continue?',
+  importConfirmReplace:
+    'Importing replaces the whole working draft of this map with the file. Shapes that are not in the file are removed from the draft. Continue?',
   importConfirmMerge:
     'Importing changes the working draft of this map. It is not published until you publish it. Continue?',
   uploadingFile: 'Uploading file...',
