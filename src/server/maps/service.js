@@ -1,4 +1,5 @@
-import { index, diff as diffDocuments, serialize } from '../../shared/svg/index.js';
+import { index, diff as diffDocuments, parse, serialize } from '../../shared/svg/index.js';
+import { addGraveShapes, removeGraveShapes } from '../../shared/svg/graveShapes.js';
 import { HttpError } from '../middleware/errors.js';
 import { emptyMapSvg, inspectStored, prepareSvg, sha256Hex } from './documents.js';
 import { computeDiff } from './svgDiff.js';
@@ -140,7 +141,10 @@ function staleLock(currentLock) {
  * @param {import('pg').PoolClient} client
  * @param {{ tenantId: string, graveyardId: string, userSub: string, note: string }} input
  */
-export async function publishWorking(client, { tenantId, graveyardId, userSub, note }) {
+export async function publishWorking(
+  client,
+  { tenantId, graveyardId, userSub, note, graveLayoutFn = null },
+) {
   const { rows } = await client.query(
     'SELECT svg, lock_version FROM map_working_copies WHERE graveyard_id = $1 FOR UPDATE',
     [graveyardId],
@@ -154,7 +158,11 @@ export async function publishWorking(client, { tenantId, graveyardId, userSub, n
     });
   }
 
-  const text = serialize(doc);
+  // The published copy gets the derived grave shapes; the working copy does not.
+  // Without a layout function the published copy is the same as before.
+  const publishedDoc = parse(serialize(doc));
+  addGraveShapes(publishedDoc, graveLayoutFn);
+  const text = serialize(publishedDoc);
   const sha256 = sha256Hex(text);
   const { rows: next } = await client.query(
     `SELECT COALESCE(MAX(version_no), 0) + 1 AS version_no FROM map_versions WHERE graveyard_id = $1`,
@@ -325,7 +333,8 @@ async function loadSvg(client, graveyardId, ref) {
   const versionNo = typeof ref === 'string' ? Number(ref.slice('version:'.length)) : ref;
   const version = await findVersion(client, graveyardId, versionNo);
   if (!version) throw new HttpError(404, `Version ${versionNo} not found`);
-  return version.svg;
+  // Diffs compare the maps as staff edit them, so derived grave shapes are left out.
+  return withoutGraveShapes(version.svg);
 }
 
 /**
@@ -354,6 +363,18 @@ export async function diffRefsWithMap(client, graveyardId, from, to) {
  * @param {import('pg').PoolClient} client
  * @param {{ tenantId: string, graveyardId: string, userSub: string, versionNo: number }} input
  */
+/**
+ * A published version carries the derived grave shapes. The working copy never
+ * does, so they are taken out before a version becomes the working copy.
+ * @param {string} text
+ * @returns {string}
+ */
+function withoutGraveShapes(text) {
+  const doc = parse(text);
+  removeGraveShapes(doc);
+  return serialize(doc);
+}
+
 export async function rollbackToVersion(client, { tenantId, graveyardId, userSub, versionNo }) {
   const version = await findVersion(client, graveyardId, versionNo);
   if (!version) throw new HttpError(404, `Version ${versionNo} not found`);
@@ -361,7 +382,7 @@ export async function rollbackToVersion(client, { tenantId, graveyardId, userSub
     tenantId,
     graveyardId,
     userSub,
-    svg: version.svg,
+    svg: withoutGraveShapes(version.svg),
     baseVersionNo: versionNo,
   });
 }
@@ -491,7 +512,10 @@ export async function findDraft(client, graveyardId, draftNo) {
  * @param {import('pg').PoolClient} client
  * @param {{ tenantId: string, graveyardId: string, userSub: string, draftNo: number, note: string }} input
  */
-export async function publishDraft(client, { tenantId, graveyardId, userSub, draftNo, note }) {
+export async function publishDraft(
+  client,
+  { tenantId, graveyardId, userSub, draftNo, note, graveLayoutFn = null },
+) {
   const draft = await findDraft(client, graveyardId, draftNo);
   if (!draft) throw new HttpError(404, `Draft ${draftNo} not found`);
 
@@ -502,7 +526,11 @@ export async function publishDraft(client, { tenantId, graveyardId, userSub, dra
     });
   }
 
-  const text = serialize(doc);
+  // The published copy gets the derived grave shapes; the working copy does not.
+  // Without a layout function the published copy is the same as before.
+  const publishedDoc = parse(serialize(doc));
+  addGraveShapes(publishedDoc, graveLayoutFn);
+  const text = serialize(publishedDoc);
   const sha256 = sha256Hex(text);
   const { rows: next } = await client.query(
     `SELECT COALESCE(MAX(version_no), 0) + 1 AS version_no FROM map_versions WHERE graveyard_id = $1`,

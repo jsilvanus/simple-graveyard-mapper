@@ -1,3 +1,4 @@
+import { GRAVE_SHAPE_LAYER } from '../../shared/svg/graveShapes.js';
 import { Router } from 'express';
 import { withTenant } from '../db/withTenant.js';
 import { findTenantBySlug, resolveGraveyard, withPlatformAdmin } from '../auth/db.js';
@@ -308,7 +309,13 @@ export function createPublicRouter({
         if (!version) return null;
         const entries = index(parse(version.svg)).layers;
         const layers = entries
-          .filter((entry) => entry.layer !== 'background' && entry.layer !== 'graves')
+          // Grave shapes are derived for the stepped search, not a layer a visitor picks.
+          .filter(
+            (entry) =>
+              entry.layer !== 'background' &&
+              entry.layer !== 'graves' &&
+              entry.layer !== GRAVE_SHAPE_LAYER,
+          )
           .sort((a, b) => Number(a.sort) - Number(b.sort))
           .map((entry) => ({
             kind: entry.layer,

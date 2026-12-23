@@ -102,6 +102,15 @@ export const MAP_VIEW_CSS = `
 .sm-colors label { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; }
 .sm-colors input[type="color"] { width: 44px; height: 44px; padding: 0; border: 0; background: none; }
 .sm-svg .sm-background { pointer-events: none; }
+/* Derived grave shapes are published with the map but stay invisible until the located grave
+   is highlighted. The grave colour is the same as the marker's. */
+.sm-svg [data-kind="grave-shape"] { fill: none; stroke: none; pointer-events: none; }
+.sm-svg .sm-hl-grave-shape {
+  fill: var(--sm-hl-grave, #b3261e) !important;
+  fill-opacity: 0.55;
+  stroke: #7a1710 !important;
+  stroke-width: 0.6px;
+}
 /* Features are drawn without a fill, so only their stroke would take a click.
    Let the whole shape take the pointer, so a feature popup opens anywhere on it. */
 .sm-svg [data-feature] { pointer-events: all; cursor: pointer; }

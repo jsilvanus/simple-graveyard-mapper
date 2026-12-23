@@ -267,7 +267,11 @@ describe('map storage API: save, publish, versions, rollback, assets', () => {
       const working = await (await call('GET', `${mapPath()}/working`, cookies.viewerA)).json();
       const v1 = (await (await call('GET', `${mapPath()}/versions/1`, cookies.viewerA)).json())
         .version;
-      assert.equal(working.svg, v1.svg);
+      // The published copy carries the derived grave shapes; the working copy does not.
+      assert.match(v1.svg, /data-layer="grave-shapes"/);
+      assert.doesNotMatch(working.svg, /data-layer="grave-shapes"/);
+      const withoutShapes = v1.svg.replace(/<g data-layer="grave-shapes"[\s\S]*?<\/g>/, '');
+      assert.equal(working.svg.replace(/\s+/g, ''), withoutShapes.replace(/\s+/g, ''));
       const versions = (await (await call('GET', `${mapPath()}/versions`, cookies.viewerA)).json())
         .versions;
       assert.equal(versions.length, 2);
