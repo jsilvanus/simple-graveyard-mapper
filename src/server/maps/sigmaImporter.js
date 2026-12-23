@@ -10,6 +10,7 @@
 
 import unzipper from 'unzipper';
 import { createHash } from 'crypto';
+import { ensureLayer } from '../../shared/svg/layers.js';
 import { attr, walkElements } from '../../shared/svg/xml.js';
 
 /**
@@ -167,10 +168,20 @@ export async function performFreshImport(options) {
  * @param {Object} options.importedEditLog - Edits from .sigma file
  * @param {Function} options.parse - SVG parser (from shared/svg)
  * @param {Function} options.serialize - SVG serializer
+ * @param {boolean} [options.noWorkingCopy=false] - true when the graveyard has nothing saved yet:
+ *   the local map is the empty placeholder, so the file's view box is taken and a layer the
+ *   placeholder lacks is created instead of dropping the file's elements
  * @returns {Promise<{type: 'additive', svgResult, editLog, newElementIds}>}
  */
 export async function performAdditiveImport(options) {
-  const { localSvg, importedSvg, importedEditLog, parse, serialize } = options;
+  const {
+    localSvg,
+    importedSvg,
+    importedEditLog,
+    parse,
+    serialize,
+    noWorkingCopy = false,
+  } = options;
 
   // Parse both SVGs to compare
   const localDoc = parse(localSvg);
@@ -210,7 +221,10 @@ export async function performAdditiveImport(options) {
         const importedParent = importedEl.parentElement;
         const layerName = importedParent?.getAttribute('data-layer');
         if (layerName) {
-          const resultLayer = findByAttr(resultDoc, 'data-layer', layerName);
+          let resultLayer = findByAttr(resultDoc, 'data-layer', layerName);
+          if (!resultLayer && noWorkingCopy) {
+            resultLayer = ensureLayer(resultDoc, layerName);
+          }
           if (resultLayer) {
             resultLayer.appendChild(importedEl.cloneNode(true));
           }
@@ -218,6 +232,12 @@ export async function performAdditiveImport(options) {
       }
     }
   });
+
+  // The empty placeholder's view box is only a placeholder: take the file's.
+  if (noWorkingCopy) {
+    const viewBox = importedDoc.documentElement.getAttribute('viewBox');
+    if (viewBox) resultDoc.documentElement.setAttribute('viewBox', viewBox);
+  }
 
   // Filter edit log: only keep edits for NEW element IDs
   const filteredEditLog = (importedEditLog || []).filter((edit) => {
@@ -429,7 +449,16 @@ function extractElementType(elementId) {
  * @returns {Promise<{type, svgResult, editLog, conflicts?, newElements?}>}
  */
 export async function importSigma(options) {
-  const { sigmaBuffer, mergeMode, localSvg, localEditLog, parse, serialize, computeDiff } = options;
+  const {
+    sigmaBuffer,
+    mergeMode,
+    localSvg,
+    localEditLog,
+    parse,
+    serialize,
+    computeDiff,
+    noWorkingCopy = false,
+  } = options;
 
   // Extract and validate sigma file
   const {
@@ -454,6 +483,7 @@ export async function importSigma(options) {
       importedEditLog,
       parse,
       serialize,
+      noWorkingCopy,
     });
   }
 
@@ -475,6 +505,7 @@ export async function importSigma(options) {
         importedEditLog,
         parse,
         serialize,
+        noWorkingCopy,
       });
     }
 
