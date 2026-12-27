@@ -17,6 +17,7 @@ export function wwwAuthenticate(baseUrl, error) {
 }
 
 const PUBLIC_DISCOVERY_METHODS = new Set([
+  'server/discover',
   'initialize',
   'notifications/initialized',
   'ping',
@@ -25,9 +26,12 @@ const PUBLIC_DISCOVERY_METHODS = new Set([
 
 /**
  * True when the JSON-RPC body only invokes MCP handshake/discovery methods
- * (`initialize`, `notifications/initialized`, `ping`, `tools/list`), so an
- * aggregator such as toolhub-gateway can index the tool schema without a user
- * token while `tools/call` and `resources/read` still require authentication.
+ * (`server/discover`, `initialize`, `notifications/initialized`, `ping`,
+ * `tools/list`), so an aggregator such as toolhub-gateway can index the tool
+ * schema without a user token while `tools/call` and `resources/read` still
+ * require authentication. `server/discover` is the probe newer-protocol clients
+ * send first; answering it unauthenticated (with "method not found" or the SDK's
+ * own result) lets them fall back to `initialize` instead of giving up on a 401.
  * @param {unknown} body
  * @returns {boolean}
  */
