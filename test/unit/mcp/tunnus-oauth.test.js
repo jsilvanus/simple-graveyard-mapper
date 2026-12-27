@@ -381,4 +381,31 @@ describe('createMcpRouter in Tunnus OAuth mode', () => {
     assert.equal(callRes.status, 401);
     assert.match(callRes.headers.get('www-authenticate'), /resource_metadata="/);
   });
+
+  it('does not return 401 for unauthenticated server/discover, but still 401s tools/call', async () => {
+    const discoverRes = await fetch(`${base}/mcp`, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        accept: 'application/json, text/event-stream',
+      },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'server/discover', params: {} }),
+    });
+    assert.notEqual(discoverRes.status, 401);
+
+    const callRes = await fetch(`${base}/mcp`, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        accept: 'application/json, text/event-stream',
+      },
+      body: JSON.stringify({
+        jsonrpc: '2.0',
+        id: 2,
+        method: 'tools/call',
+        params: { name: 'list_tenants', arguments: {} },
+      }),
+    });
+    assert.equal(callRes.status, 401);
+  });
 });
