@@ -327,4 +327,58 @@ describe('createMcpRouter in Tunnus OAuth mode', () => {
     assert.equal(revokedRes.status, 401);
     assert.match(revokedRes.headers.get('www-authenticate'), /error="invalid_token"/);
   });
+
+  it('allows unauthenticated initialize and tools/list while rejecting unauthenticated tools/call with 401', async () => {
+    const initRes = await fetch(`${base}/mcp`, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        accept: 'application/json, text/event-stream',
+      },
+      body: JSON.stringify({
+        jsonrpc: '2.0',
+        id: 1,
+        method: 'initialize',
+        params: {
+          protocolVersion: '2025-03-26',
+          capabilities: {},
+          clientInfo: { name: 'gateway-discovery', version: '1.0' },
+        },
+      }),
+    });
+    assert.equal(initRes.status, 200);
+
+    const listRes = await fetch(`${base}/mcp`, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        accept: 'application/json, text/event-stream',
+      },
+      body: JSON.stringify({
+        jsonrpc: '2.0',
+        id: 2,
+        method: 'tools/list',
+        params: {},
+      }),
+    });
+    assert.equal(listRes.status, 200);
+    const listText = await listRes.text();
+    assert.match(listText, /search_graves/);
+
+    const callRes = await fetch(`${base}/mcp`, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        accept: 'application/json, text/event-stream',
+      },
+      body: JSON.stringify({
+        jsonrpc: '2.0',
+        id: 3,
+        method: 'tools/call',
+        params: { name: 'list_tenants', arguments: {} },
+      }),
+    });
+    assert.equal(callRes.status, 401);
+    assert.match(callRes.headers.get('www-authenticate'), /resource_metadata="/);
+  });
 });

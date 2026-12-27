@@ -16,6 +16,36 @@ export function wwwAuthenticate(baseUrl, error) {
   return error ? `${base}, error="${error}"` : base;
 }
 
+const PUBLIC_DISCOVERY_METHODS = new Set([
+  'initialize',
+  'notifications/initialized',
+  'ping',
+  'tools/list',
+]);
+
+/**
+ * True when the JSON-RPC body only invokes MCP handshake/discovery methods
+ * (`initialize`, `notifications/initialized`, `ping`, `tools/list`), so an
+ * aggregator such as toolhub-gateway can index the tool schema without a user
+ * token while `tools/call` and `resources/read` still require authentication.
+ * @param {unknown} body
+ * @returns {boolean}
+ */
+function isPublicDiscoveryBody(body) {
+  if (!body || typeof body !== 'object') return false;
+  const messages = Array.isArray(body) ? body : [body];
+  return (
+    messages.length > 0 &&
+    messages.every(
+      (msg) =>
+        msg &&
+        typeof msg === 'object' &&
+        typeof msg.method === 'string' &&
+        PUBLIC_DISCOVERY_METHODS.has(msg.method),
+    )
+  );
+}
+
 /**
  * @param {import('express').Router} router
  * @param {{
@@ -35,51 +65,62 @@ export function mountMcpEndpoint(router, { pool, baseUrl, limiter, oauthIssuer, 
   router.post('/mcp', async (req, res, next) => {
     try {
       const header = req.headers.authorization ?? '';
-      if (!header.startsWith('Bearer ')) {
-        res.set('WWW-Authenticate', wwwAuthenticate(baseUrl));
-        res.status(401).json({ error: 'unauthorized' });
-        return;
-      }
-      const token = header.slice('Bearer '.length);
       let grant = null;
+      let token = '';
       let anonymous = false;
 
-      if (verifyToken) {
-        const verified = await verifyToken(token);
-        if (!verified.ok) {
+      if (!header.startsWith('Bearer ')) {
+        if (!isPublicDiscoveryBody(req.body)) {
+          res.set('WWW-Authenticate', wwwAuthenticate(baseUrl));
+          res.status(401).json({ error: 'unauthorized' });
+          return;
+        }
+      } else {
+        token = header.slice('Bearer '.length);
+        if (verifyToken) {
+          const verified = await verifyToken(token);
+          if (!verified.ok) {
+            res.set('WWW-Authenticate', wwwAuthenticate(baseUrl, 'invalid_token'));
+            res.status(401).json({ error: 'invalid_token' });
+            return;
+          }
+          anonymous = verified.anonymous;
+          grant = await resolveTunnusGrant(pool, {
+            issuer: oauthIssuer ?? '',
+            clientId: verified.clientId,
+            sub: verified.sub,
+          });
+        } else {
+          grant = await findAccessToken(pool, token);
+        }
+
+        if (!grant) {
           res.set('WWW-Authenticate', wwwAuthenticate(baseUrl, 'invalid_token'));
           res.status(401).json({ error: 'invalid_token' });
           return;
         }
-        anonymous = verified.anonymous;
-        grant = await resolveTunnusGrant(pool, {
-          issuer: oauthIssuer ?? '',
-          clientId: verified.clientId,
-          sub: verified.sub,
-        });
-      } else {
-        grant = await findAccessToken(pool, token);
       }
 
-      if (!grant) {
-        res.set('WWW-Authenticate', wwwAuthenticate(baseUrl, 'invalid_token'));
-        res.status(401).json({ error: 'invalid_token' });
-        return;
-      }
-
-      const server = createMcpServer({ pool, baseUrl, grantId: grant.grant_id, limiter });
+      const server = createMcpServer({
+        pool,
+        baseUrl,
+        grantId: grant?.grant_id ?? null,
+        limiter,
+      });
       const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined });
       res.on('close', () => {
         transport.close().catch(() => {});
         server.close().catch(() => {});
       });
       await server.connect(transport);
-      req.auth = {
-        token,
-        clientId: grant.client_id,
-        scopes: [MCP_SCOPE],
-        extra: { grantId: grant.grant_id, ...(verifyToken ? { anonymous } : {}) },
-      };
+      if (grant) {
+        req.auth = {
+          token,
+          clientId: grant.client_id,
+          scopes: [MCP_SCOPE],
+          extra: { grantId: grant.grant_id, ...(verifyToken ? { anonymous } : {}) },
+        };
+      }
       await transport.handleRequest(req, res, req.body);
     } catch (err) {
       next(err);

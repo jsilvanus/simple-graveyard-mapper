@@ -22,7 +22,7 @@ const NOT_AVAILABLE = 'This tenant or graveyard is not available over MCP.';
 const SECTION_PATTERN = /^[A-Za-z0-9]+$/;
 
 /**
- * @typedef {{ pool: import('pg').Pool, baseUrl: string, grantId: string,
+ * @typedef {{ pool: import('pg').Pool, baseUrl: string, grantId: string | null,
  *   limiter: { take: (id: string) => { allowed: boolean, retryAfter: number } } }} McpContext
  */
 
@@ -169,6 +169,9 @@ function toolError(message) {
  */
 function guarded(ctx, body) {
   return async (args) => {
+    if (!ctx.grantId) {
+      return toolError('Authentication required.');
+    }
     const limit = ctx.limiter.take(ctx.grantId);
     if (!limit.allowed) {
       return toolError(`Rate limit exceeded. Retry after ${limit.retryAfter} seconds.`);
@@ -219,6 +222,9 @@ export function createMcpServer(ctx) {
   const annotations = { readOnlyHint: true, openWorldHint: false };
 
   const guardedResource = (body) => async (uri, variables) => {
+    if (!ctx.grantId) {
+      throw new McpError(ErrorCode.InvalidRequest, 'Authentication required.');
+    }
     const limit = ctx.limiter.take(ctx.grantId);
     if (!limit.allowed) {
       throw new McpError(
