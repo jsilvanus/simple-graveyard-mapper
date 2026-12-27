@@ -7,7 +7,7 @@ for each grave. Hidden, denied and inactive graves are never returned.
 
 ## Enabling a tenant
 
-A tenant admin sets, in the tenant settings (`PATCH /api/admin/t/:tenant/settings`):
+In the admin UI (**MCP-haku** page, `src/web/admin/pages/mcp.js`), or via `PATCH /api/admin/t/:tenant/settings`, a tenant admin sets:
 
 - `mcp_enabled`: `true` lets MCP clients search this tenant. Default `false`.
 - `public_base_url`: optional `https://` origin, with an optional path, on which
@@ -16,6 +16,8 @@ A tenant admin sets, in the tenant settings (`PATCH /api/admin/t/:tenant/setting
   is set, map links use `<public_base_url>/m/<graveyard>?code=<code>`; the host
   route `GET /m/<graveyard>` finds the tenant from the request host. Otherwise
   links use `<BASE_URL>/m/<tenant>/<graveyard>?code=<code>`.
+
+The same **MCP-haku** page lists accepted client grants (`GET /api/admin/t/:tenant/mcp/grants`) with 30-day call counts and a per-tenant **Block / Unblock** toggle (`PUT`/`DELETE /api/admin/t/:tenant/mcp/grants/:grantId/block`). Platform admins also see all grants across tenants (`GET /api/admin/mcp/grants`) with a global **Revoke** action (`POST /api/admin/mcp/grants/:grantId/revoke`).
 
 A tenant that is disabled, or a graveyard without a published map, gives the
 same error as an unknown one.
@@ -91,3 +93,16 @@ records the version it was accepted under.
   `${BASE_URL}/mcp`.
 - The consent page sends `form-action` for the client's redirect origin, or the
   browser does not follow the redirect after approving.
+
+## Agent code map
+
+| Area                        | File                                                                 | Purpose                                                                                        |
+| --------------------------- | -------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| Admin UI ("MCP-haku")       | `src/web/admin/pages/mcp.js`                                         | Toggle `mcp_enabled`, set `public_base_url`, view/block/revoke grants                          |
+| Settings validation & DB    | `src/server/tdm/settings.js`                                         | Zod schema (`tdmSettingsPatchSchema`) and `readSettings` for `mcp_enabled` / `public_base_url` |
+| Router & auth wiring        | `src/server/routes/mcp.js`                                           | Mounts discovery, built-in OAuth (when no external `oauthIssuer`), and `/mcp`                  |
+| HTTP transport              | `src/server/mcp/http.js`                                             | Stateless `POST /mcp` (`StreamableHTTPServerTransport`), bearer/Tunnus token verification      |
+| Tools & resources           | `src/server/mcp/tools.js`                                            | `list_tenants`, `list_graveyards`, `search_graves`, `sigma://` resources, `mcp_usage` tracking |
+| Constants & limits          | `src/server/mcp/terms.js`, `src/server/mcp/rateLimits.js`            | `MCP_SCOPE`, `MCP_PAGE_SIZE`, `RESERVATION`, per-grant rate limits                             |
+| OAuth & discovery           | `src/server/oauth/metadata.js`, `router.js`, `store.js`, `tunnus.js` | RFC 9728/8414 metadata, PKCE OAuth server, Tunnus JWT verification                             |
+| UI copy (AI assistant hint) | `src/web/shared/i18n/{fi,sv,en}.js`                                  | `mcp.admin.*` and `mcp.consent.*` translation keys                                             |

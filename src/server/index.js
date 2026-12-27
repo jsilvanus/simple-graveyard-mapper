@@ -58,6 +58,7 @@ const server = configureServer(
             venue: 'parish-wide',
             endpoint_url: config.baseUrl,
             ui_url: config.baseUrl,
+            mcp_url: `${config.baseUrl}/mcp`,
             openapi_url: `${config.baseUrl}/api/openapi.json`,
             auth: {
               type: 'oidc',
