@@ -45,18 +45,6 @@ export function requireSameOrigin(baseUrl) {
 }
 
 /**
- * Requires a right for the tenant (from the URL's tenant slug) and optionally
- * for one graveyard. Sets req.tenant, req.graveyard and req.rights.
- *
- * Tenant-level checks use group rights only. Graveyard-level checks add the
- * grants for that graveyard. A platform admin has no implicit tenant rights.
- *
- * @param {import('pg').Pool} pool
- * @param {string} right
- * @param {{ tenantParam?: string, graveyardParam?: string }} [options]
- * @returns {import('express').RequestHandler}
- */
-/**
  * The rights a signed-in person has on a tenant, or on one graveyard of it (`graveyard`
  * with `id` and `slug`): the tenant's group rights, the graveyard's group rights and the
  * database grants, as one list. Every check of a right goes through this, the web routes
@@ -66,9 +54,10 @@ export function requireSameOrigin(baseUrl) {
  * @param {{ sub: string, groupRights: Record<string, string[]>, graveyardGroupRights?: Record<string, Record<string, string[]>> }} user
  * @param {string} tenantSlug
  * @param {{ id: string, slug: string } | null} [graveyard]
+ * @param {{ grants?: boolean }} [options] `grants: false` leaves the database grants out
  * @returns {Promise<string[]>}
  */
-export async function rightsFor(pool, user, tenantSlug, graveyard = null) {
+export async function rightsFor(pool, user, tenantSlug, graveyard = null, { grants = true } = {}) {
   const graveyardSlug = graveyard?.slug ?? null;
   const groupRights = Object.hasOwn(user.groupRights, tenantSlug)
     ? user.groupRights[tenantSlug]
@@ -83,10 +72,22 @@ export async function rightsFor(pool, user, tenantSlug, graveyard = null) {
     tenantGraveyardGroups && Object.hasOwn(tenantGraveyardGroups, graveyardSlug)
       ? tenantGraveyardGroups[graveyardSlug]
       : [];
-  const grantRights = graveyard ? await grantRightsFor(pool, user.sub, graveyard.id) : [];
+  const grantRights = graveyard && grants ? await grantRightsFor(pool, user.sub, graveyard.id) : [];
   return effectiveRights({ groupRights, graveyardGroupRights, grantRights });
 }
 
+/**
+ * Requires a right for the tenant (from the URL's tenant slug) and optionally
+ * for one graveyard. Sets req.tenant, req.graveyard and req.rights.
+ *
+ * Tenant-level checks use group rights only. Graveyard-level checks add the
+ * grants for that graveyard. A platform admin has no implicit tenant rights.
+ *
+ * @param {import('pg').Pool} pool
+ * @param {string} right
+ * @param {{ tenantParam?: string, graveyardParam?: string }} [options]
+ * @returns {import('express').RequestHandler}
+ */
 export function requireRight(pool, right, { tenantParam = 'tenant', graveyardParam } = {}) {
   if (!RIGHTS.includes(right)) throw new TypeError(`unknown right: ${right}`);
   return async function rightGuard(req, _res, next) {

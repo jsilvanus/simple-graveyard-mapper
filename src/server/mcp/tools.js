@@ -6,15 +6,16 @@ import { McpError, ErrorCode } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
 import { withPlatformAdmin } from '../auth/db.js';
 import { resolveGraveyard } from '../auth/db.js';
-import { withTenant, withTenantSlug } from '../db/withTenant.js';
+import { withTenant } from '../db/withTenant.js';
 import { resolveNotice } from '../tdm/notice.js';
 import { DEFAULT_LANG, SUPPORTED } from '../../web/shared/i18n/index.js';
 import { loadTenantRights } from '../tdm/service.js';
 import { searchGraves } from '../search/search.js';
 import { parseSearchQuery } from '../search/query.js';
 import { HttpError } from '../middleware/errors.js';
-import { SLUG_PATTERN } from '../services/tenancy.js';
+import { enabledTenant, recordMcpUse } from './access.js';
 import { buildMapLink } from './links.js';
+import { registerMappingTools } from './mappingTools.js';
 import { MCP_PAGE_SIZE, RESERVATION } from './terms.js';
 
 const SERVER_INFO = { name: 'sigma-grave-search', version: '0.1.0' };
@@ -23,31 +24,11 @@ const SECTION_PATTERN = /^[A-Za-z0-9]+$/;
 
 /**
  * @typedef {{ pool: import('pg').Pool, baseUrl: string, grantId: string | null,
- *   limiter: { take: (id: string) => { allowed: boolean, retryAfter: number } } }} McpContext
+ *   limiter: { take: (id: string) => { allowed: boolean, retryAfter: number } },
+ *   mapper?: import('./mappingTools.js').Mapper | null, listMappingTools?: boolean,
+ *   storage?: { get: (key: string) => Promise<{ body: Buffer } | null> },
+ *   ai?: { cropPx: number, cropOverlapPx: number } }} McpContext
  */
-
-/**
- * Tenant row when the grant may use it: slug known, MCP enabled, not blocked
- * for this grant. Anything else is the same null, so the caller cannot tell
- * the cases apart.
- * @param {McpContext} ctx
- * @param {string} slug
- */
-async function enabledTenant(ctx, slug) {
-  if (typeof slug !== 'string' || !SLUG_PATTERN.test(slug)) return null;
-  const { rows } = await withTenantSlug(ctx.pool, slug, (client) =>
-    client.query(
-      'SELECT id, slug, name, mcp_enabled, public_base_url FROM tenants WHERE slug = $1',
-      [slug],
-    ),
-  );
-  const tenant = rows[0];
-  if (!tenant?.mcp_enabled) return null;
-  const blocked = await withTenant(ctx.pool, tenant.id, (client) =>
-    client.query('SELECT 1 FROM mcp_tenant_blocks WHERE grant_id = $1', [ctx.grantId]),
-  );
-  return blocked.rowCount ? null : tenant;
-}
 
 /** @param {McpContext} ctx @returns {Promise<Array<{ tenant: string, name: string, graveyards_uri: string }>>} */
 async function listTenants(ctx) {
@@ -120,12 +101,7 @@ async function searchTool(ctx, args) {
       section,
       pageSize: MCP_PAGE_SIZE,
     });
-    await client.query(
-      `INSERT INTO mcp_usage (tenant_id, grant_id, day, calls)
-       VALUES ($1, $2, current_date, 1)
-       ON CONFLICT (tenant_id, grant_id, day) DO UPDATE SET calls = mcp_usage.calls + 1`,
-      [tenant.id, ctx.grantId],
-    );
+    await recordMcpUse(client, tenant.id, ctx.grantId);
     return result;
   });
   if (!page) throw new McpError(ErrorCode.InvalidParams, NOT_AVAILABLE);
@@ -323,6 +299,8 @@ export function createMcpServer(ctx) {
     },
     guarded(ctx, (args) => searchTool(ctx, args)),
   );
+
+  if (ctx.listMappingTools) registerMappingTools(server, ctx);
 
   return server;
 }

@@ -16,6 +16,7 @@ import { createGrantLimiter } from '../mcp/rateLimits.js';
  *   oauthIssuer?: string,
  *   verifyToken?: (token: string) => Promise<{ ok: true, sub: string, clientId: string, anonymous: boolean } | { ok: false, reason: string }>,
  *   limiter?: ReturnType<typeof createGrantLimiter>,
+ *   mapping?: Parameters<typeof mountMcpEndpoint>[1]['mapping'],
  * }} deps
  * @returns {import('express').Router}
  */
@@ -26,6 +27,7 @@ export function createMcpRouter({
   oauthIssuer,
   verifyToken,
   limiter = createGrantLimiter(),
+  mapping,
 }) {
   const router = Router();
   router.use(createDiscoveryRouter({ baseUrl, oauthIssuer }));
@@ -37,6 +39,13 @@ export function createMcpRouter({
     (oauthIssuer
       ? createTunnusJwtVerifier({ issuer: oauthIssuer, audience: `${baseUrl}/mcp` })
       : undefined);
-  mountMcpEndpoint(router, { pool, baseUrl, limiter, oauthIssuer, verifyToken: tokenVerifier });
+  mountMcpEndpoint(router, {
+    pool,
+    baseUrl,
+    limiter,
+    oauthIssuer,
+    verifyToken: tokenVerifier,
+    mapping,
+  });
   return router;
 }

@@ -4,6 +4,8 @@
 
 export const MCP_TERMS_VERSION = '1';
 export const MCP_SCOPE = 'mcp';
+/** Advertised with an external Tunnus issuer: the groups claim is asked for too. The required scope stays MCP_SCOPE. */
+export const MCP_ADVERTISED_SCOPES = ['openid', 'groups', 'mcp'];
 export const ACCESS_TOKEN_TTL_S = 3600;
 export const REFRESH_TOKEN_TTL_S = 30 * 24 * 3600;
 export const AUTH_CODE_TTL_MS = 60_000;

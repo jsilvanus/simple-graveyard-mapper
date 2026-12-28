@@ -3,6 +3,7 @@
 // creates a grant. Flow: GET /oauth/authorize (validate, show consent), POST
 // /oauth/authorize (accept or deny, issue a code), POST /oauth/token (PKCE
 // check, tokens), POST /oauth/revoke, POST /oauth/register (RFC 7591).
+import { MCP_ADVERTISED_SCOPES } from '../mcp/terms.js';
 import express, { Router } from 'express';
 import { rateLimit } from '../middleware/rateLimit.js';
 import { DEFAULT_LANG, t } from '../../web/shared/i18n/index.js';
@@ -357,6 +358,7 @@ export function createDiscoveryRouter({ baseUrl, oauthIssuer }) {
   const router = Router();
   const docs = discoveryDocuments(baseUrl, {
     authorizationServers: [oauthIssuer ?? baseUrl],
+    scopes: oauthIssuer ? MCP_ADVERTISED_SCOPES : ['mcp'],
   });
   const send = (doc) => (_req, res) => res.set('Cache-Control', 'public, max-age=3600').json(doc);
   router.get('/.well-known/oauth-protected-resource', send(docs.protectedResource));
