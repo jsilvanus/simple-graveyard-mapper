@@ -56,6 +56,37 @@ export function requireSameOrigin(baseUrl) {
  * @param {{ tenantParam?: string, graveyardParam?: string }} [options]
  * @returns {import('express').RequestHandler}
  */
+/**
+ * The rights a signed-in person has on a tenant, or on one graveyard of it (`graveyard`
+ * with `id` and `slug`): the tenant's group rights, the graveyard's group rights and the
+ * database grants, as one list. Every check of a right goes through this, the web routes
+ * and the MCP alike, so both give the same answer.
+ *
+ * @param {import('pg').Pool} pool
+ * @param {{ sub: string, groupRights: Record<string, string[]>, graveyardGroupRights?: Record<string, Record<string, string[]>> }} user
+ * @param {string} tenantSlug
+ * @param {{ id: string, slug: string } | null} [graveyard]
+ * @returns {Promise<string[]>}
+ */
+export async function rightsFor(pool, user, tenantSlug, graveyard = null) {
+  const graveyardSlug = graveyard?.slug ?? null;
+  const groupRights = Object.hasOwn(user.groupRights, tenantSlug)
+    ? user.groupRights[tenantSlug]
+    : [];
+  const tenantGraveyardGroups =
+    graveyardSlug &&
+    user.graveyardGroupRights &&
+    Object.hasOwn(user.graveyardGroupRights, tenantSlug)
+      ? user.graveyardGroupRights[tenantSlug]
+      : null;
+  const graveyardGroupRights =
+    tenantGraveyardGroups && Object.hasOwn(tenantGraveyardGroups, graveyardSlug)
+      ? tenantGraveyardGroups[graveyardSlug]
+      : [];
+  const grantRights = graveyard ? await grantRightsFor(pool, user.sub, graveyard.id) : [];
+  return effectiveRights({ groupRights, graveyardGroupRights, grantRights });
+}
+
 export function requireRight(pool, right, { tenantParam = 'tenant', graveyardParam } = {}) {
   if (!RIGHTS.includes(right)) throw new TypeError(`unknown right: ${right}`);
   return async function rightGuard(req, _res, next) {
@@ -85,21 +116,7 @@ export function requireRight(pool, right, { tenantParam = 'tenant', graveyardPar
         tenant = { id: found.id, slug: found.slug, name: found.name };
       }
 
-      const groupRights = Object.hasOwn(req.user.groupRights, tenantSlug)
-        ? req.user.groupRights[tenantSlug]
-        : [];
-      const tenantGraveyardGroups =
-        graveyardSlug &&
-        req.user.graveyardGroupRights &&
-        Object.hasOwn(req.user.graveyardGroupRights, tenantSlug)
-          ? req.user.graveyardGroupRights[tenantSlug]
-          : null;
-      const graveyardGroupRights =
-        tenantGraveyardGroups && Object.hasOwn(tenantGraveyardGroups, graveyardSlug)
-          ? tenantGraveyardGroups[graveyardSlug]
-          : [];
-      const grantRights = graveyard ? await grantRightsFor(pool, req.user.sub, graveyard.id) : [];
-      const rights = effectiveRights({ groupRights, graveyardGroupRights, grantRights });
+      const rights = await rightsFor(pool, req.user, tenantSlug, graveyard);
       if (!rights.includes(right)) throw new HttpError(403, 'Forbidden');
 
       req.tenant = tenant;

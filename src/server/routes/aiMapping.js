@@ -12,16 +12,11 @@ import { HttpError } from '../middleware/errors.js';
 import { listedPrice } from '../ai/prices.js';
 import { PROMPT_VERSION } from '../ai/prompt.js';
 import { agentInstructions } from '../ai/agentInstructions.js';
-import {
-  AGENT_KEY_TTL_MS,
-  MAX_AGENT_CROPS,
-  hashAgentKey,
-  knownRowsSchema,
-  newAgentKey,
-} from '../ai/agent.js';
+import { AGENT_KEY_TTL_MS, hashAgentKey, knownRowsSchema, newAgentKey } from '../ai/agent.js';
 import {
   cancelRunHere,
   auditRun,
+  cancelRunRecord,
   ceil4,
   checkLimits,
   createRunner,
@@ -30,6 +25,7 @@ import {
   monthSpentUsd,
   runView,
 } from '../ai/runs.js';
+import { createAgentRun } from '../ai/agentRuns.js';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** Estimated cost may differ from the one the user saw by this much. */
@@ -350,71 +346,19 @@ export function createAiMappingRouter({ config, pool, storage, reader, logger })
       const expiresAt = new Date(Date.now() + AGENT_KEY_TTL_MS);
       const started = await withTenant(pool, tenantId, async (client) => {
         await gateSwitch(client, tenantId);
-        await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [tenantId]);
-        await expireStaleRuns(client, { tenantId });
-        const { plan } = await loadPlan(client, {
-          graveyardId: req.graveyard.id,
+        return createAgentRun(client, {
+          tenantId,
+          graveyard: req.graveyard,
+          actorSub: req.user.sub,
           source: body.source,
           rect: body.rect,
+          knownRows: body.known_rows ?? [],
+          keyHash: hashAgentKey(key),
+          expiresAt,
           cropPx: config.ai.cropPx,
           cropOverlapPx: config.ai.cropOverlapPx,
           prices: prices ?? { input: 0, output: 0 },
         });
-        if (plan.crops.length > MAX_AGENT_CROPS) {
-          throw new HttpError(422, 'The area has too many crops for one agent run', {
-            details: {
-              reason: 'too_many_crops',
-              crops: plan.crops.length,
-              max_crops: MAX_AGENT_CROPS,
-            },
-          });
-        }
-        const crops = plan.crops.map(({ x, y, width, height }) => ({ x, y, width, height }));
-        let inserted;
-        try {
-          inserted = await client.query(
-            `INSERT INTO ai_mapping_runs
-               (tenant_id, graveyard_id, created_by, status, source_kind, source_id, rect,
-                executor, model, effort, prompt_version, crop_px, crop_overlap_px, crops_total,
-                estimated_usd, reserved_usd, cost_usd, crops, known_rows,
-                agent_key_hash, agent_key_expires_at)
-             VALUES ($1, $2, $3, 'running', $4, $5, $6::jsonb,
-                'agent', 'agent', NULL, $7, $8, $9, $10, 0, 0, 0, $11::jsonb, $12::jsonb,
-                $13, $14)
-             RETURNING *`,
-            [
-              tenantId,
-              req.graveyard.id,
-              req.user.sub,
-              body.source.kind,
-              body.source.id,
-              JSON.stringify(plan.rect),
-              PROMPT_VERSION,
-              config.ai.cropPx,
-              config.ai.cropOverlapPx,
-              crops.length,
-              JSON.stringify(crops),
-              JSON.stringify(body.known_rows ?? []),
-              hashAgentKey(key),
-              expiresAt,
-            ],
-          );
-        } catch (err) {
-          if (err && err.code === '23505') {
-            throw new HttpError(409, 'A run is already active for this graveyard');
-          }
-          throw err;
-        }
-        const row = inserted.rows[0];
-        await auditRun(client, {
-          tenantId,
-          graveyardId: req.graveyard.id,
-          actorSub: req.user.sub,
-          action: 'ai.mapping.start',
-          target: req.graveyard.slug,
-          after: { executor: 'agent', crops: crops.length, model: 'agent' },
-        });
-        return { row };
       });
 
       res.set('Cache-Control', 'no-store');
@@ -494,37 +438,15 @@ export function createAiMappingRouter({ config, pool, storage, reader, logger })
     mapRight,
     handle(async (req, res) => {
       const id = uuidParam(req.params.id);
-      const row = await withTenant(pool, req.tenant.id, async (client) => {
-        const { rows } = await client.query(
-          `UPDATE ai_mapping_runs
-              SET status = 'cancelled', finished_at = now(), updated_at = now(),
-                  agent_key_hash = NULL, agent_key_expires_at = NULL
-            WHERE id = $1 AND graveyard_id = $2 AND status = 'running'
-            RETURNING *`,
-          [id, req.graveyard.id],
-        );
-        if (!rows[0]) {
-          const exists = await client.query(
-            'SELECT 1 FROM ai_mapping_runs WHERE id = $1 AND graveyard_id = $2',
-            [id, req.graveyard.id],
-          );
-          if (exists.rowCount === 0) throw new HttpError(404, 'Run not found');
-          throw new HttpError(409, 'The run is not running');
-        }
-        await auditRun(client, {
+      const row = await withTenant(pool, req.tenant.id, (client) =>
+        cancelRunRecord(client, {
           tenantId: req.tenant.id,
           graveyardId: req.graveyard.id,
+          graveyardSlug: req.graveyard.slug,
+          runId: id,
           actorSub: req.user.sub,
-          action: 'ai.mapping.finish',
-          target: req.graveyard.slug,
-          after: {
-            status: 'cancelled',
-            crops_done: rows[0].crops_done,
-            cost_usd: Number(rows[0].cost_usd),
-          },
-        });
-        return rows[0];
-      });
+        }),
+      );
       cancelRunHere(id);
       res.json({ run: runView(row) });
     }),

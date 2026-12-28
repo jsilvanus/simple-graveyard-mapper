@@ -5,6 +5,7 @@
  * keeps every suggestion out of the SVG document until someone accepts it.
  */
 
+import { bgRectOf } from '../../shared/aiRect.js';
 import { api, ApiError } from '../api.js';
 import { t, formatDateTime } from '../../shared/i18n/index.js';
 import { walkElements } from '../../../shared/svg/xml.js';
@@ -170,13 +171,7 @@ export function createAiMapping(deps) {
 
   /** Map rectangle -> background pixels of the active item, whole pixels inside the image. */
   function bgRect(rect, target) {
-    const { item, dims } = target;
-    const s = item.scale || 1;
-    const x0 = Math.max(0, Math.floor((rect.x0 - item.dx) / s));
-    const y0 = Math.max(0, Math.floor((rect.y0 - item.dy) / s));
-    const x1 = Math.min(dims.w, Math.ceil((rect.x1 - item.dx) / s));
-    const y1 = Math.min(dims.h, Math.ceil((rect.y1 - item.dy) / s));
-    return { x: x0, y: y0, width: Math.max(0, x1 - x0), height: Math.max(0, y1 - y0) };
+    return bgRectOf(rect, target.item, target.dims);
   }
 
   function sectionList() {
