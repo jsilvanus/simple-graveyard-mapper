@@ -23,3 +23,22 @@ export function ensureLayer(doc, layerName) {
   root.appendChild(layer);
   return layer;
 }
+
+/**
+ * Creates every layer the document lacks, in the drawing order of LAYER_KINDS (the
+ * background first). A map that came from a file may hold only some layers, and
+ * adding to a missing one would fail.
+ *
+ * @param {any} doc
+ */
+export function ensureAllLayers(doc) {
+  const root = doc.documentElement;
+  const layers = () =>
+    [...root.childNodes].filter((n) => n.nodeType === 1 && n.getAttribute('data-layer'));
+  for (const [order, name] of LAYER_KINDS.entries()) {
+    if (layers().some((n) => n.getAttribute('data-layer') === name)) continue;
+    const later = layers().find((n) => LAYER_KINDS.indexOf(n.getAttribute('data-layer')) > order);
+    const layer = ensureLayer(doc, name);
+    if (later) root.insertBefore(layer, later);
+  }
+}

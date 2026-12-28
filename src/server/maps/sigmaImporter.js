@@ -10,7 +10,7 @@
 
 import unzipper from 'unzipper';
 import { createHash } from 'crypto';
-import { ensureLayer } from '../../shared/svg/layers.js';
+import { ensureAllLayers, ensureLayer } from '../../shared/svg/layers.js';
 import { attr, walkElements } from '../../shared/svg/xml.js';
 
 /**
@@ -142,16 +142,20 @@ function verifySigmaChecksum(manifest, mapSvgContent) {
  * @returns {Promise<{type: 'fresh', svgResult, editLog}>}
  */
 export async function performFreshImport(options) {
-  const { importedSvg, importedManifest, importedEditLog } = options;
+  const { importedSvg, importedManifest, importedEditLog, parse, serialize } = options;
 
   // Verify checksum
   if (!verifySigmaChecksum(importedManifest, importedSvg)) {
     throw new Error('Sigma file integrity check failed: SVG checksum mismatch');
   }
 
+  // The file's map may hold only some layers: the editor adds to the others.
+  const doc = parse(importedSvg);
+  ensureAllLayers(doc);
+
   return {
     type: 'fresh',
-    svgResult: importedSvg,
+    svgResult: serialize(doc),
     editLog: importedEditLog || [],
     importedElements: countSvgElements(importedSvg),
   };
@@ -473,6 +477,8 @@ export async function importSigma(options) {
       importedSvg,
       importedManifest: manifest,
       importedEditLog,
+      parse,
+      serialize,
     });
   }
 

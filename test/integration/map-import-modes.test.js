@@ -123,6 +123,20 @@ describe('map import modes on a map with shapes', () => {
     assert.deepEqual(graveIds(await workingText()), ['g-A-1-1']);
   });
 
+  it('fresh import of a map with only sections keeps a background layer to add to', async () => {
+    const svg =
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" data-sigma-schema="1">' +
+      '<g data-layer="sections" data-sort="0"><polygon id="s-1" data-kind="section" data-section="1" points="0,0 9,0 9,9"/></g></svg>';
+    const file = writeZip([
+      { name: 'manifest.json', data: '{}' },
+      { name: 'map.svg', data: svg },
+    ]);
+    assert.equal((await importFile(file, 'fresh')).status, 200);
+    const saved = await workingText();
+    assert.match(saved, /data-layer="background"[\s\S]*data-layer="sections"/);
+    assert.match(saved, /data-layer="graves"/);
+  });
+
   it('conflict-aware with differing graves and no edit history merges as additive and keeps local graves', async () => {
     await saveWorking([
       { id: 'g-A-1-1', n: 1, cx: 1 },

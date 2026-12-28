@@ -22,7 +22,10 @@ const MAPPING_TOOLS = [
   'mapping_submit_rows',
 ];
 const SEARCH_TOOLS = ['list_graveyards', 'list_tenants', 'search_graves'];
-const REFUSED = 'This graveyard is not available for mapping.';
+const REFUSED =
+  'This graveyard is not available for mapping. Use the tenant and graveyard ids that ' +
+  'mapping_list_areas without arguments returns (lowercase, not the display name); a graveyard ' +
+  'missing there needs MCP on for the parish and the map right for this account.';
 const AI_OFF = 'AI mapping is not switched on for this parish.';
 const NOT_FOUND = 'Run not found, ended or expired.';
 
@@ -351,6 +354,7 @@ describe('grave-row mapping over MCP', () => {
       assert.equal((await areas(yard, 'south')).text, REFUSED);
       assert.equal((await areas(yard, 'north', other)).text, REFUSED);
       assert.equal((await areas(yard, 'nothing')).text, REFUSED);
+      assert.equal((await areas(yard, 'North')).text, REFUSED);
       assert.equal((await areas(yard, 'north', 'no-such-parish')).text, REFUSED);
     });
 
@@ -534,9 +538,42 @@ describe('grave-row mapping over MCP', () => {
       const wide = await call(client, 'mapping_start_run', { ...at('wide'), section: 'A' });
       assert.match(wide.text, /too large for one run/);
       const bare = await call(client, 'mapping_start_run', { ...at('bare'), section: 'A' });
-      assert.equal(bare.text, 'This map has no background image.');
+      assert.match(bare.text, /^This map has no background image\..*"Taustakuvat"/);
       const none = await call(client, 'mapping_start_run', { ...at(), section: 'Z' });
       assert.match(none.text, /no section with that label/);
+    });
+  });
+
+  describe('empty answers', () => {
+    const list = async (client, args = {}) => (await call(client, 'mapping_list_areas', args)).json;
+
+    it('says that a sign-in without groups has to be made again', async () => {
+      const client = await person('no-claim', null);
+      const res = await call(client, 'mapping_list_areas', {});
+      assert.ok(res.isError);
+      assert.match(res.text, /no group memberships.*connect it again/);
+    });
+
+    it('says what to switch on, the same whether or not a parish exists', async () => {
+      const client = await person('outsider', []);
+      const all = await list(client);
+      assert.deepEqual(all.graveyards, []);
+      assert.match(all.note, /MCP-haku.*map right/);
+      assert.deepEqual(await list(client, { tenant: slug }), all);
+      assert.deepEqual(await list(client, { tenant: 'no-such-parish' }), all);
+      assert.equal(all.note.includes(slug), false);
+    });
+
+    it('names the AI switch and a missing background', async () => {
+      const client = await person('noted');
+      assert.equal((await list(client)).note, undefined);
+      assert.match((await list(client, at('bare'))).note, /has no background image/);
+      await owner.query('UPDATE tenants SET ai_mapping_enabled = false WHERE slug = $1', [slug]);
+      try {
+        assert.match((await list(client)).note, /Tekoälykartoitus/);
+      } finally {
+        await owner.query('UPDATE tenants SET ai_mapping_enabled = true WHERE slug = $1', [slug]);
+      }
     });
   });
 

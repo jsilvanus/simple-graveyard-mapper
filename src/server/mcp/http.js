@@ -53,6 +53,13 @@ function isPublicDiscoveryBody(body) {
   );
 }
 
+/** @param {any} body one JSON-RPC message or a batch */
+function callsMappingTool(body) {
+  return [body]
+    .flat()
+    .some((msg) => msg?.method === 'tools/call' && String(msg.params?.name).startsWith('mapping_'));
+}
+
 /**
  * @param {import('express').Router} router
  * @param {{
@@ -134,8 +141,10 @@ export function mountMcpEndpoint(
 
       // Without a token the mapping tools are listed, so that a gateway learns their
       // names; with one, only for someone who may map somewhere.
+      // A call of one is answered even so, to say what is missing.
       const listMappingTools =
-        mappingPossible && (grant ? await canMapSomewhere(pool, mapper) : true);
+        mappingPossible &&
+        (!grant || callsMappingTool(req.body) || (await canMapSomewhere(pool, mapper)));
       const server = createMcpServer({
         pool,
         baseUrl,

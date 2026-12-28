@@ -56,6 +56,9 @@ Clients must repeat that notice when they share results.
 Resources: `sigma://tenants` and `sigma://tenants/{tenant}/graveyards`, with the
 same content as the two list tools.
 
+An empty list carries a `note` that says what to switch on. It never tells
+whether a particular parish exists.
+
 Tool errors come back as `isError: true` with a short message. They never
 include a stack trace.
 

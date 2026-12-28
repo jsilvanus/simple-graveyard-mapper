@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.35.2
+
+- **MCP says why there is nothing to see**: an empty list from `list_tenants`, `list_graveyards` or `mapping_list_areas` carries a `note` that says what to switch on, and so does a map with no background or section; a missing background says where to add it, since a map import does not bring one. A mapping call on a sign-in without group memberships says to connect again, where it used to say that the tool was not found. "This graveyard is not available for mapping." now says to use the ids from `mapping_list_areas`, not the display name.
+
+- **Adding a background to a map without a background layer**: a "Tuore" import of a `.sigma` whose map held only some layers left the others out, and adding a background then failed with "element not found: background". The editor now creates the missing layers when it opens a map, and a fresh import saves them.
+
 ## 0.35.1
 
 ### Fixed
