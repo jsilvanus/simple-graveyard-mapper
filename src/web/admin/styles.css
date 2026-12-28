@@ -2393,10 +2393,16 @@ input[type='color']:disabled {
 }
 
 .import-dialog .radio-group label {
-  display: flex;
-  align-items: flex-start;
-  gap: 0.75em;
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: start;
+  column-gap: 0.75em;
   cursor: pointer;
+}
+
+.import-dialog .radio-group label:has(input:disabled) {
+  opacity: 0.55;
+  cursor: default;
 }
 
 .import-dialog .radio-group input[type='radio'] {
@@ -2409,11 +2415,15 @@ input[type='color']:disabled {
 }
 
 .import-dialog .radio-group small {
-  display: block;
-  margin-left: 1.5em;
+  grid-column: 2;
   color: var(--muted);
   font-size: 0.85em;
   margin-top: 0.25em;
+}
+
+.import-dialog .part-missing {
+  margin: 0.5rem 0 0;
+  font-weight: 600;
 }
 
 .import-dialog .merge-description {
