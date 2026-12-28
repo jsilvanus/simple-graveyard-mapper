@@ -1,3 +1,4 @@
+import { MCP_ADVERTISED_SCOPES } from '../mcp/terms.js';
 // The OAuth 2.1 authorization server of the public MCP resource. There are no
 // user accounts: a consent page shows the terms, and an accepted consent
 // creates a grant. Flow: GET /oauth/authorize (validate, show consent), POST
@@ -357,6 +358,7 @@ export function createDiscoveryRouter({ baseUrl, oauthIssuer }) {
   const router = Router();
   const docs = discoveryDocuments(baseUrl, {
     authorizationServers: [oauthIssuer ?? baseUrl],
+    scopes: oauthIssuer ? MCP_ADVERTISED_SCOPES : ['mcp'],
   });
   const send = (doc) => (_req, res) => res.set('Cache-Control', 'public, max-age=3600').json(doc);
   router.get('/.well-known/oauth-protected-resource', send(docs.protectedResource));

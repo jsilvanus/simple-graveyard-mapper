@@ -5,14 +5,15 @@
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { findAccessToken, resolveTunnusGrant } from '../oauth/store.js';
 import { createMcpServer } from './tools.js';
-import { MCP_SCOPE } from './terms.js';
+import { MCP_ADVERTISED_SCOPES, MCP_SCOPE } from './terms.js';
 
 /**
  * @param {string} baseUrl
  * @param {string} [error] RFC 6750 error code, when a token was sent but failed
+ * @param {string} [scope] the scopes to advertise (the required one is MCP_SCOPE)
  */
-export function wwwAuthenticate(baseUrl, error) {
-  const base = `Bearer resource_metadata="${baseUrl}/.well-known/oauth-protected-resource/mcp", scope="${MCP_SCOPE}"`;
+export function wwwAuthenticate(baseUrl, error, scope = MCP_SCOPE) {
+  const base = `Bearer resource_metadata="${baseUrl}/.well-known/oauth-protected-resource/mcp", scope="${scope}"`;
   return error ? `${base}, error="${error}"` : base;
 }
 
@@ -61,6 +62,7 @@ function isPublicDiscoveryBody(body) {
  * }} deps
  */
 export function mountMcpEndpoint(router, { pool, baseUrl, limiter, oauthIssuer, verifyToken }) {
+  const challengeScope = oauthIssuer ? MCP_ADVERTISED_SCOPES.join(' ') : MCP_SCOPE;
   const methodNotAllowed = (_req, res) =>
     res
       .status(405)
@@ -75,7 +77,7 @@ export function mountMcpEndpoint(router, { pool, baseUrl, limiter, oauthIssuer, 
 
       if (!header.startsWith('Bearer ')) {
         if (!isPublicDiscoveryBody(req.body)) {
-          res.set('WWW-Authenticate', wwwAuthenticate(baseUrl));
+          res.set('WWW-Authenticate', wwwAuthenticate(baseUrl, undefined, challengeScope));
           res.status(401).json({ error: 'unauthorized' });
           return;
         }
@@ -84,7 +86,7 @@ export function mountMcpEndpoint(router, { pool, baseUrl, limiter, oauthIssuer, 
         if (verifyToken) {
           const verified = await verifyToken(token);
           if (!verified.ok) {
-            res.set('WWW-Authenticate', wwwAuthenticate(baseUrl, 'invalid_token'));
+            res.set('WWW-Authenticate', wwwAuthenticate(baseUrl, 'invalid_token', challengeScope));
             res.status(401).json({ error: 'invalid_token' });
             return;
           }
@@ -99,7 +101,7 @@ export function mountMcpEndpoint(router, { pool, baseUrl, limiter, oauthIssuer, 
         }
 
         if (!grant) {
-          res.set('WWW-Authenticate', wwwAuthenticate(baseUrl, 'invalid_token'));
+          res.set('WWW-Authenticate', wwwAuthenticate(baseUrl, 'invalid_token', challengeScope));
           res.status(401).json({ error: 'invalid_token' });
           return;
         }
