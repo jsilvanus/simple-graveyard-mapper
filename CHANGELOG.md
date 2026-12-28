@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.35.1
+
+### Fixed
+
+- A `.sigma` import, conflict resolution or export replies only after its database transaction has committed, so a reply can no longer arrive before the change is saved, or report a change that was rolled back.
+
 ## 0.35.0
 
 - **AI grave mapping over MCP**: someone with the `map` right on a graveyard can map it from an AI app connected to `/mcp`, signed in through Tunnus: "Map section 4". Six `mapping_*` tools list the areas, start a run on a section, give its images, take the suggested rows, and show or cancel the run. The suggestions are reviewed in the map editor as before; nothing changes the map. The right is checked on every call, and the parish needs both MCP search and AI mapping switched on. Agent accounts may map by the groups in their own token. Needs the web sign-in and MCP on the same OIDC issuer; no new setting and no migration. A mapper who connected earlier disconnects and connects again. See `docs/mcp.md`, "Mapping".
