@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.34.6
+
+- **Internal refactor, no change in behaviour**: the rights check of a graveyard (`rightsFor`), the agent run's creation (`createAgentRun`) and the run's cancel (`cancelRunRecord`) are shared functions used by the routes. The rule texts shared by the agent's text (`src/server/ai/instructionRules.js`) and the area's rectangle arithmetic (`src/web/shared/aiRect.js`) are shared modules. The agent's text is unchanged byte for byte.
+
 ## 0.34.1
 
 - **Import into a graveyard with nothing saved**: `POST …/import` no longer answers 404 "Map not found" when the graveyard has no working copy. The import uses the empty map, as `GET …/map/working` shows it. An additive import then takes the file's view box, and a layer the empty map lacks is created so that no element of the file is dropped. A saved map keeps its view box and imports behave as before.

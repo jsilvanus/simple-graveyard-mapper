@@ -8,8 +8,10 @@ import { record } from '../audit/audit.js';
 import { resolveGraveyard } from '../auth/db.js';
 import { withTenant } from '../db/withTenant.js';
 import { HttpError } from '../middleware/errors.js';
-import { keyMatches } from './agent.js';
+import { PROMPT_VERSION } from './prompt.js';
+import { MAX_AGENT_CROPS, keyMatches } from './agent.js';
 import { mergeCropResults } from './merge.js';
+import { auditRun, expireStaleRuns, loadPlan } from './runs.js';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const SLUG = /^[a-z0-9-]{1,63}$/;
@@ -130,4 +132,101 @@ export async function storeCropAnswer(
     );
   }
   return { crops_done: cropsDone, crops_total: run.crops.length, next, finished };
+}
+
+/**
+ * Makes an agent run for an area of a graveyard: the area is planned as for a server run,
+ * and the run stores only the hash of its key. Inside the tenant transaction, after the
+ * switch check. The caller makes the key and the expiry, and returns the key once.
+ * `via` is recorded in the audit when given (for example 'mcp').
+ *
+ * @param {import('pg').PoolClient} client
+ * @param {{
+ *   tenantId: string,
+ *   graveyard: { id: string, slug: string },
+ *   actorSub: string,
+ *   source: { kind: string, id: string },
+ *   rect: { x: number, y: number, width: number, height: number },
+ *   knownRows: unknown[],
+ *   keyHash: string,
+ *   expiresAt: Date,
+ *   cropPx: number,
+ *   cropOverlapPx: number,
+ *   prices: { input: number, output: number },
+ *   via?: string,
+ * }} input
+ * @returns {Promise<{ row: any }>}
+ */
+export async function createAgentRun(client, input) {
+  const { tenantId, graveyard, actorSub, source, rect, knownRows, keyHash, expiresAt, via } = input;
+  await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [tenantId]);
+  await expireStaleRuns(client, { tenantId });
+  const { plan } = await loadPlan(client, {
+    graveyardId: graveyard.id,
+    source,
+    rect,
+    cropPx: input.cropPx,
+    cropOverlapPx: input.cropOverlapPx,
+    prices: input.prices,
+  });
+  if (plan.crops.length > MAX_AGENT_CROPS) {
+    throw new HttpError(422, 'The area has too many crops for one agent run', {
+      details: {
+        reason: 'too_many_crops',
+        crops: plan.crops.length,
+        max_crops: MAX_AGENT_CROPS,
+      },
+    });
+  }
+  const crops = plan.crops.map(({ x, y, width, height }) => ({ x, y, width, height }));
+  let inserted;
+  try {
+    inserted = await client.query(
+      `INSERT INTO ai_mapping_runs
+         (tenant_id, graveyard_id, created_by, status, source_kind, source_id, rect,
+          executor, model, effort, prompt_version, crop_px, crop_overlap_px, crops_total,
+          estimated_usd, reserved_usd, cost_usd, crops, known_rows,
+          agent_key_hash, agent_key_expires_at)
+       VALUES ($1, $2, $3, 'running', $4, $5, $6::jsonb,
+          'agent', 'agent', NULL, $7, $8, $9, $10, 0, 0, 0, $11::jsonb, $12::jsonb,
+          $13, $14)
+       RETURNING *`,
+      [
+        tenantId,
+        graveyard.id,
+        actorSub,
+        source.kind,
+        source.id,
+        JSON.stringify(plan.rect),
+        PROMPT_VERSION,
+        input.cropPx,
+        input.cropOverlapPx,
+        crops.length,
+        JSON.stringify(crops),
+        JSON.stringify(knownRows ?? []),
+        keyHash,
+        expiresAt,
+      ],
+    );
+  } catch (err) {
+    if (err && err.code === '23505') {
+      throw new HttpError(409, 'A run is already active for this graveyard');
+    }
+    throw err;
+  }
+  const row = inserted.rows[0];
+  await auditRun(client, {
+    tenantId,
+    graveyardId: graveyard.id,
+    actorSub,
+    action: 'ai.mapping.start',
+    target: graveyard.slug,
+    after: {
+      executor: 'agent',
+      crops: crops.length,
+      model: 'agent',
+      ...(via ? { via } : {}),
+    },
+  });
+  return { row };
 }

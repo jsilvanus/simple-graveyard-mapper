@@ -252,6 +252,49 @@ export function auditRun(client, { tenantId, graveyardId, actorSub, action, targ
  *   logger?: { warn?: Function, error?: Function },
  * }} deps
  */
+/**
+ * Cancels the running AI mapping run `runId` of a graveyard. The run keeps the suggestions
+ * found so far, its key stops working and the audit records the finish. Inside the tenant
+ * transaction. 404 when the run is not of this graveyard, 409 when it is not running.
+ *
+ * @param {import('pg').PoolClient} client
+ * @param {{ tenantId: string, graveyardId: string, graveyardSlug: string, runId: string, actorSub: string }} input
+ */
+export async function cancelRunRecord(
+  client,
+  { tenantId, graveyardId, graveyardSlug, runId, actorSub },
+) {
+  const { rows } = await client.query(
+    `UPDATE ai_mapping_runs
+        SET status = 'cancelled', finished_at = now(), updated_at = now(),
+            agent_key_hash = NULL, agent_key_expires_at = NULL
+      WHERE id = $1 AND graveyard_id = $2 AND status = 'running'
+      RETURNING *`,
+    [runId, graveyardId],
+  );
+  if (!rows[0]) {
+    const exists = await client.query(
+      'SELECT 1 FROM ai_mapping_runs WHERE id = $1 AND graveyard_id = $2',
+      [runId, graveyardId],
+    );
+    if (exists.rowCount === 0) throw new HttpError(404, 'Run not found');
+    throw new HttpError(409, 'The run is not running');
+  }
+  await auditRun(client, {
+    tenantId,
+    graveyardId,
+    actorSub,
+    action: 'ai.mapping.finish',
+    target: graveyardSlug,
+    after: {
+      status: 'cancelled',
+      crops_done: rows[0].crops_done,
+      cost_usd: Number(rows[0].cost_usd),
+    },
+  });
+  return rows[0];
+}
+
 export function createRunner({ pool, storage, reader, logger }) {
   /**
    * @param {{
