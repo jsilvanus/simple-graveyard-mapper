@@ -182,6 +182,17 @@ connector. The admin gets one text and gives it to the agent.
 The agent's text is made by `src/server/ai/agentInstructions.js`; its rules are the
 same as the API prompt's (`SHARED_RULES` in `src/server/ai/prompt.js`).
 
+## Over MCP
+
+A signed-in mapper can run the same job from an AI app connected to Sigma's MCP
+server, without a key or a shell (`docs/mcp.md`, "Mapping"). It makes an agent
+run on one section: the server takes the first background of the saved working
+copy, the section's box and the known rows, as the editor does. The crops are at
+most 1092 px (no Claude model shrinks that, so coordinates stay exact), at most
+60, and each is sent in the tool result as PNG, or as WebP when the PNG is over
+90 000 bytes. The crop images and known rows go to the provider of the AI app.
+The audit of the start has `via: 'mcp'`, and `agent: true` for an agent account.
+
 ## Audit
 
 `ai.mapping.start` is written when a run is created (crops, estimated cost,

@@ -26,14 +26,19 @@ describe('mapperIdentity', () => {
     );
   });
 
-  it('is null for anonymous logins, agents and anon subjects', () => {
+  it('is null for anonymous logins and anon subjects', () => {
     assert.equal(mapperIdentity({ ...base, claims: { ...base.claims, anonymous: true } }), null);
     assert.equal(mapperIdentity({ ...base, claims: { ...base.claims, amr: ['anonymous'] } }), null);
     assert.equal(mapperIdentity({ ...base, claims: { ...base.claims, sub: 'anon:1' } }), null);
-    assert.equal(
-      mapperIdentity({ ...base, claims: { ...base.claims, account_type: 'agent' } }),
-      null,
-    );
+  });
+
+  it('accepts a person and an agent, and no other account type', () => {
+    const agent = mapperIdentity({ ...base, claims: { ...base.claims, account_type: 'agent' } });
+    assert.equal(agent.agent, true);
+    assert.equal(mapperIdentity(base).agent, false);
+    for (const account_type of ['service', 'Agent', '', null]) {
+      assert.equal(mapperIdentity({ ...base, claims: { ...base.claims, account_type } }), null);
+    }
   });
 
   it('is null when web sign-in does not use OIDC, or the issuers differ', () => {

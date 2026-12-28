@@ -54,9 +54,10 @@ export function requireSameOrigin(baseUrl) {
  * @param {{ sub: string, groupRights: Record<string, string[]>, graveyardGroupRights?: Record<string, Record<string, string[]>> }} user
  * @param {string} tenantSlug
  * @param {{ id: string, slug: string } | null} [graveyard]
+ * @param {{ grants?: boolean }} [options] `grants: false` leaves the database grants out
  * @returns {Promise<string[]>}
  */
-export async function rightsFor(pool, user, tenantSlug, graveyard = null) {
+export async function rightsFor(pool, user, tenantSlug, graveyard = null, { grants = true } = {}) {
   const graveyardSlug = graveyard?.slug ?? null;
   const groupRights = Object.hasOwn(user.groupRights, tenantSlug)
     ? user.groupRights[tenantSlug]
@@ -71,7 +72,7 @@ export async function rightsFor(pool, user, tenantSlug, graveyard = null) {
     tenantGraveyardGroups && Object.hasOwn(tenantGraveyardGroups, graveyardSlug)
       ? tenantGraveyardGroups[graveyardSlug]
       : [];
-  const grantRights = graveyard ? await grantRightsFor(pool, user.sub, graveyard.id) : [];
+  const grantRights = graveyard && grants ? await grantRightsFor(pool, user.sub, graveyard.id) : [];
   return effectiveRights({ groupRights, graveyardGroupRights, grantRights });
 }
 

@@ -5,6 +5,8 @@ Sigma offers grave search to AI agents through a public MCP server at
 the public map already answers: names, dates and grave codes, plus a map link
 for each grave. Hidden, denied and inactive graves are never returned.
 
+Signed-in mappers can also [suggest grave rows](#mapping) over the same server.
+
 ## Enabling a tenant
 
 In the admin UI (**MCP-haku** page, `src/web/admin/pages/mcp.js`), or via `PATCH /api/admin/t/:tenant/settings`, a tenant admin sets:
@@ -30,8 +32,8 @@ same error as an unknown one.
    metadata document) or by **dynamic registration** at `POST /oauth/register`
    (public clients, `token_endpoint_auth_method: none`, redirect URIs on `https://`
    or `http://localhost` / `http://127.0.0.1`).
-3. The user sees the consent page, reads the terms and accepts them. There are
-   no user accounts. The acceptance creates a _grant_.
+3. The user sees the consent page, reads the terms and accepts them. With the built-in
+   OAuth server there are no user accounts. The acceptance creates a _grant_.
 4. The client exchanges the code with PKCE (S256 is required) at `POST /oauth/token`.
    Access tokens last one hour, refresh tokens 30 days and rotate on every use.
 
@@ -56,6 +58,46 @@ same content as the two list tools.
 
 Tool errors come back as `isError: true` with a short message. They never
 include a stack trace.
+
+## Mapping
+
+A person with the `map` right on a graveyard, or their agent, can read its map
+images through an AI app and suggest grave rows. A person accepts or rejects the
+suggestions in the map editor; no tool changes a map. See `docs/ai-mapping.md`.
+
+It needs an external OIDC issuer (`AUTH_MODE` `oidc` or `both`, and
+`MCP_OAUTH_ISSUER` unset or equal to `OIDC_ISSUER`). The server then advertises
+the scopes `openid groups mcp`. Tokens of the built-in OAuth server have no
+person behind them and never map. Every call checks all of these:
+
+- the token is verified, is not anonymous, and has the groups claim as an array;
+  `account_type` is absent (a person) or `agent`;
+- the `map` right on the graveyard, by the editor's rule (groups and, for a
+  person, `graveyard_grants`). An agent goes only by the groups in its own token:
+  neither database grants nor its owner's rights count;
+- the parish has `mcp_enabled` on and has not blocked the grant, and has
+  `ai_mapping_enabled` on.
+
+A right removed at the issuer keeps working until the access token ends.
+
+| Tool                  | Arguments                                        | Result                                                       |
+| --------------------- | ------------------------------------------------ | ------------------------------------------------------------ |
+| `mapping_list_areas`  | optional `tenant`, `graveyard`                   | graveyards you may map; or sections, background, running run |
+| `mapping_start_run`   | `tenant`, `graveyard`, `section`                 | run id, number of images, instructions                       |
+| `mapping_get_image`   | `tenant`, `graveyard`, `run_id`, `image`         | the image (at most 90 000 bytes) and its known rows          |
+| `mapping_submit_rows` | `tenant`, `graveyard`, `run_id`, `image`, `rows` | rows kept and dropped, next image, editor link when finished |
+| `mapping_run_status`  | `tenant`, `graveyard`, `run_id`                  | progress and instructions                                    |
+| `mapping_cancel_run`  | `tenant`, `graveyard`, `run_id`                  | end state; suggestions found stay                            |
+
+A run belongs to the `sub` that started it: nobody else can read or change it
+over MCP, and an agent's runs are separate from its owner's. A run uses the first
+background of the saved working copy, images of at most 1092 px and at most 60
+images, and lasts 24 hours. The mapping tools are listed to a caller without a
+token, so that a gateway can index them, and to a caller who may map somewhere.
+
+Unlike the search, mapping stores the person's `sub`: as `created_by` of the run
+and in the audit log, as in the editor. Groups are used for one request and are
+not stored or logged.
 
 ## Limits
 

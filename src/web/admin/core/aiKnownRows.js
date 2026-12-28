@@ -13,7 +13,7 @@ import { rowLabelOrNull } from '../../../shared/rowLabel.js';
 export const MAX_KNOWN_ROWS = 1000;
 /** The most outline points one known row may carry (the server refuses more). */
 export const MAX_OUTLINE_POINTS = 24;
-const SECTION_PATTERN = /^[\p{L}\d][\p{L}\d .-]{0,19}$/u;
+export const SECTION_PATTERN = /^[\p{L}\d][\p{L}\d .-]{0,19}$/u;
 
 /**
  * @param {string | null | undefined} value

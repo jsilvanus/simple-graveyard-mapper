@@ -154,11 +154,14 @@ export async function storeCropAnswer(
  *   cropOverlapPx: number,
  *   prices: { input: number, output: number },
  *   via?: string,
+ *   byAgent?: boolean,
+ *   maxCrops?: number,
  * }} input
  * @returns {Promise<{ row: any }>}
  */
 export async function createAgentRun(client, input) {
   const { tenantId, graveyard, actorSub, source, rect, knownRows, keyHash, expiresAt, via } = input;
+  const maxCrops = input.maxCrops ?? MAX_AGENT_CROPS;
   await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [tenantId]);
   await expireStaleRuns(client, { tenantId });
   const { plan } = await loadPlan(client, {
@@ -169,12 +172,12 @@ export async function createAgentRun(client, input) {
     cropOverlapPx: input.cropOverlapPx,
     prices: input.prices,
   });
-  if (plan.crops.length > MAX_AGENT_CROPS) {
+  if (plan.crops.length > maxCrops) {
     throw new HttpError(422, 'The area has too many crops for one agent run', {
       details: {
         reason: 'too_many_crops',
         crops: plan.crops.length,
-        max_crops: MAX_AGENT_CROPS,
+        max_crops: maxCrops,
       },
     });
   }
@@ -226,7 +229,67 @@ export async function createAgentRun(client, input) {
       crops: crops.length,
       model: 'agent',
       ...(via ? { via } : {}),
+      ...(input.byAgent ? { agent: true } : {}),
     },
   });
   return { row };
+}
+
+/** The one refusal of a run that the caller may not use over MCP. */
+export const RUN_NOT_FOUND_MESSAGE = 'Run not found, ended or expired.';
+
+/**
+ * Runs fn in a transaction with an agent run that the signed-in caller started: the run
+ * of this graveyard, made by `sub`, running (or done with `allowFinished`) and not
+ * expired. A run of someone else is refused like a missing one. The tenant's AI switch is
+ * checked first, in the same transaction. No key is involved: the caller is signed in.
+ *
+ * @template T
+ * @param {import('pg').Pool} pool
+ * @param {{ tenantId: string, graveyardId: string, runId: string, sub: string,
+ *   lock?: boolean, allowFinished?: boolean }} input
+ * @param {(client: import('pg').PoolClient, ctx: AgentCtx) => Promise<T>} fn
+ * @returns {Promise<T>}
+ */
+export async function withOwnAgentRun(
+  pool,
+  { tenantId, graveyardId, runId, sub, lock = false, allowFinished = false },
+  fn,
+) {
+  const notFound = () => new HttpError(404, RUN_NOT_FOUND_MESSAGE);
+  if (typeof runId !== 'string' || !UUID.test(runId)) throw notFound();
+  return withTenant(pool, tenantId, async (client) => {
+    await requireAiSwitch(client, tenantId);
+    const { rows } = await client.query(
+      `SELECT * FROM ai_mapping_runs WHERE id = $1 AND graveyard_id = $2${lock ? ' FOR UPDATE' : ''}`,
+      [runId, graveyardId],
+    );
+    const run = rows[0];
+    const open = run?.status === 'running' || (allowFinished && run?.status === 'done');
+    if (
+      !open ||
+      run.executor !== 'agent' ||
+      run.created_by !== sub ||
+      !(new Date(run.agent_key_expires_at).getTime() > Date.now())
+    ) {
+      throw notFound();
+    }
+    return fn(client, { tenantId, graveyardId, run });
+  });
+}
+
+/** The refusal of a tenant that has not switched AI mapping on. */
+export const AI_OFF_MESSAGE = 'AI mapping is not switched on for this parish.';
+
+/**
+ * Throws 403 unless the tenant has AI mapping on. Inside the tenant transaction.
+ *
+ * @param {import('pg').PoolClient} client
+ * @param {string} tenantId
+ */
+export async function requireAiSwitch(client, tenantId) {
+  const { rows } = await client.query('SELECT ai_mapping_enabled FROM tenants WHERE id = $1', [
+    tenantId,
+  ]);
+  if (rows[0]?.ai_mapping_enabled !== true) throw new HttpError(403, AI_OFF_MESSAGE);
 }

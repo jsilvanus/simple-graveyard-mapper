@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.35.0
+
+- **AI grave mapping over MCP**: someone with the `map` right on a graveyard can map it from an AI app connected to `/mcp`, signed in through Tunnus: "Map section 4". Six `mapping_*` tools list the areas, start a run on a section, give its images, take the suggested rows, and show or cancel the run. The suggestions are reviewed in the map editor as before; nothing changes the map. The right is checked on every call, and the parish needs both MCP search and AI mapping switched on. Agent accounts may map by the groups in their own token. Needs the web sign-in and MCP on the same OIDC issuer; no new setting and no migration. A mapper who connected earlier disconnects and connects again. See `docs/mcp.md`, "Mapping".
+
 ## 0.34.6
 
 - **Internal refactor, no change in behaviour**: the rights check of a graveyard (`rightsFor`), the agent run's creation (`createAgentRun`) and the run's cancel (`cancelRunRecord`) are shared functions used by the routes. The rule texts shared by the agent's text (`src/server/ai/instructionRules.js`) and the area's rectangle arithmetic (`src/web/shared/aiRect.js`) are shared modules. The agent's text is unchanged byte for byte.

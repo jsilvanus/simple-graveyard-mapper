@@ -98,6 +98,7 @@ export function buildApp({
       baseUrl: config.baseUrl,
       secret: config.sessionSecret,
       oauthIssuer: config.mcp?.oauthIssuer,
+      mapping: { storage, ai: config.ai, auth: config.auth },
     }),
   );
 
