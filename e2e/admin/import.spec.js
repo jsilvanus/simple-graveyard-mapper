@@ -185,4 +185,44 @@ test.describe.serial('map import from the editor', () => {
     expect(background).toContain('data-dy="0"');
     expect(background).toContain('data-scale="1"');
   });
+  test('the dialog offers drawing and background separately, also on a phone', async ({ page }) => {
+    await seedGraveyard({ slug: 'phone', name: 'Phone graveyard' });
+    await page.setViewportSize({ width: 375, height: 740 });
+    await loginAs(page, 'dev-admin');
+    await page.goto('/admin/#/t/example/g/phone/map');
+    await expect(page.locator('svg.canvas')).toBeVisible();
+
+    await page.getByTitle('Import map from sigma file').click();
+    const importDialog = page.locator('dialog.import-dialog');
+    await importDialog.locator('input[type="file"]').setInputFiles(TILED_SIGMA);
+
+    // The tile package holds no drawing: that part is shown as missing.
+    const vector = (value) => importDialog.locator(`input[name="merge_mode"][value="${value}"]`);
+    const background = (value) =>
+      importDialog.locator(`input[name="background_strategy"][value="${value}"]`);
+    await expect(vector('skip')).toBeChecked();
+    await expect(vector('additive')).toBeDisabled();
+    await expect(background('merge')).toBeChecked();
+    const run = importDialog.locator('button.btn-primary');
+    await background('skip').check();
+    await expect(run).toBeDisabled();
+    await background('merge').check();
+
+    const overflow = await importDialog.evaluate((el) => el.scrollWidth - el.clientWidth);
+    expect(overflow).toBeLessThanOrEqual(0);
+    await page.screenshot({ path: 'test-results/import-dialog-phone.png' });
+
+    const imported = page.waitForEvent('framenavigated');
+    page.once('dialog', (confirm) => confirm.accept());
+    await run.click();
+    await imported;
+    await expect
+      .poll(async () => {
+        const res = await page.context().request.get('/api/admin/t/example/g/phone/map/working', {
+          headers: { Origin: BASE_URL },
+        });
+        return res.ok() ? (await res.json()).svg : '';
+      })
+      .toContain('data-tileset=');
+  });
 });

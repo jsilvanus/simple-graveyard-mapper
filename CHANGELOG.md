@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.36.0
+
+- **Import brings the background**: the import dialog has a choice for the vector data and one for the background, each with "don't import". A `.sigma` with background tiles is stored like an upload under "Taustakuvat" (same limits) and added to the map, or replaces the background when that is chosen. A part the file does not hold is shown as missing. Importing the drawing never changes the background, also with "Tuore". The former background choice had no effect.
+
 ## 0.35.2
 
 - **MCP says why there is nothing to see**: an empty list from `list_tenants`, `list_graveyards` or `mapping_list_areas` carries a `note` that says what to switch on, and so does a map with no background or section; a missing background says where to add it, since a map import does not bring one. A mapping call on a sign-in without group memberships says to connect again, where it used to say that the tool was not found. "This graveyard is not available for mapping." now says to use the ids from `mapping_list_areas`, not the display name.

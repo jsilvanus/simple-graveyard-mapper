@@ -5,6 +5,7 @@
 
 import { api } from '../api.js';
 import { t } from '../../shared/i18n/index.js';
+import { sigmaContents } from '../core/sigmaContents.js';
 
 // Helper to create elements with attributes and children
 function el(tag, attrs = {}, children = []) {
@@ -71,6 +72,7 @@ export function createImportDialog(mapBase, graveyardName, callbacks = {}) {
   };
 
   let isImporting = false;
+  let chosen = false;
 
   const fileInput = el('input', {
     type: 'file',
@@ -133,6 +135,19 @@ export function createImportDialog(mapBase, graveyardName, callbacks = {}) {
         el('span', { text: t('mergeFresh') }),
         el('small', { text: t('mergeFreshDesc') }),
       ]),
+      el('label', [
+        el('input', {
+          type: 'radio',
+          name: 'merge_mode',
+          value: 'skip',
+          onchange: (e) => {
+            options.merge_mode = e.target.value;
+            updateDescription();
+          },
+        }),
+        el('span', { text: t('vectorSkip') }),
+        el('small', { text: t('vectorSkipDesc') }),
+      ]),
     ]),
   ]);
 
@@ -147,6 +162,7 @@ export function createImportDialog(mapBase, graveyardName, callbacks = {}) {
           checked: true,
           onchange: (e) => {
             options.background_strategy = e.target.value;
+            updateButton();
           },
         }),
         el('span', { text: t('bgStrategyMerge') }),
@@ -159,6 +175,7 @@ export function createImportDialog(mapBase, graveyardName, callbacks = {}) {
           value: 'replace',
           onchange: (e) => {
             options.background_strategy = e.target.value;
+            updateButton();
           },
         }),
         el('span', { text: t('bgStrategyReplace') }),
@@ -171,6 +188,7 @@ export function createImportDialog(mapBase, graveyardName, callbacks = {}) {
           value: 'skip',
           onchange: (e) => {
             options.background_strategy = e.target.value;
+            updateButton();
           },
         }),
         el('span', { text: t('bgStrategySkip') }),
@@ -179,6 +197,31 @@ export function createImportDialog(mapBase, graveyardName, callbacks = {}) {
     ]),
   ]);
 
+  const vectorsMissing = el('p', { class: 'part-missing', text: t('importNoVectors') });
+  const bgMissing = el('p', { class: 'part-missing', text: t('importNoBackground') });
+  mergeModeLegend.append(vectorsMissing);
+  bgStrategyLegend.append(bgMissing);
+  let contents = { vectors: true, background: true };
+
+  /** A part the file does not hold is set to "don't import" and cannot be changed. */
+  function showContents() {
+    for (const [fieldset, name, missing, has, fallback] of [
+      [mergeModeLegend, 'merge_mode', vectorsMissing, contents.vectors, 'additive'],
+      [bgStrategyLegend, 'background_strategy', bgMissing, contents.background, 'merge'],
+    ]) {
+      const radios = [...fieldset.querySelectorAll('input')];
+      const wasMissing = radios[0].disabled;
+      if (!has) options[name] = 'skip';
+      else if (wasMissing) options[name] = fallback;
+      for (const radio of radios) {
+        radio.disabled = !has;
+        radio.checked = radio.value === options[name];
+      }
+      missing.hidden = has;
+    }
+    updateDescription();
+  }
+
   const descriptionEl = el('div', {
     class: 'merge-description',
     innerHTML: getMergeDescription(options.merge_mode),
@@ -186,7 +229,14 @@ export function createImportDialog(mapBase, graveyardName, callbacks = {}) {
 
   const updateDescription = () => {
     descriptionEl.innerHTML = getMergeDescription(options.merge_mode);
+    updateButton();
   };
+
+  /** Nothing to do without a file, or with both parts off. */
+  function updateButton() {
+    importBtn.disabled =
+      !chosen || (options.merge_mode === 'skip' && options.background_strategy === 'skip');
+  }
 
   const importBtn = el('button', {
     class: 'btn btn-primary',
@@ -218,12 +268,17 @@ export function createImportDialog(mapBase, graveyardName, callbacks = {}) {
   progressContainer.appendChild(progressText);
 
   // Handle file selection
-  fileInput.addEventListener('change', (e) => {
+  fileInput.addEventListener('change', async (e) => {
     const file = e.target.files[0];
-    if (file) {
-      fileNameDisplay.textContent = file.name;
-      importBtn.disabled = false;
-    }
+    if (!file) return;
+    fileNameDisplay.textContent = file.name;
+    chosen = false;
+    updateButton();
+    const found = await sigmaContents(file);
+    if (fileInput.files[0] !== file) return;
+    contents = found;
+    chosen = true;
+    showContents();
   });
 
   async function performImport() {
@@ -290,7 +345,7 @@ export function createImportDialog(mapBase, graveyardName, callbacks = {}) {
       }
     } finally {
       isImporting = false;
-      importBtn.disabled = false;
+      updateButton();
       selectFileBtn.disabled = false;
     }
   }
@@ -328,6 +383,7 @@ export function createImportDialog(mapBase, graveyardName, callbacks = {}) {
     ]),
   );
 
+  showContents();
   return dialog;
 }
 
@@ -336,6 +392,7 @@ function getMergeDescription(mergeMode) {
     additive: t('mergeAdditiveFullDesc'),
     'conflict-aware': t('mergeConflictAwareFullDesc'),
     fresh: t('mergeFreshFullDesc'),
+    skip: t('vectorSkipDesc'),
   };
   return descriptions[mergeMode] || '';
 }

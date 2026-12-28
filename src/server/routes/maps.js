@@ -14,6 +14,12 @@ import { emptyMapSvg, inspectStored, rethrowSvgError } from '../maps/documents.j
 import { MAX_ASSET_BYTES, MAX_SIGMA_BYTES, storeAsset, storeTileset } from '../maps/assets.js';
 import { removeMissingBackgroundRefs } from '../maps/backgroundCleanup.js';
 import {
+  hasTilePackage,
+  importBackground,
+  keepBackground,
+  withAllLayers,
+} from '../maps/importBackground.js';
+import {
   diffRefsWithMap,
   findVersion,
   findWorking,
@@ -1525,13 +1531,15 @@ export function createMapRouter({ pool, storage }) {
   router.post(
     `${base}/import`,
     mapRight,
+    uploadLimit,
     multer({ storage: multer.memoryStorage(), limits: { fileSize: MAX_SIGMA_BYTES } }).single(
       'sigma_file',
     ),
     express.json(),
     handle(async (req, res) => {
       const schema = z.object({
-        merge_mode: z.enum(['fresh', 'additive', 'conflict-aware']).default('additive'),
+        // 'skip' on either leaves that part of the map as it is.
+        merge_mode: z.enum(['fresh', 'additive', 'conflict-aware', 'skip']).default('additive'),
         background_strategy: z.enum(['replace', 'merge', 'skip']).default('merge'),
       });
 
@@ -1546,23 +1554,76 @@ export function createMapRouter({ pool, storage }) {
         throw new HttpError(400, 'No sigma file provided');
       }
 
+      const withVectors = options.merge_mode !== 'skip';
+      const withBackground =
+        options.background_strategy !== 'skip' && (await hasTilePackage(req.file.buffer));
+      if (!withVectors && !withBackground) {
+        throw new HttpError(400, 'Nothing to import: the file has no background that was chosen');
+      }
+
       const body = await withTenant(pool, req.tenant.id, async (client) => {
         // A graveyard with nothing saved yet imports into the empty map, as GET map/working shows it.
         const working = await findWorking(client, req.graveyard.id);
         try {
+          const currentSvg = withAllLayers(working ? working.svg : emptyMapSvg());
           // Perform import with selected merge mode
-          const result = await importSigma({
-            sigmaBuffer: req.file.buffer,
-            mergeMode: options.merge_mode,
-            localSvg: working ? working.svg : emptyMapSvg(),
-            noWorkingCopy: !working,
-            localEditLog: (
-              await getEditHistory(client, { graveyardId: req.graveyard.id, limit: 500 })
-            ).edits,
-            parse,
-            serialize,
-            computeDiff,
-          });
+          const result = withVectors
+            ? await importSigma({
+                sigmaBuffer: req.file.buffer,
+                mergeMode: options.merge_mode,
+                localSvg: currentSvg,
+                noWorkingCopy: !working,
+                localEditLog: (
+                  await getEditHistory(client, { graveyardId: req.graveyard.id, limit: 500 })
+                ).edits,
+                parse,
+                serialize,
+                computeDiff,
+              })
+            : { type: 'background', editLog: [] };
+
+          // The background is its own choice: it is stored even when the drawing
+          // still has conflicts to resolve.
+          let svg = result.svgResult ? keepBackground(result.svgResult, currentSvg) : null;
+          let background = 'none';
+          if (withBackground) {
+            const placed = await importBackground(client, {
+              tenantId: req.tenant.id,
+              graveyardId: req.graveyard.id,
+              userSub: req.user.sub,
+              buffer: req.file.buffer,
+              storage,
+              fileName: req.file.originalname,
+              svg: svg ?? currentSvg,
+              strategy: options.background_strategy,
+            });
+            background = placed.outcome;
+            svg = placed.svg;
+          }
+          if (svg) {
+            await saveWorkingText(client, {
+              tenantId: req.tenant.id,
+              graveyardId: req.graveyard.id,
+              userSub: req.user.sub,
+              svgText: svg,
+            });
+          }
+
+          // Record audit log; with conflicts pending only the background has changed
+          if (!result.pendingResolution || background !== 'none')
+            await record(client, {
+              tenantId: req.tenant.id,
+              graveyardId: req.graveyard.id,
+              actorSub: req.user.sub,
+              action: 'map.import',
+              target: req.params.graveyard,
+              after: {
+                merge_mode: options.merge_mode,
+                background,
+                imported_elements: result.newElementCount || result.importedElements || 0,
+                file_name: req.file.originalname,
+              },
+            });
 
           if (result.pendingResolution) {
             // Conflicts detected, return for user resolution
@@ -1601,6 +1662,7 @@ export function createMapRouter({ pool, storage }) {
             return {
               success: false,
               status: 'conflicts_detected',
+              background,
               import_session_id: importSessionId,
               conflicts: result.conflicts.map((c) => ({
                 element_id: c.element_id,
@@ -1613,50 +1675,20 @@ export function createMapRouter({ pool, storage }) {
             };
           }
 
-          // No conflicts or fresh import, apply immediately
-          if (result.type === 'fresh') {
-            // Replace entire map
-            await saveWorkingText(client, {
-              tenantId: req.tenant.id,
-              graveyardId: req.graveyard.id,
-              userSub: req.user.sub,
-              svgText: result.svgResult,
-            });
-          } else if (result.type === 'additive') {
-            // Merge new elements
-            await saveWorkingText(client, {
-              tenantId: req.tenant.id,
-              graveyardId: req.graveyard.id,
-              userSub: req.user.sub,
-              svgText: result.svgResult,
-            });
-          }
-
-          // Record audit log
-          await record(client, {
-            tenantId: req.tenant.id,
-            graveyardId: req.graveyard.id,
-            actorSub: req.user.sub,
-            action: 'map.import',
-            target: req.params.graveyard,
-            after: {
-              merge_mode: options.merge_mode,
-              imported_elements: result.newElementCount || result.importedElements,
-              file_name: req.file.originalname,
-            },
-          });
-
           return {
             success: true,
             status: 'completed',
             merge_mode: result.type,
-            imported_elements: result.newElementCount || result.importedElements,
+            background,
+            imported_elements: result.newElementCount || result.importedElements || 0,
             imported_edits: result.editLog.length,
           };
         } catch (err) {
+          if (err instanceof HttpError) throw err;
           throw new HttpError(400, `Import failed: ${err.message}`);
         }
       });
+      if (withBackground) await cleanUpMissingBackgrounds(req);
       res.json(body);
     }),
   );
