@@ -28,6 +28,7 @@ import {
   encodeCropImage,
   mappingAreas,
   mcpCropSize,
+  MCP_CROP_PX,
   MCP_MAX_CROPS,
   sectionArea,
 } from '../ai/mcpRun.js';
@@ -43,6 +44,10 @@ import { enabledTenant, recordMcpUse } from './access.js';
 export const NOT_MAPPABLE = 'This graveyard is not available for mapping.';
 /** Most characters of the text beside an image. */
 const MAX_IMAGE_TEXT = 20_000;
+
+const TOO_LARGE_IMAGES =
+  "This run was started in the map editor with larger images, so it can't be read here. " +
+  'Continue it there, or cancel it with mapping_cancel_run and start a new one.';
 
 /** A plain sentence for the person, the only kind of error text a tool passes on. */
 class MappingError extends Error {}
@@ -86,6 +91,15 @@ async function openGraveyard(ctx, tenantSlug, graveyardSlug) {
   if (!rights.includes('map')) throw refuse();
   await withTenant(ctx.pool, tenant.id, (client) => recordMcpUse(client, tenant.id, ctx.grantId));
   return { tenant, graveyard };
+}
+
+/**
+ * A run started in the map editor may use larger images than a model can read at full
+ * size: it would shrink them and every corner would shift. Such a run is only cancelled
+ * here. Called after the ownership check.
+ */
+function requireReadableHere(run) {
+  if (run.crop_px > MCP_CROP_PX) throw new MappingError(TOO_LARGE_IMAGES);
 }
 
 /** The address of the map editor, where the suggestions are reviewed. */
@@ -194,16 +208,22 @@ async function listAreas(ctx, { tenant, graveyard }) {
 async function activeRunError(ctx, open) {
   const { rows } = await withTenant(ctx.pool, open.tenant.id, (client) =>
     client.query(
-      `SELECT id FROM ai_mapping_runs
+      `SELECT id, crop_px FROM ai_mapping_runs
         WHERE graveyard_id = $1 AND status = 'running' AND executor = 'agent' AND created_by = $2`,
       [open.graveyard.id, ctx.mapper.sub],
     ),
   );
-  return new MappingError(
-    rows[0]
-      ? `A run is already active for this graveyard. It is yours: continue it with mapping_run_status, run_id ${rows[0].id}.`
-      : 'A run is already active for this graveyard. Try again when it has ended.',
-  );
+  const run = rows[0];
+  if (!run) {
+    return new MappingError(
+      'A run is already active for this graveyard. Try again when it has ended.',
+    );
+  }
+  const how =
+    run.crop_px > MCP_CROP_PX
+      ? `It was started in the map editor with larger images: continue it there, or cancel it with mapping_cancel_run, run_id ${run.id}, and start again.`
+      : `Continue it with mapping_run_status, run_id ${run.id}.`;
+  return new MappingError(`A run is already active for this graveyard. It is yours. ${how}`);
 }
 
 async function startRun(ctx, { tenant, graveyard, section }) {
@@ -273,14 +293,17 @@ async function getImage(ctx, { tenant, graveyard, run_id: runId, image }) {
     runId,
     sub: ctx.mapper.sub,
   };
-  const picked = await withOwnAgentRun(ctx.pool, address, async (client, { run }) => ({
-    crop: cropOf(run, image),
-    knownRows: run.known_rows,
-    source: await loadSource(client, {
-      graveyardId: open.graveyard.id,
-      source: { kind: run.source_kind, id: run.source_id },
-    }),
-  }));
+  const picked = await withOwnAgentRun(ctx.pool, address, async (client, { run }) => {
+    requireReadableHere(run);
+    return {
+      crop: cropOf(run, image),
+      knownRows: run.known_rows,
+      source: await loadSource(client, {
+        graveyardId: open.graveyard.id,
+        source: { kind: run.source_kind, id: run.source_id },
+      }),
+    };
+  });
   // Rendering reads stored tiles, so it runs outside any transaction.
   let rendered;
   try {
@@ -340,6 +363,7 @@ async function submitRows(ctx, { tenant, graveyard, run_id: runId, image, rows }
       lock: true,
     },
     async (client, agentCtx) => {
+      requireReadableHere(agentCtx.run);
       const crop = cropOf(agentCtx.run, image);
       const checked = checkRows(parsed.data, { width: crop.width, height: crop.height });
       const stored = await storeCropAnswer(client, {
@@ -368,12 +392,14 @@ async function runStatus(ctx, { tenant, graveyard, run_id: runId }) {
       sub: ctx.mapper.sub,
       allowFinished: true,
     },
-    async (_client, { run }) =>
-      textResult({
+    async (_client, { run }) => {
+      requireReadableHere(run);
+      return textResult({
         ...progressOf(run),
         instructions: MCP_INSTRUCTIONS,
         ...(run.status === 'done' ? { editor_url: editorUrl(ctx, tenant, graveyard) } : {}),
-      }),
+      });
+    },
   );
 }
 

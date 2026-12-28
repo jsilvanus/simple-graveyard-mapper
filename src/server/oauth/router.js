@@ -1,9 +1,9 @@
-import { MCP_ADVERTISED_SCOPES } from '../mcp/terms.js';
 // The OAuth 2.1 authorization server of the public MCP resource. There are no
 // user accounts: a consent page shows the terms, and an accepted consent
 // creates a grant. Flow: GET /oauth/authorize (validate, show consent), POST
 // /oauth/authorize (accept or deny, issue a code), POST /oauth/token (PKCE
 // check, tokens), POST /oauth/revoke, POST /oauth/register (RFC 7591).
+import { MCP_ADVERTISED_SCOPES } from '../mcp/terms.js';
 import express, { Router } from 'express';
 import { rateLimit } from '../middleware/rateLimit.js';
 import { DEFAULT_LANG, t } from '../../web/shared/i18n/index.js';

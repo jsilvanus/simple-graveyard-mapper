@@ -371,6 +371,23 @@ describe('grave-row mapping over MCP', () => {
       assert.deepEqual(await toolNames(await person('granted', null)), SEARCH_TOOLS);
     });
 
+    it('gives an agent no database grant beside its own group', async () => {
+      await owner.query(
+        `INSERT INTO graveyard_grants (tenant_id, graveyard_id, user_sub, rights)
+         VALUES ($1, $2, $3, '{map}')`,
+        [tenant.id, await graveyardId('south'), `bot-half-${s}`],
+      );
+      const bot = await agent('bot-half', [`parish/${slug}/sigma-north:map`]);
+      assert.ok((await toolNames(bot)).includes('mapping_start_run'));
+      assert.ok(!(await areas(bot, 'north')).isError);
+      assert.equal((await areas(bot, 'south')).text, REFUSED);
+      const listed = await call(bot, 'mapping_list_areas', {});
+      assert.deepEqual(
+        listed.json.graveyards.map((g) => g.graveyard),
+        ['north'],
+      );
+    });
+
     it('lets an agent with the map group run, for one graveyard or all', async () => {
       const bot = await agent('bot-yard', [`parish/${slug}/sigma-north:map`]);
       const run = await start(bot);
@@ -458,6 +475,37 @@ describe('grave-row mapping over MCP', () => {
   });
 
   describe('images and limits', () => {
+    it('only cancels a run started in the editor with larger images', async () => {
+      const { rows } = await owner.query(
+        `SELECT id FROM assets WHERE graveyard_id = $1 AND kind = 'background'`,
+        [await graveyardId('north')],
+      );
+      const made = await fetch(`${base}/api/admin/t/${slug}/g/north/ai-mapping/agent-runs`, {
+        method: 'POST',
+        headers: { cookie, origin: base, 'content-type': 'application/json' },
+        body: JSON.stringify({
+          source: { kind: 'asset', id: rows[0].id },
+          rect: { x: 0, y: 0, width: 1500, height: 600 },
+        }),
+      });
+      assert.equal(made.status, 201);
+      const { run } = await made.json();
+      // The same person as the web session.
+      const client = await person('web');
+      const args = { ...at(), run_id: run.id };
+      for (const res of [
+        await call(client, 'mapping_run_status', args),
+        await call(client, 'mapping_get_image', { ...args, image: 0 }),
+        await call(client, 'mapping_submit_rows', { ...args, image: 0, rows: [] }),
+      ]) {
+        assert.match(res.text, /started in the map editor with larger images/);
+      }
+      const again = await call(client, 'mapping_start_run', { ...at(), section: 'A' });
+      assert.match(again.text, /larger images/);
+      assert.ok(again.text.includes(run.id));
+      assert.equal((await cancel(client, run.id)).json.status, 'cancelled');
+    });
+
     it('records a blank image and sends none', async () => {
       const client = await person('blank');
       const run = await start(client, 'south');

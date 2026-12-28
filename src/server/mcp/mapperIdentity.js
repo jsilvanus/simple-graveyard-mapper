@@ -4,7 +4,7 @@
 // (`account_type: agent`) goes only by its own token: never its owner's rights, and the
 // caller must leave database grants out for it. Groups are used for one request and
 // never stored, logged or returned.
-import { isPlatformAdmin, parseGraveyardGroupRights, parseGroupRights } from '../auth/rights.js';
+import { parseGraveyardGroupRights, parseGroupRights } from '../auth/rights.js';
 
 function trimSlash(value) {
   return typeof value === 'string' ? value.replace(/\/+$/, '') : '';
@@ -30,10 +30,9 @@ export function canServerMap({ authMode, oidcIssuer, mcpIssuer }) {
  *   mcpIssuer: string | undefined,
  *   groupsClaim: string,
  *   groupPrefix?: string,
- *   platformAdminGroup?: string,
  * }} input
  * @returns {null | { sub: string, agent: boolean, groupRights: Record<string, string[]>,
- *   graveyardGroupRights: Record<string, Record<string, string[]>>, platformAdmin: boolean }}
+ *   graveyardGroupRights: Record<string, Record<string, string[]>> }}
  */
 export function mapperIdentity({
   claims,
@@ -42,7 +41,6 @@ export function mapperIdentity({
   mcpIssuer,
   groupsClaim,
   groupPrefix = 'parish/',
-  platformAdminGroup,
 }) {
   if (!claims || typeof claims !== 'object') return null;
   // Groups come from the same issuer the web sign-in trusts, and only with OIDC on.
@@ -62,6 +60,5 @@ export function mapperIdentity({
     agent,
     groupRights: parseGroupRights(strings, groupPrefix),
     graveyardGroupRights: parseGraveyardGroupRights(strings, groupPrefix),
-    platformAdmin: isPlatformAdmin(strings, platformAdminGroup),
   };
 }
