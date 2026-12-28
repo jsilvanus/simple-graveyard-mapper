@@ -538,7 +538,7 @@ describe('grave-row mapping over MCP', () => {
       const wide = await call(client, 'mapping_start_run', { ...at('wide'), section: 'A' });
       assert.match(wide.text, /too large for one run/);
       const bare = await call(client, 'mapping_start_run', { ...at('bare'), section: 'A' });
-      assert.equal(bare.text, 'This map has no background image.');
+      assert.match(bare.text, /^This map has no background image\..*"Taustakuvat"/);
       const none = await call(client, 'mapping_start_run', { ...at(), section: 'Z' });
       assert.match(none.text, /no section with that label/);
     });

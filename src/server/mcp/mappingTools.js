@@ -191,13 +191,20 @@ async function myGraveyards(ctx, onlyTenant) {
   return out;
 }
 
+const ADD_BACKGROUND =
+  ` Add a background in the map editor: page "${label('navMap')}", "${label('background')}", ` +
+  `"${label('uploadBackground')}". Importing a map does not bring one.`;
+
 /** What is missing when the map of a graveyard has nothing to read. */
 function areasNote({ sections, background }) {
   const missing = [!background && 'background image', !sections.length && 'section'].filter(
     Boolean,
   );
   if (!missing.length) return {};
-  return { note: `This map has no ${missing.join(' and no ')}. Add that in the map editor first.` };
+  const note = `This map has no ${missing.join(' and no ')}.`;
+  return {
+    note: note + (background ? ' Add that in the map editor first.' : ADD_BACKGROUND),
+  };
 }
 
 async function listAreas(ctx, { tenant, graveyard }) {
@@ -269,7 +276,7 @@ async function startRun(ctx, { tenant, graveyard, section }) {
       await requireAiSwitch(client, tenantId);
       const area = await sectionArea(client, { graveyardId: open.graveyard.id, section });
       if (area.problem === 'no_background') {
-        throw new MappingError('This map has no background image.');
+        throw new MappingError(`This map has no background image.${ADD_BACKGROUND}`);
       }
       if (area.problem) {
         throw new MappingError('There is no section with that label. See mapping_list_areas.');
