@@ -42,7 +42,11 @@ import { enabledTenant, recordMcpUse } from './access.js';
  *   graveyardGroupRights: Record<string, Record<string, string[]>> }} Mapper
  */
 
-export const NOT_MAPPABLE = 'This graveyard is not available for mapping.';
+// One sentence for every reason, so it tells nothing about what exists.
+export const NOT_MAPPABLE =
+  'This graveyard is not available for mapping. Use the tenant and graveyard ids that ' +
+  'mapping_list_areas without arguments returns (lowercase, not the display name); a graveyard ' +
+  'missing there needs MCP on for the parish and the map right for this account.';
 export const NO_GROUPS =
   "This connection's sign-in carries no group memberships, which mapping needs. Disconnect Sigma " +
   'in the AI app, connect it again and accept "groups" at sign-in. An anonymous sign-in cannot map.';

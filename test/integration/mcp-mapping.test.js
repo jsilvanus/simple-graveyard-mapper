@@ -22,7 +22,10 @@ const MAPPING_TOOLS = [
   'mapping_submit_rows',
 ];
 const SEARCH_TOOLS = ['list_graveyards', 'list_tenants', 'search_graves'];
-const REFUSED = 'This graveyard is not available for mapping.';
+const REFUSED =
+  'This graveyard is not available for mapping. Use the tenant and graveyard ids that ' +
+  'mapping_list_areas without arguments returns (lowercase, not the display name); a graveyard ' +
+  'missing there needs MCP on for the parish and the map right for this account.';
 const AI_OFF = 'AI mapping is not switched on for this parish.';
 const NOT_FOUND = 'Run not found, ended or expired.';
 
@@ -351,6 +354,7 @@ describe('grave-row mapping over MCP', () => {
       assert.equal((await areas(yard, 'south')).text, REFUSED);
       assert.equal((await areas(yard, 'north', other)).text, REFUSED);
       assert.equal((await areas(yard, 'nothing')).text, REFUSED);
+      assert.equal((await areas(yard, 'North')).text, REFUSED);
       assert.equal((await areas(yard, 'north', 'no-such-parish')).text, REFUSED);
     });
 

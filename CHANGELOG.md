@@ -2,7 +2,7 @@
 
 ## 0.35.2
 
-- **MCP says why there is nothing to see**: an empty list from `list_tenants`, `list_graveyards` or `mapping_list_areas` carries a `note` that says what to switch on, and so does a map with no background or section. A mapping call on a sign-in without group memberships says to connect again, where it used to say that the tool was not found.
+- **MCP says why there is nothing to see**: an empty list from `list_tenants`, `list_graveyards` or `mapping_list_areas` carries a `note` that says what to switch on, and so does a map with no background or section. A mapping call on a sign-in without group memberships says to connect again, where it used to say that the tool was not found. "This graveyard is not available for mapping." now says to use the ids from `mapping_list_areas`, not the display name.
 
 ## 0.35.1
 
