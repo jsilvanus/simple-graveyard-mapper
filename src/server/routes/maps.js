@@ -1389,7 +1389,10 @@ export function createMapRouter({ pool, storage }) {
         throw new HttpError(400, `Invalid export options: ${err.message}`);
       }
 
-      await withTenant(pool, req.tenant.id, async (client) => {
+      // Nothing is sent before the audit entry has committed.
+      let streaming = false;
+      let streamError = null;
+      const sigmaStream = await withTenant(pool, req.tenant.id, async (client) => {
         // Get working copy
         const working = await findWorking(client, req.graveyard.id);
         if (!working) {
@@ -1398,7 +1401,7 @@ export function createMapRouter({ pool, storage }) {
 
         try {
           // Create sigma export stream
-          const sigmaStream = await exportSigma({
+          const stream = await exportSigma({
             graveyardId: req.graveyard.id,
             graveyardName: req.graveyard.name,
             userId: req.user.email || req.user.sub,
@@ -1438,11 +1441,13 @@ export function createMapRouter({ pool, storage }) {
             versionId: options.version_id,
           });
 
-          // Set response headers for file download
-          const filename = `${req.graveyard.name.replace(/[^a-z0-9]/gi, '-')}_${new Date().toISOString().split('T')[0]}.sigma`;
-          res.setHeader('Content-Type', 'application/sigma+zip');
-          res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
-          res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+          stream.on('error', (err) => {
+            console.error('Export error:', err);
+            streamError = err;
+            if (streaming && !res.headersSent) {
+              res.status(500).json({ success: false, error: 'Export failed' });
+            }
+          });
 
           // Record audit log
           await record(client, {
@@ -1459,20 +1464,23 @@ export function createMapRouter({ pool, storage }) {
             },
           });
 
-          // Stream the sigma file
-          sigmaStream.pipe(res);
-
-          sigmaStream.on('error', (err) => {
-            console.error('Export error:', err);
-            if (!res.headersSent) {
-              res.status(500).json({ success: false, error: 'Export failed' });
-            }
-          });
+          return stream;
         } catch (err) {
           console.error('Export error:', err);
           throw new HttpError(500, `Export failed: ${err.message}`);
         }
       });
+      if (streamError) throw new HttpError(500, `Export failed: ${streamError.message}`);
+
+      // Set response headers for file download
+      const filename = `${req.graveyard.name.replace(/[^a-z0-9]/gi, '-')}_${new Date().toISOString().split('T')[0]}.sigma`;
+      res.setHeader('Content-Type', 'application/sigma+zip');
+      res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+      res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+
+      // Stream the sigma file
+      streaming = true;
+      sigmaStream.pipe(res);
     }),
   );
 
@@ -1481,34 +1489,34 @@ export function createMapRouter({ pool, storage }) {
     `${base}/export-preview`,
     view,
     handle(async (req, res) => {
-      await withTenant(pool, req.tenant.id, async (client) => {
-        const working = await findWorking(client, req.graveyard.id);
-        if (!working) {
-          throw new HttpError(404, 'Map not found');
-        }
+      const working = await withTenant(pool, req.tenant.id, (client) =>
+        findWorking(client, req.graveyard.id),
+      );
+      if (!working) {
+        throw new HttpError(404, 'Map not found');
+      }
 
-        const svgSize = working.svg.length;
-        const editLogDepth = Math.min(parseInt(req.query.edit_log_depth || 100), 500);
-        const includeBackgrounds = req.query.include_backgrounds !== 'false';
+      const svgSize = working.svg.length;
+      const editLogDepth = Math.min(parseInt(req.query.edit_log_depth || 100), 500);
+      const includeBackgrounds = req.query.include_backgrounds !== 'false';
 
-        // Estimate based on current SVG size
-        // Rough estimate: 10 backgrounds with 100 tiles each at 150KB per tile
-        const backgroundCount = includeBackgrounds ? 10 : 0;
-        const tileCount = includeBackgrounds ? 1000 : 0;
+      // Estimate based on current SVG size
+      // Rough estimate: 10 backgrounds with 100 tiles each at 150KB per tile
+      const backgroundCount = includeBackgrounds ? 10 : 0;
+      const tileCount = includeBackgrounds ? 1000 : 0;
 
-        const estimatedSize = estimateExportSize({
-          svgSize,
-          editLogCount: editLogDepth,
-          backgroundCount,
-          tileCount,
-        });
+      const estimatedSize = estimateExportSize({
+        svgSize,
+        editLogCount: editLogDepth,
+        backgroundCount,
+        tileCount,
+      });
 
-        res.json({
-          success: true,
-          estimated_size: estimatedSize,
-          formatted_size: formatFileSize(estimatedSize),
-          svg_size: svgSize,
-        });
+      res.json({
+        success: true,
+        estimated_size: estimatedSize,
+        formatted_size: formatFileSize(estimatedSize),
+        svg_size: svgSize,
       });
     }),
   );
@@ -1538,7 +1546,7 @@ export function createMapRouter({ pool, storage }) {
         throw new HttpError(400, 'No sigma file provided');
       }
 
-      await withTenant(pool, req.tenant.id, async (client) => {
+      const body = await withTenant(pool, req.tenant.id, async (client) => {
         // A graveyard with nothing saved yet imports into the empty map, as GET map/working shows it.
         const working = await findWorking(client, req.graveyard.id);
         try {
@@ -1590,7 +1598,7 @@ export function createMapRouter({ pool, storage }) {
               });
             }
 
-            res.json({
+            return {
               success: false,
               status: 'conflicts_detected',
               import_session_id: importSessionId,
@@ -1602,8 +1610,7 @@ export function createMapRouter({ pool, storage }) {
               })),
               conflict_count: result.conflicts.length,
               resolve_url: `/admin/merge/${importSessionId}`,
-            });
-            return;
+            };
           }
 
           // No conflicts or fresh import, apply immediately
@@ -1639,17 +1646,18 @@ export function createMapRouter({ pool, storage }) {
             },
           });
 
-          res.json({
+          return {
             success: true,
             status: 'completed',
             merge_mode: result.type,
             imported_elements: result.newElementCount || result.importedElements,
             imported_edits: result.editLog.length,
-          });
+          };
         } catch (err) {
           throw new HttpError(400, `Import failed: ${err.message}`);
         }
       });
+      res.json(body);
     }),
   );
 
@@ -1673,7 +1681,7 @@ export function createMapRouter({ pool, storage }) {
         throw new HttpError(400, `Invalid resolution: ${err.message}`);
       }
 
-      await withTenant(pool, req.tenant.id, async (client) => {
+      const body = await withTenant(pool, req.tenant.id, async (client) => {
         // Fetch the import session
         const sessionResult = await client.query(
           'SELECT * FROM graveyard_import_sessions WHERE id = $1 AND graveyard_id = $2',
@@ -1729,22 +1737,23 @@ export function createMapRouter({ pool, storage }) {
           // by replaying the import with conflict resolutions, then saving the final SVG.
           // For now, we just confirm resolution completion.
 
-          res.json({
+          return {
             success: true,
             status: 'all_conflicts_resolved',
             import_session_id: options.import_session_id,
             message: 'All conflicts resolved. Import finalized.',
-          });
+          };
         } else {
-          res.json({
+          return {
             success: true,
             status: 'conflict_resolved',
             import_session_id: options.import_session_id,
             remaining_conflicts: remainingCount,
             message: `Conflict resolved. ${remainingCount} conflicts remaining.`,
-          });
+          };
         }
       });
+      res.json(body);
     }),
   );
 
