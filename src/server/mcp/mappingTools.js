@@ -5,6 +5,7 @@ import { z } from 'zod';
 import { rightsFor } from '../auth/middleware.js';
 import { resolveGraveyard, withPlatformAdmin, withUserSub } from '../auth/db.js';
 import { withTenant } from '../db/withTenant.js';
+import { DEFAULT_LANG, t } from '../../web/shared/i18n/index.js';
 import { HttpError } from '../middleware/errors.js';
 import { SLUG_PATTERN } from '../services/tenancy.js';
 import {
@@ -42,6 +43,18 @@ import { enabledTenant, recordMcpUse } from './access.js';
  */
 
 export const NOT_MAPPABLE = 'This graveyard is not available for mapping.';
+export const NO_GROUPS =
+  "This connection's sign-in carries no group memberships, which mapping needs. Disconnect Sigma " +
+  'in the AI app, connect it again and accept "groups" at sign-in. An anonymous sign-in cannot map.';
+// Why a list is empty. It must not tell whether a particular parish exists.
+const NOTHING_TO_MAP =
+  'No graveyard is open for mapping to this account. Mapping needs MCP switched on for the parish ' +
+  '(admin page "MCP-haku"), this connection not blocked there, and the map right on the graveyard ' +
+  '(group sigma-map, or a grant). New group memberships need a new sign-in.';
+const label = (key) => t(key, undefined, DEFAULT_LANG);
+const AI_OFF_NOTE =
+  'AI mapping is switched off for these parishes. A Sigma admin switches it on in the admin UI, ' +
+  `page "${label('aiMapping.admin.title')}" ("${label('aiMapping.admin.enabled')}").`;
 /** Most characters of the text beside an image. */
 const MAX_IMAGE_TEXT = 20_000;
 
@@ -119,7 +132,8 @@ function toolError(message) {
 /** Rate limit, sign-in and error texts around a tool body that returns a whole result. */
 function guarded(ctx, body) {
   return async (args) => {
-    if (!ctx.grantId || !ctx.mapper) return toolError('Authentication required.');
+    if (!ctx.grantId) return toolError('Authentication required.');
+    if (!ctx.mapper) return toolError(NO_GROUPS);
     const limit = ctx.limiter.take(ctx.grantId);
     if (!limit.allowed) {
       return toolError(`Rate limit exceeded. Retry after ${limit.retryAfter} seconds.`);
@@ -173,9 +187,23 @@ async function myGraveyards(ctx, onlyTenant) {
   return out;
 }
 
+/** What is missing when the map of a graveyard has nothing to read. */
+function areasNote({ sections, background }) {
+  const missing = [!background && 'background image', !sections.length && 'section'].filter(
+    Boolean,
+  );
+  if (!missing.length) return {};
+  return { note: `This map has no ${missing.join(' and no ')}. Add that in the map editor first.` };
+}
+
 async function listAreas(ctx, { tenant, graveyard }) {
   if (!tenant || !graveyard) {
-    return textResult({ graveyards: await myGraveyards(ctx, tenant) });
+    const graveyards = await myGraveyards(ctx, tenant);
+    if (!graveyards.length) return textResult({ graveyards, note: NOTHING_TO_MAP });
+    if (graveyards.every((g) => !g.ai_mapping_enabled)) {
+      return textResult({ graveyards, note: AI_OFF_NOTE });
+    }
+    return textResult({ graveyards });
   }
   const open = await openGraveyard(ctx, tenant, graveyard);
   return textResult(
@@ -191,6 +219,7 @@ async function listAreas(ctx, { tenant, graveyard }) {
       const run = rows[0];
       return {
         ...areas,
+        ...areasNote(areas),
         running_run: run
           ? {
               id: run.id,

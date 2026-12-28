@@ -302,6 +302,27 @@ describe('public MCP server (P12c)', () => {
     }
   });
 
+  it('says why a list is empty', async () => {
+    const client = await connect(base, tokens.access_token);
+    const call = async (name, args = {}) =>
+      (await client.callTool({ name, arguments: args })).structuredContent;
+    const { rows } = await owner.query('SELECT id FROM tenants WHERE mcp_enabled');
+    try {
+      assert.equal((await call('list_tenants')).note, undefined);
+      await owner.query('UPDATE tenants SET mcp_enabled = false');
+      const none = await call('list_tenants');
+      assert.deepEqual(none.tenants, []);
+      assert.match(none.note, /MCP-haku/);
+      await owner.query('UPDATE tenants SET mcp_enabled = true WHERE id = $1', [tenantOff.id]);
+      const unpublished = await call('list_graveyards', { tenant: off });
+      assert.deepEqual(unpublished.graveyards, []);
+      assert.match(unpublished.note, /published/);
+    } finally {
+      await owner.query('UPDATE tenants SET mcp_enabled = (id = ANY($1))', [rows.map((r) => r.id)]);
+      await client.close();
+    }
+  });
+
   it('blocks one grant for one tenant only, through the tenant admin API', async () => {
     const grant = await owner.query(
       'SELECT id FROM mcp_grants WHERE client_id = $1 AND revoked_at IS NULL',

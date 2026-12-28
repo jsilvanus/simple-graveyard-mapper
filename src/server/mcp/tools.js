@@ -8,7 +8,7 @@ import { withPlatformAdmin } from '../auth/db.js';
 import { resolveGraveyard } from '../auth/db.js';
 import { withTenant } from '../db/withTenant.js';
 import { resolveNotice } from '../tdm/notice.js';
-import { DEFAULT_LANG, SUPPORTED } from '../../web/shared/i18n/index.js';
+import { DEFAULT_LANG, SUPPORTED, t } from '../../web/shared/i18n/index.js';
 import { loadTenantRights } from '../tdm/service.js';
 import { searchGraves } from '../search/search.js';
 import { parseSearchQuery } from '../search/query.js';
@@ -21,6 +21,16 @@ import { MCP_PAGE_SIZE, RESERVATION } from './terms.js';
 const SERVER_INFO = { name: 'sigma-grave-search', version: '0.1.0' };
 const NOT_AVAILABLE = 'This tenant or graveyard is not available over MCP.';
 const SECTION_PATTERN = /^[A-Za-z0-9]+$/;
+
+// Why a list is empty. Neither text may tell whether a particular parish exists.
+/** A label as the admin UI shows it, so a person can find it. */
+const label = (key) => t(key, undefined, DEFAULT_LANG);
+const NO_TENANTS =
+  'No parish is available over MCP to this connection. A Sigma admin of the parish switches it ' +
+  `on in the admin UI, page "${label('mcp.admin.title')}" ("${label('mcp.admin.enabled')}"), and ` +
+  'can also block or unblock a connection there.';
+const NO_PUBLISHED_MAPS =
+  'No graveyard of this parish has a published map yet. A mapper publishes it in the map editor.';
 
 /**
  * @typedef {{ pool: import('pg').Pool, baseUrl: string, grantId: string | null,
@@ -164,9 +174,11 @@ function guarded(ctx, body) {
 
 const tenantsOutput = z.object({
   tenants: z.array(z.object({ tenant: z.string(), name: z.string(), graveyards_uri: z.string() })),
+  note: z.string().optional(),
 });
 const graveyardsOutput = z.object({
   graveyards: z.array(z.object({ tenant: z.string(), graveyard: z.string(), name: z.string() })),
+  note: z.string().optional(),
 });
 const searchOutput = z.object({
   results: z.array(
@@ -254,7 +266,10 @@ export function createMcpServer(ctx) {
       outputSchema: tenantsOutput,
       annotations,
     },
-    guarded(ctx, async () => ({ tenants: await listTenants(ctx) })),
+    guarded(ctx, async () => {
+      const tenants = await listTenants(ctx);
+      return tenants.length ? { tenants } : { tenants, note: NO_TENANTS };
+    }),
   );
 
   server.registerTool(
@@ -269,7 +284,7 @@ export function createMcpServer(ctx) {
     guarded(ctx, async ({ tenant }) => {
       const graveyards = await listGraveyards(ctx, tenant);
       if (!graveyards) throw new McpError(ErrorCode.InvalidParams, NOT_AVAILABLE);
-      return { graveyards };
+      return graveyards.length ? { graveyards } : { graveyards, note: NO_PUBLISHED_MAPS };
     }),
   );
 
