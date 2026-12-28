@@ -5,6 +5,11 @@ import { loginAs } from '../helpers/auth.js';
 const MAP = '/admin/#/t/example/g/main/map';
 const WORKING = '/api/admin/t/example/g/main/map/working';
 
+/** The canvas shows before the map has arrived, and a click made then draws nothing. */
+async function mapLoaded(page) {
+  await expect(page.locator('svg.canvas .layers > g').first()).toBeAttached();
+}
+
 test.describe('leaving the editor keeps work', () => {
   test.beforeEach(async () => {
     await resetDatabase();
@@ -21,6 +26,7 @@ test.describe('leaving the editor keeps work', () => {
     await page.goto(MAP);
     const canvas = page.locator('svg.canvas');
     await expect(canvas).toBeVisible();
+    await mapLoaded(page);
     const box = await canvas.boundingBox();
     const at = (fx, fy) => ({ x: box.x + box.width * fx, y: box.y + box.height * fy });
 
@@ -54,6 +60,7 @@ test.describe('leaving the editor keeps work', () => {
     await page.goto(MAP);
     const canvas = page.locator('svg.canvas');
     await expect(canvas).toBeVisible();
+    await mapLoaded(page);
     const box = await canvas.boundingBox();
     const at = (fx, fy) => ({ x: box.x + box.width * fx, y: box.y + box.height * fy });
 
