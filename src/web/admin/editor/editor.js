@@ -7,6 +7,7 @@
 
 import { resolveRowEnds, sideMidpoint, storedRowEnds } from '../../../shared/svg/rowEnds.js';
 import { placeFromOf } from '../../../shared/svg/placeRange.js';
+import { ensureAllLayers } from '../../../shared/svg/layers.js';
 import {
   centreLine,
   findOverlaps,
@@ -542,7 +543,7 @@ export function mountEditor(container, ctx) {
     setStatus(t('loading'));
     const data = await api(`${base}map/working`, { signal: ctx.signal });
     doc = parse(data.svg);
-    ensureRoadLayer();
+    ensureAllLayers(doc);
     state.workingBaseSvg = data.svg;
     history.clear();
     state.validation = data.validation ?? { errors: [], warnings: [] };
@@ -678,7 +679,7 @@ export function mountEditor(container, ctx) {
           } else {
             state.workingBaseSvg = res.svg;
             if (result.remoteIds.length > 0 || result.movedIds.length > 0) {
-              ensureRoadLayer();
+              ensureAllLayers(doc);
               render();
               renderPanels();
             }
@@ -3787,34 +3788,6 @@ export function mountEditor(container, ctx) {
     ]);
   }
 
-  function ensureRoadLayer() {
-    for (const layerName of ['roads', 'pathways']) {
-      if (
-        Array.from(doc.documentElement.childNodes).some(
-          (node) => node.nodeType === 1 && node.getAttribute('data-layer') === layerName,
-        )
-      ) {
-        continue;
-      }
-
-      const layer = doc.createElementNS('http://www.w3.org/2000/svg', 'g');
-      layer.setAttribute('data-layer', layerName);
-      layer.setAttribute('data-name', layerName);
-      layer.setAttribute('data-visible-default', 'true');
-      layer.setAttribute(
-        'data-sort',
-        String(LAYER_ORDER.indexOf(layerName) >= 0 ? LAYER_ORDER.indexOf(layerName) : 2),
-      );
-      const firstLaterLayer = Array.from(doc.documentElement.childNodes).find(
-        (node) =>
-          node.nodeType === 1 &&
-          node.getAttribute('data-layer') &&
-          LAYER_ORDER.indexOf(node.getAttribute('data-layer')) > LAYER_ORDER.indexOf(layerName),
-      );
-      doc.documentElement.insertBefore(layer, firstLaterLayer ?? null);
-    }
-  }
-
   function fitAll() {
     const vb = (doc?.documentElement.getAttribute('viewBox') ?? '0 0 1000 1000')
       .split(/\s+/)
@@ -5009,7 +4982,7 @@ export function mountEditor(container, ctx) {
   async function reloadFromServer() {
     const data = await api(`${base}map/working`, { signal: ctx.signal });
     doc = parse(data.svg);
-    ensureRoadLayer();
+    ensureAllLayers(doc);
     state.workingBaseSvg = data.svg;
     history.clear();
     autosave.acceptServerVersion(data.lock_version);
@@ -5036,7 +5009,7 @@ export function mountEditor(container, ctx) {
     }
     doc = parse(merged.svg);
     history.clear();
-    ensureRoadLayer();
+    ensureAllLayers(doc);
     state.workingBaseSvg = data.svg;
     state.validation = data.validation ?? state.validation;
     hideBanner();
@@ -5122,7 +5095,7 @@ export function mountEditor(container, ctx) {
       }
       state.workingBaseSvg = data.svg;
       state.validation = data.validation ?? { errors: [], warnings: [] };
-      ensureRoadLayer();
+      ensureAllLayers(doc);
       if (autosave?.hasUnsaved) {
         autosave.acceptServerVersion(data.lock_version, true);
       } else {
