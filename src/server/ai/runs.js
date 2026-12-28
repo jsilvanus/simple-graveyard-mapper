@@ -242,17 +242,6 @@ export function auditRun(client, { tenantId, graveyardId, actorSub, action, targ
 }
 
 /**
- * Starts the runner. The returned function starts one run in the background and
- * returns at once. Every path ends the run, also a thrown error.
- *
- * @param {{
- *   pool: import('pg').Pool,
- *   storage: { get: (key: string) => Promise<{ body: Buffer } | null> },
- *   reader: { readRows: (input: object) => Promise<any> },
- *   logger?: { warn?: Function, error?: Function },
- * }} deps
- */
-/**
  * Cancels the running AI mapping run `runId` of a graveyard. The run keeps the suggestions
  * found so far, its key stops working and the audit records the finish. Inside the tenant
  * transaction. 404 when the run is not of this graveyard, 409 when it is not running.
@@ -295,6 +284,17 @@ export async function cancelRunRecord(
   return rows[0];
 }
 
+/**
+ * Starts the runner. The returned function starts one run in the background and
+ * returns at once. Every path ends the run, also a thrown error.
+ *
+ * @param {{
+ *   pool: import('pg').Pool,
+ *   storage: { get: (key: string) => Promise<{ body: Buffer } | null> },
+ *   reader: { readRows: (input: object) => Promise<any> },
+ *   logger?: { warn?: Function, error?: Function },
+ * }} deps
+ */
 export function createRunner({ pool, storage, reader, logger }) {
   /**
    * @param {{
