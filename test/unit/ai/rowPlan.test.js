@@ -292,3 +292,24 @@ describe('round counts per row', () => {
     assert.ok(next.add.length > 0, 'the neighbour still gets its wider round');
   });
 });
+
+describe('find images cover the section', () => {
+  it('a section of about 2400 x 1500 px needs two find tiles, not a grid over the map', () => {
+    const finds = findCrops({ x: 3300, y: 3100, width: 2372, height: 1441 }, PICTURE);
+    assert.equal(finds.length, 2);
+    for (const f of finds) assert.equal(f.kind, 'find');
+  });
+
+  it('every point of the section is in a find tile', () => {
+    const rect = { x: 3300, y: 3100, width: 2372, height: 1441 };
+    const finds = findCrops(rect, PICTURE);
+    for (let x = rect.x; x < rect.x + rect.width; x += 97) {
+      for (let y = rect.y; y < rect.y + rect.height; y += 89) {
+        assert.ok(
+          finds.some((f) => x >= f.x && x < f.x + f.width && y >= f.y && y < f.y + f.height),
+          `point ${x},${y} is in no find tile`,
+        );
+      }
+    }
+  });
+});

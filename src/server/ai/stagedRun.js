@@ -167,8 +167,12 @@ export function stagedSummary({ plan, crops, answers, finished, unchanged = fals
     stage: plan.stage,
     images_total_estimate: crops.length,
     total_is_estimate: !finished,
+    // The run stopped at the image limit: the rows in the rest of the section were not read.
+    incomplete: Boolean(finished && plan.budgetHit),
     next_step: unchanged
       ? `This answer was already stored, so nothing changed. Continue with image ${pending ?? 'none'}.`
-      : NEXT_STEP[plan.stage],
+      : finished && plan.budgetHit
+        ? 'The run reached its image limit before the whole section was read. The rows that were not read are missing; map that part of the section in another run.'
+        : NEXT_STEP[plan.stage],
   };
 }

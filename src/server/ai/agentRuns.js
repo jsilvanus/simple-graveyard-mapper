@@ -243,6 +243,12 @@ export async function createAgentRun(client, input) {
   let planned;
   if (staged) {
     planned = findCrops(rect, staged.picture);
+    // The find images alone must leave at least half the budget for the rows that follow.
+    if (planned.length > Math.floor(maxCrops / 2)) {
+      throw new HttpError(422, 'The area is too large for one agent run', {
+        details: { reason: 'too_many_crops', crops: planned.length, max_crops: maxCrops },
+      });
+    }
   } else {
     const { plan } = await loadPlan(client, {
       graveyardId: graveyard.id,
