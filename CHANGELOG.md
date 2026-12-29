@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.43.3
+
+- Staged MCP runs: wider-round counters are keyed by row position, so renumbering at a merge no longer moves them. The check stage tiles only where ink is left, so it no longer takes seconds under the run's row lock. A run that finishes on blank images returns its stage, next step and editor link.
+
 ## 0.43.2
 
 - Staged MCP runs: an empty find or read batch moves on to the next stage, so a run no longer ends before the check stage. A retried final answer gets the stored answer back. Known rows are drawn at the image's scale. Instructions say an image takes one answer.

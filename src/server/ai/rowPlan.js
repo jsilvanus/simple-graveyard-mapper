@@ -275,21 +275,32 @@ export function checkCropsFromCells(cells, covered, picture) {
     const cell = { x: c.x, y: c.y, size: INK_CELL_PX };
     if (!covered.some((k) => inside(cell, k))) uncovered.push(cell);
   }
-  const tiles = [];
+  // Only tiles that hold an uncovered cell are candidates. Tiling the whole picture here
+  // cost seconds on a large map, and this runs while the run's row is locked.
   const xs = axisStarts(picture.width, CHECK_PX, CHECK_OVERLAP_PX);
   const ys = axisStarts(picture.height, CHECK_PX, CHECK_OVERLAP_PX);
-  for (const y of ys) {
-    for (const x of xs) {
-      tiles.push(
-        makeCrop(
-          x,
-          y,
-          Math.min(CHECK_PX, picture.width - x),
-          Math.min(CHECK_PX, picture.height - y),
-        ),
-      );
+  const candidates = new Map();
+  for (const c of uncovered) {
+    for (const y of ys) {
+      if (!(y <= c.y && c.y < y + CHECK_PX)) continue;
+      for (const x of xs) {
+        if (!(x <= c.x && c.x < x + CHECK_PX)) continue;
+        const key = `${x},${y}`;
+        if (!candidates.has(key)) {
+          candidates.set(
+            key,
+            makeCrop(
+              x,
+              y,
+              Math.min(CHECK_PX, picture.width - x),
+              Math.min(CHECK_PX, picture.height - y),
+            ),
+          );
+        }
+      }
     }
   }
+  const tiles = [...candidates.values()];
   const out = [];
   while (uncovered.length > 0) {
     let best = null;
@@ -360,12 +371,13 @@ export function nextCrops(state) {
       if (near.length === 0) continue;
       const whole = near.some((c) => boxInside(box, c) && !isCut(row, c, picture));
       if (whole) continue;
-      if ((roundsByRow[row.id] ?? 0) >= WIDER_MAX_ROUNDS) continue;
+      const key = rowKey(row);
+      if ((roundsByRow[key] ?? 0) >= WIDER_MAX_ROUNDS) continue;
       const best = near.reduce((a, b) => (overlapArea(box, b) > overlapArea(box, a) ? b : a));
       const wide = widerCrop(row, best, picture);
       if (!wide) continue;
       add.push({ ...wide, kind: 'wider' });
-      roundsByRow[row.id] = (roundsByRow[row.id] ?? 0) + 1;
+      roundsByRow[key] = (roundsByRow[key] ?? 0) + 1;
     }
     const fresh = readCrops(state.targets ?? [], picture);
     const all = [...add, ...fresh];
@@ -373,6 +385,19 @@ export function nextCrops(state) {
     return finish('check', all, { roundsByRow });
   }
   return finish('done', []);
+}
+
+/**
+ * A key for a row that does not change when rows are renumbered at a merge: its centre,
+ * rounded to 100 px. Two rows whose centres fall in one 100 px cell share a count; a grave
+ * row is far longer than that, so this is accurate enough for a limit of three rounds.
+ */
+export function rowKey(row) {
+  const xs = row.corners.map((p) => p[0]);
+  const ys = row.corners.map((p) => p[1]);
+  const cx = (Math.min(...xs) + Math.max(...xs)) / 2;
+  const cy = (Math.min(...ys) + Math.max(...ys)) / 2;
+  return `${Math.round(cx / 100)},${Math.round(cy / 100)}`;
 }
 
 function boxInside(box, crop) {

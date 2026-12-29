@@ -536,7 +536,11 @@ describe('grave-row mapping over MCP', () => {
         run_id: run.run_id,
         image: 0,
       });
-      assert.deepEqual(res.json, { blank: true, image: 0, next: null, finished: true });
+      assert.equal(res.json.blank, true);
+      assert.equal(res.json.image, 0);
+      assert.equal(res.json.next, null);
+      assert.equal(res.json.finished, true);
+      assert.match(res.json.editor_url, /\/map$/);
       assert.equal(res.content.length, 1);
     });
 
