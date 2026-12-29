@@ -905,6 +905,8 @@ export const strings = {
   aiZoomRowsState: '{n} rader',
   aiZoomFindState: 'grov sökning, {n} märken',
   aiZoomRowCut: 'Läst i delar: raden når bildens kant',
+  aiZoomCornerHandle: 'Hörnhandtag: dra hörnet',
+  aiZoomCornerNoItem: 'Raden har inget kartobjekt i den här bilden, så hörnet kan inte flyttas här',
   aiPartsNote: 'Läst i delar: raden bröts mellan bilderna. Kontrollera den i den förstorade vyn.',
   aiZoomNone: 'inga rader',
   aiZoomOpen: 'inte läst',

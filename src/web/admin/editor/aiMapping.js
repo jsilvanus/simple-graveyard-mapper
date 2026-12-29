@@ -14,6 +14,7 @@ import { findRowCorners } from '../core/cornerFinder.js';
 import { knownRowsIn } from '../core/aiKnownRows.js';
 import { agentPanelNodes, copyText, h } from './aiAgentView.js';
 import { openCropView } from './aiCropView.js';
+import { bgToMap } from './cornerSpace.js';
 import { getPoints } from '../core/editOps.js';
 import { sectionAt } from '../core/lineOps.js';
 import {
@@ -1396,6 +1397,8 @@ export function createAiMapping(deps) {
         canAccept: (it) => Boolean(deps.canWrite) && canAccept(it),
         accept: (it) => accept(it),
         reject: (it) => rejectItem(it),
+        // A corner dragged in the zoomed review: the same drag as a map handle, from background px.
+        moveCorner: (it, index, bg, phase) => moveCornerFromZoom(it, index, bg, phase),
       },
       list: () => api(`${base}/crops`),
       image: (n, signal) => apiBlob(`${base}/crops/${n}/image`, { signal }),
@@ -1408,6 +1411,25 @@ export function createAiMapping(deps) {
     zoom = cropView;
     document.body.append(cropView.node);
     cropView.node.querySelector('button')?.focus();
+  }
+
+  /**
+   * One step of a corner drag in the zoomed review. 'move' starts the drag on the first step and
+   * updates the corner in map units; 'end' measures it, as a map handle does; 'cancel' restores it.
+   */
+  function moveCornerFromZoom(it, index, bg, phase) {
+    if (!deps.canWrite || !items.includes(it)) return;
+    if (phase === 'cancel') {
+      void settle(cancelDrag(it));
+      return;
+    }
+    if (phase === 'end') {
+      void finishAdjust(it);
+      return;
+    }
+    if (!it.drag) beginDrag(it);
+    it.corners[index] = bgToMap(it.geo ?? geoOf(it), bg);
+    deps.requestRender();
   }
 
   function closeZoom() {
