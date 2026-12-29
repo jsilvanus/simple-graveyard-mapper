@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.44.2
+
+- Staged MCP runs use fewer images. Find images tile the section itself, not a grid over the whole map: a section of about 2400 x 1500 px takes 2 find images instead of 16 (about 36 images in all at a realistic ink density, down from 77). A run whose find images would use more than half the image budget is refused with "map it in smaller parts". A finished run that reached its image limit is marked incomplete, and says that the rest of the section was not read.
+
 ## 0.44.1
 
 - Staged MCP runs: a row's wider image grows only a side the row reaches (the same test as a cut), so rounding no longer shrinks a crop. Rows are matched across the row, so a tilted neighbour keeps its own count. The check stage stops at the images left. An older finished run refuses a new answer. The review shows staged runs at phone width (e2e).

@@ -879,7 +879,8 @@ describe('AI mapping by an agent', () => {
         if (res.status === 429) limited = res;
       }
       assert.ok(limited, 'the 429 came');
-      assert.equal(statuses.length, 121);
+      // The bucket refills one token every 500 ms, so a slow loop can let one more request through.
+      assert.ok(statuses.length === 121 || statuses.length === 122, `got ${statuses.length}`);
       assert.ok(statuses.slice(0, 120).every((status) => status === 401));
       assert.ok(Number(limited.headers.get('retry-after')) >= 1);
       assert.equal(limited.headers.get('cache-control'), 'no-store');

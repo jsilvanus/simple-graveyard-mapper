@@ -346,7 +346,7 @@ async function startRun(ctx, { tenant, graveyard, section }) {
     if (err.status === 409) throw await activeRunError(ctx, open);
     if (err.details?.reason === 'too_many_crops') {
       throw new MappingError(
-        'This section is too large for one run here. Use "Give to Claude Code" in the map editor with a smaller area.',
+        'This section is too large for one run: map it in smaller parts, in separate runs (a smaller area in the map editor, with "Give to Claude Code").',
       );
     }
     if (err.status === 400) throw new MappingError(err.message);

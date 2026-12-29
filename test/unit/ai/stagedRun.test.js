@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { advanceStaged, storedRowsOf } from '../../../src/server/ai/stagedRun.js';
+import { advanceStaged, storedRowsOf, stagedSummary } from '../../../src/server/ai/stagedRun.js';
 import { findCrops, INK_CELL_PX } from '../../../src/server/ai/rowPlan.js';
 import { mergeCropResults } from '../../../src/server/ai/merge.js';
 import { checkRows } from '../../../src/server/ai/prompt.js';
@@ -271,5 +271,33 @@ describe('an empty find batch with ink left', () => {
     assert.equal(result.finished, false);
     assert.notEqual(result.plan.stage, 'done');
     assert.ok(result.crops.length > crops.length, 'a read or check image is added');
+  });
+});
+
+describe('a run that stops at its image limit', () => {
+  it('says it is incomplete and what was not read', () => {
+    const plan = {
+      stage: 'done',
+      batchStart: 0,
+      budgetHit: true,
+      picture: PICTURE,
+      section: SECTION,
+    };
+    const out = stagedSummary({ plan, crops: [], answers: {}, finished: true });
+    assert.equal(out.incomplete, true);
+    assert.match(out.next_step, /image limit/);
+    assert.match(out.next_step, /not read/);
+  });
+
+  it('a finished run that did not hit the limit is complete', () => {
+    const plan = {
+      stage: 'done',
+      batchStart: 0,
+      budgetHit: false,
+      picture: PICTURE,
+      section: SECTION,
+    };
+    const out = stagedSummary({ plan, crops: [], answers: {}, finished: true });
+    assert.equal(out.incomplete, false);
   });
 });

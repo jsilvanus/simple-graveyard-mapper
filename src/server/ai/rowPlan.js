@@ -91,16 +91,20 @@ function makeCrop(x, y, w, h, scale = scaleFor(w, h)) {
  * @param {{width:number,height:number}} picture whole background
  */
 export function findCrops(rect, picture) {
-  const xs = axisStarts(picture.width, FIND_PX, FIND_OVERLAP_PX);
-  const ys = axisStarts(picture.height, FIND_PX, FIND_OVERLAP_PX);
+  // Tiles cover the section itself (clipped to the picture), so a section of about 2400 x 1500
+  // px needs 2 x 1 tiles, not the tiles of a grid over the whole map that happen to touch it.
+  const x0 = Math.max(0, Math.floor(rect.x));
+  const y0 = Math.max(0, Math.floor(rect.y));
+  const x1 = Math.min(picture.width, Math.ceil(rect.x + rect.width));
+  const y1 = Math.min(picture.height, Math.ceil(rect.y + rect.height));
+  const xs = axisStarts(x1 - x0, FIND_PX, FIND_OVERLAP_PX).map((s) => x0 + s);
+  const ys = axisStarts(y1 - y0, FIND_PX, FIND_OVERLAP_PX).map((s) => y0 + s);
   const out = [];
   for (const y of ys) {
     for (const x of xs) {
       const w = Math.min(FIND_PX, picture.width - x);
       const h = Math.min(FIND_PX, picture.height - y);
-      const meets =
-        x < rect.x + rect.width && x + w > rect.x && y < rect.y + rect.height && y + h > rect.y;
-      if (meets) out.push({ ...makeCrop(x, y, w, h, FIND_SCALE), kind: 'find' });
+      if (w > 0 && h > 0) out.push({ ...makeCrop(x, y, w, h, FIND_SCALE), kind: 'find' });
     }
   }
   return out;
