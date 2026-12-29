@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.44.10
+
+- Zoomed AI review follow-ups: a row is matched to its suggestion by its corners (within 6 px), not by the centre, so a neighbouring row is not picked. Changing the start clears the review reasons that came from the old start (it re-measures the row, and keeps the corners the person moved). The picture, the corner handles and the grave divisions follow the suggestion after a drag, a re-measure or a start change. The start offers only the two ends that fit the row's direction. A corner cannot be dragged, and the start cannot be changed, without edit rights. e2e: the corner that is dragged is the one that moves.
+
 ## 0.44.9
 
 - Review fixes for the zoomed AI review: a corner handle moves the item's corner nearest to it, not the crop's index (a measured row can have its corners in another order). A drag stops as cancelled when the row, the crop or the view changes, or pointer capture is lost. Accept, reject and the start act on the row that was clicked. Grave divisions run across the row even when the start is unknown. The check stage reports when its cells do not fit the budget, so an unfinished run is marked incomplete.

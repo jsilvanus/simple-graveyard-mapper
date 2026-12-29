@@ -1,7 +1,8 @@
 /**
  * Conversions between the three spaces a row's corner lives in during the AI review:
  *
- * - crop pixels: the image the model was shown, drawn at the crop's `scale` (a find image is half size);
+ * - crop pixels: the image the model was shown, at the crop's `scale` (a find image is half size). Stored rows
+ *   are in crop pixels already; the scale is applied only where a known row is sent to the model;
  * - background pixels: the scanned map picture, where a crop starts at (crop.x, crop.y);
  * - map units: the editor's coordinates, background pixels times the item's `scale`, offset by its `dx`/`dy`.
  *

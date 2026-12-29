@@ -1549,6 +1549,92 @@ test.describe.serial('editor: AI staged run, review at phone width', () => {
     await shot(page, 'staged-review-phone');
   });
 
+  test('a row whose corners are in another order: the handle on (40,60) moves the item corner at (40,60) only', async ({
+    page,
+  }) => {
+    await page.setViewportSize(PHONE);
+    await loginAs(page, 'dev-admin');
+    await publishFixture(page);
+    // The item's corners start at (960,60): the same four corners as the crop row, in another order.
+    const rotated = [
+      [960, 60],
+      [960, 220],
+      [40, 220],
+      [40, 60],
+    ];
+    const joined = { ...GOOD, id: 's5', corners: rotated };
+    const state = { enabled: true, running: false, run: runOf({ suggestions: [joined] }) };
+    await fakeAi(page, state);
+    const cropImage = await rowImage();
+    await page.route(`**${AI}/runs/${RUN_ID}/crops/0/image`, (route) =>
+      route.fulfill({ status: 200, contentType: 'image/png', body: cropImage }),
+    );
+    await page.goto(MAP);
+    await page.waitForSelector('[data-role="bg"]');
+    await runToResults(page);
+    state.crops = [
+      {
+        n: 0,
+        x: 0,
+        y: 0,
+        width: 1000,
+        height: 300,
+        state: 'rows',
+        rows: [
+          {
+            corners: [
+              [40, 60],
+              [960, 60],
+              [960, 220],
+              [40, 220],
+            ],
+          },
+        ],
+      },
+    ];
+    await page.getByRole('button', { name: 'Tarkastele suurennettuna', exact: true }).click();
+    const dialog = page.getByRole('dialog');
+    await dialog.locator('.ai-zoom-queue button').nth(0).click();
+    await dialog.locator('svg.ai-zoom-overlay polygon').first().click();
+    const handle = dialog.locator(
+      'svg.ai-zoom-overlay .ai-zoom-handles:not([hidden]) circle[data-corner="0"]',
+    );
+    await expect(handle).toHaveCount(1);
+    const mapPoints = async () => {
+      const attr = await page
+        .locator('polygon.ai-suggestion[data-ai-id="s5"]')
+        .getAttribute('points');
+      return attr
+        .trim()
+        .split(/\s+/)
+        .map((pair) => pair.split(',').map(Number));
+    };
+    const before = await mapPoints();
+    const box = await handle.boundingBox();
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width / 2 + 24, box.y + box.height / 2 + 16, { steps: 4 });
+    // Read while the drag is held. Corners are re-ordered when a row is measured, so compare by
+    // position, not by index: exactly one corner moves, it is the top-left one the handle sits on,
+    // and it moves right and down.
+    const topLeft = (pts) => pts.reduce((best, p) => (p[0] + p[1] < best[0] + best[1] ? p : best));
+    const movedCorners = async () => {
+      const now = await mapPoints();
+      return before
+        .map((old, i) => ({ old, now: now[i] }))
+        .filter(
+          ({ old, now: n }) => Math.abs(old[0] - n[0]) > 0.5 || Math.abs(old[1] - n[1]) > 0.5,
+        );
+    };
+    await expect.poll(async () => (await movedCorners()).length).toBe(1);
+    const [{ old, now: after }] = await movedCorners();
+    expect(old).toEqual(topLeft(before));
+    expect(after[0]).toBeGreaterThan(old[0]);
+    expect(after[1]).toBeGreaterThan(old[1]);
+    await page.mouse.up();
+    await expectNoRawValues(page);
+  });
+
   test('a corner dragged in the zoomed review moves the row, and the drag goes through the same path as the map handle', async ({
     page,
   }) => {
@@ -1656,10 +1742,11 @@ test.describe.serial('editor: AI staged run, review at phone width', () => {
     const start = dialog.locator('.ai-zoom-start');
     // The suggestion says its first grave is on the left.
     await expect(start).toContainText('Alkupää: vasen');
-    await start.click();
-    await expect(start).toContainText('Alkupää: ylä');
+    // The row is flat, so the start only offers the left and right ends.
     await start.click();
     await expect(start).toContainText('Alkupää: oikea');
+    await start.click();
+    await expect(start).toContainText('Alkupää: vasen');
     await expectNoRawValues(page);
   });
 });

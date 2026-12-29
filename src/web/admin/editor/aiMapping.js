@@ -24,6 +24,7 @@ import {
   markDuplicates,
   overlapsExistingRow,
   pointsOf,
+  alongPairOf,
   boundsOf,
 } from '../core/aiSuggestions.js';
 import {
@@ -177,7 +178,7 @@ export function createAiMapping(deps) {
     rowCandidates: deps.rowCandidates,
     isLabelTaken: (it) => labelTaken(it),
   });
-  const { recount, measure, endDrag, cancelDrag } = actions;
+  const { recount, measure, endDrag, cancelDrag, remeasure } = actions;
 
   /** Map rectangle -> background pixels of the active item, whole pixels inside the image. */
   function bgRect(rect, target) {
@@ -1433,7 +1434,17 @@ export function createAiMapping(deps) {
         moveCorner: (it, index, bg, phase) => moveCornerFromZoom(it, index, bg, phase),
         // The item's corners in background px, so a handle can find the corner it moves.
         cornersBg: (it) => (it.corners ?? []).map((p) => mapToBg(it.geo ?? geoOf(it), p)),
+        // The item's original corners (as found, before any drag), in background px: a row matches its item by these.
+        originBg: (it) => (it.aiCorners ?? []).map((p) => mapToBg(it.geo ?? geoOf(it), p)),
         // The side the first grave is on, and changing it: the row is measured again on that side.
+        // Told when an item's corners or start changed, so the zoomed view can draw them again.
+        subscribe: (fn) => {
+          changeListeners.add(fn);
+          return () => changeListeners.delete(fn);
+        },
+        canEdit: () => Boolean(deps.canWrite),
+        // The sides a first grave can be on for this row: left or right on a flat row, top or bottom on a steep one.
+        startSides: (it) => startSidesOf(it),
         firstGrave: (it) => it.firstGrave ?? null,
         // The grave divisions of a row, as segments in background px: one per grave edge, cut at the
         // cumulative share of the widths. Only ratios of the widths are used, so their unit does not matter.
@@ -1470,14 +1481,16 @@ export function createAiMapping(deps) {
     if (!it.drag) beginDrag(it);
     it.corners[index] = bgToMap(it.geo ?? geoOf(it), bg);
     deps.requestRender();
+    notifyChanged();
   }
 
   /** Changes the side the first grave is on: the row is measured again, as after a corner drag. */
   function setFirstGrave(it, side) {
     if (!deps.canWrite || !items.includes(it)) return;
-    if (!it.drag) beginDrag(it);
     it.firstGrave = side;
-    void finishAdjust(it);
+    refreshDuplicates();
+    renderPanel();
+    void settle(remeasure(it));
   }
 
   function closeZoom() {
@@ -1804,6 +1817,13 @@ export function createAiMapping(deps) {
   async function settle(pending) {
     await pending;
     if (!destroyed) renderPanel();
+    notifyChanged();
+  }
+
+  /** Listeners (the zoomed review) that show an item's corners: told when they may have changed. */
+  const changeListeners = new Set();
+  function notifyChanged() {
+    for (const fn of changeListeners) fn();
   }
 
   /** Pointer up on a handle: the dragged corners are measured; accept waits for that. */
@@ -1847,6 +1867,17 @@ export function createAiMapping(deps) {
     onToolChange,
     destroy,
   };
+}
+
+/** The first-grave sides that fit the row's direction, as startAtFirstGrave requires. */
+function startSidesOf(it) {
+  const corners = it.corners ?? [];
+  if (corners.length !== 4) return ['left', 'top', 'right', 'bottom'];
+  const pair = alongPairOf(corners, it.angle ?? 0);
+  const a = corners[pair];
+  const b = corners[(pair + 1) % 4];
+  const flat = Math.abs(b.x - a.x) >= Math.abs(b.y - a.y);
+  return flat ? ['left', 'right'] : ['top', 'bottom'];
 }
 
 function svgEl(tag, attrs) {
