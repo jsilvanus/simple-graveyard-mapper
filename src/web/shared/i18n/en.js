@@ -894,6 +894,12 @@ export const strings = {
   aiZoomQueueLabel: 'Crops in this run',
   aiZoomClose: 'Close',
   aiZoomPrev: 'Previous crop',
+  aiZoomDecideLeft: '{n} rows waiting for a decision. Row {i}: {label}, crop {crop}',
+  aiZoomNoneLeft: 'No rows waiting for a decision.',
+  aiZoomPrevRow: 'Previous row',
+  aiZoomNextRow: 'Next row',
+  aiZoomCannotAccept:
+    'This row cannot be accepted here yet. Check that it has a section and that you may edit.',
   aiZoomNext: 'Next crop',
   aiZoomCropName: 'Crop {n}',
   aiZoomRowsState: '{n} rows',

@@ -353,6 +353,8 @@ export function createAiMapping(deps) {
 
   function setMessage(text) {
     message = text;
+    // The zoomed view covers the panel, so it shows the same message.
+    zoom?.say(text);
     renderPanel();
   }
 
@@ -361,6 +363,7 @@ export function createAiMapping(deps) {
    * so a re-render does not drop the person's place.
    */
   function renderPanel() {
+    zoom?.refresh();
     panel.hidden = !open;
     panel.dataset.view = view;
     if (!open) return;
@@ -841,14 +844,7 @@ export function createAiMapping(deps) {
             on: {
               click: (e) => {
                 e.stopPropagation();
-                discardItem(it);
-                saveDecisions({ [it.id]: 'rejected' });
-                if (handleDrag?.id === it.id) handleDrag = null;
-                items = items.filter((x) => x !== it);
-                if (selectedId === it.id) selectedId = null;
-                refreshDuplicates();
-                refreshReasons();
-                renderPanel();
+                rejectItem(it);
               },
             },
           }),
@@ -1372,7 +1368,24 @@ export function createAiMapping(deps) {
     closeZoom();
     const base = `${apiBase}/runs/${encodeURIComponent(id)}`;
     const opener = document.activeElement;
-    const view = openCropView({
+    const cropView = openCropView({
+      // The zoomed view decides on the same rows as the list, through the same functions.
+      review: {
+        // While the results are read again, nothing can be decided: the list is not shown then.
+        pending: () => (view === 'results' ? items : []),
+        // The row's centre in background pixels, where the crops are placed.
+        centre: (it) => {
+          const g = it.geo ?? geoOf(it);
+          const pts = it.aiCorners ?? [];
+          if (pts.length === 0) return null;
+          const cx = pts.reduce((a, p) => a + p.x, 0) / pts.length;
+          const cy = pts.reduce((a, p) => a + p.y, 0) / pts.length;
+          return { x: (cx - g.dx) / g.scale, y: (cy - g.dy) / g.scale };
+        },
+        canAccept: (it) => Boolean(deps.canWrite) && canAccept(it),
+        accept: (it) => accept(it),
+        reject: (it) => rejectItem(it),
+      },
       list: () => api(`${base}/crops`),
       image: (n, signal) => apiBlob(`${base}/crops/${n}/image`, { signal }),
       onClose: () => {
@@ -1381,9 +1394,9 @@ export function createAiMapping(deps) {
         if (opener instanceof HTMLElement && opener.isConnected) opener.focus();
       },
     });
-    zoom = view;
-    document.body.append(view.node);
-    view.node.querySelector('button')?.focus();
+    zoom = cropView;
+    document.body.append(cropView.node);
+    cropView.node.querySelector('button')?.focus();
   }
 
   function closeZoom() {
@@ -1463,6 +1476,18 @@ export function createAiMapping(deps) {
       return false;
     }
     return true;
+  }
+
+  /** Rejects a suggestion: it leaves the list, and the decision is kept with the run. */
+  function rejectItem(it) {
+    discardItem(it);
+    saveDecisions({ [it.id]: 'rejected' });
+    if (handleDrag?.id === it.id) handleDrag = null;
+    items = items.filter((x) => x !== it);
+    if (selectedId === it.id) selectedId = null;
+    refreshDuplicates();
+    refreshReasons();
+    renderPanel();
   }
 
   function accept(it) {

@@ -894,6 +894,12 @@ export const strings = {
   aiZoomQueueLabel: 'Rutor i denna körning',
   aiZoomClose: 'Stäng',
   aiZoomPrev: 'Föregående ruta',
+  aiZoomDecideLeft: '{n} väntar på beslut. Rad {i}: {label}, ruta {crop}',
+  aiZoomNoneLeft: 'Inga rader väntar på beslut.',
+  aiZoomPrevRow: 'Föregående rad',
+  aiZoomNextRow: 'Nästa rad',
+  aiZoomCannotAccept:
+    'Den här raden kan inte godkännas här ännu. Kontrollera att den har en sektion och att du får redigera.',
   aiZoomNext: 'Nästa ruta',
   aiZoomCropName: 'Ruta {n}',
   aiZoomRowsState: '{n} rader',
