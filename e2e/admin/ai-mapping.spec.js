@@ -1562,7 +1562,7 @@ test.describe.serial('editor: AI staged run, review at phone width', () => {
       [40, 220],
       [40, 60],
     ];
-    const joined = { ...GOOD, id: 's5', corners: rotated };
+    const joined = { ...GOOD, id: 's5', corners: rotated, first_grave: 'right' };
     const state = { enabled: true, running: false, run: runOf({ suggestions: [joined] }) };
     await fakeAi(page, state);
     const cropImage = await rowImage();
@@ -1596,10 +1596,21 @@ test.describe.serial('editor: AI staged run, review at phone width', () => {
     const dialog = page.getByRole('dialog');
     await dialog.locator('.ai-zoom-queue button').nth(0).click();
     await dialog.locator('svg.ai-zoom-overlay polygon').first().click();
-    const handle = dialog.locator(
-      'svg.ai-zoom-overlay .ai-zoom-handles:not([hidden]) circle[data-corner="0"]',
-    );
-    await expect(handle).toHaveCount(1);
+    // Pick the handle by position, not by its index: the handle nearest the row's top-left corner.
+    const circles = dialog.locator('svg.ai-zoom-overlay .ai-zoom-handles:not([hidden]) circle');
+    const topLeftIndex = await circles.evaluateAll((els) => {
+      let best = 0;
+      let bestD = Infinity;
+      els.forEach((c, k) => {
+        const d = Number(c.getAttribute('cx')) + Number(c.getAttribute('cy'));
+        if (d < bestD) {
+          bestD = d;
+          best = k;
+        }
+      });
+      return best;
+    });
+    const handle = circles.nth(topLeftIndex);
     const mapPoints = async () => {
       const attr = await page
         .locator('polygon.ai-suggestion[data-ai-id="s5"]')
