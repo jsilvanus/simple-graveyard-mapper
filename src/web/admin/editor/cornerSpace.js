@@ -43,3 +43,30 @@ export function cropToMap(item, crop, p) {
 export function mapToCrop(item, crop, m) {
   return bgToCrop(crop, mapToBg(item, m));
 }
+
+/**
+ * The divisions between an item's graves, as segments in background px. The corners are start
+ * oriented: c0-c1 and c3-c2 are the long sides, from the start to the end of the row. A division
+ * sits where the cumulative share of the widths ends; only ratios of the widths are used.
+ *
+ * @param {{ corners?: {x:number,y:number}[], widths?: (string|number)[] }} item
+ * @param {{dx?:number,dy?:number,scale?:number}} geo
+ * @returns {{ a: {x:number,y:number}, b: {x:number,y:number} }[]}
+ */
+export function graveLinesOf(item, geo) {
+  const widths = (item.widths ?? []).map(Number).filter((w) => Number.isFinite(w) && w > 0);
+  if (widths.length < 2 || item.corners?.length !== 4) return [];
+  const [c0, c1, c2, c3] = item.corners.map((p) => mapToBg(geo, p));
+  const total = widths.reduce((a, w) => a + w, 0);
+  const lines = [];
+  let acc = 0;
+  for (let k = 0; k < widths.length - 1; k += 1) {
+    acc += widths[k];
+    const f = acc / total;
+    lines.push({
+      a: { x: c0.x + (c1.x - c0.x) * f, y: c0.y + (c1.y - c0.y) * f },
+      b: { x: c3.x + (c2.x - c3.x) * f, y: c3.y + (c2.y - c3.y) * f },
+    });
+  }
+  return lines;
+}
