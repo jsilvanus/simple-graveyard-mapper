@@ -473,7 +473,8 @@ export function createAiMappingRouter({ config, pool, storage, reader, logger })
       }
       const entries = Object.entries(changes);
       for (const [key, value] of entries) {
-        if (key.length > 64) throw new HttpError(400, 'Suggestion id too long');
+        // Suggestion ids are r1, r2, ... (merge.js); anything else is not a suggestion of a run.
+        if (!/^r\d{1,6}$/.test(key)) throw new HttpError(400, 'Unknown suggestion id');
         if (value !== 'accepted' && value !== 'rejected' && value !== null) {
           throw new HttpError(400, 'Decision must be accepted, rejected or null');
         }
@@ -489,7 +490,7 @@ export function createAiMappingRouter({ config, pool, storage, reader, logger })
                   SELECT key, to_jsonb(value) FROM jsonb_each($4::jsonb) WHERE value <> 'null'::jsonb
                 ) merged
               )
-            WHERE id = $1 AND graveyard_id = $2
+            WHERE id = $1 AND graveyard_id = $2 AND status <> 'running'
             RETURNING decisions`,
           [
             id,
@@ -500,7 +501,19 @@ export function createAiMappingRouter({ config, pool, storage, reader, logger })
         );
         return rows[0] ?? null;
       });
-      if (!decisions) throw new HttpError(404, 'Run not found');
+      if (!decisions) {
+        // Suggestion ids are renumbered while a run runs, so no decision is kept then.
+        const state = await withTenant(pool, req.tenant.id, (client) =>
+          client.query('SELECT status FROM ai_mapping_runs WHERE id = $1 AND graveyard_id = $2', [
+            id,
+            req.graveyard.id,
+          ]),
+        );
+        if (state.rows[0]?.status === 'running') {
+          throw new HttpError(409, 'Decisions can be made when the run has ended');
+        }
+        throw new HttpError(404, 'Run not found');
+      }
       res.json({ decisions: decisions.decisions });
     }),
   );

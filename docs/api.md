@@ -211,6 +211,8 @@ Details and limits are in [AI grave mapping](ai-mapping.md).
 | `POST /runs` same body plus `confirmed_usd`                                                           | `201 { run }`. `422` with `details.reason` when a limit refuses it; `409` when the estimate changed or a run is active.                                              |
 | `GET /runs/:id`                                                                                       | `{ run: { id, status, crops_total, crops_done, estimated_usd, cost_usd, error_code, source, rect, suggestions, created_at } }`. `404` across graveyards and tenants. |
 | `POST /runs/:id/cancel`                                                                               | `{ run }` with status `cancelled`. `409` when the run is not running.                                                                                                |
+| `GET /runs/:id/decisions`                                                                             | `{ decisions: { [suggestionId]: 'accepted' \| 'rejected' } }`. Undecided ids are absent. `404` across graveyards and tenants.                                        |
+| `PUT /runs/:id/decisions` body `{ decisions: { [suggestionId]: 'accepted' \| 'rejected' \| null } }`  | `{ decisions }` after the change; `null` clears one. `400` for an unknown id or value, `409` while the run is running.                                               |
 
 Suggestions: `{ id, corners: [[x, y], [x, y], [x, y], [x, y]], angle_deg, graves, label, number_low, number_high, first_grave, certainty, cut_off }`, in pixels of the background image. The corners run around the row (either way, any start); `angle_deg` is the tilt of its long sides.
 

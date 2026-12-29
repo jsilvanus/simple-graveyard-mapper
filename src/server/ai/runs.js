@@ -526,7 +526,7 @@ export async function clearOldAiSuggestions(
     cleared += await withTenant(pool, tenant.id, async (client) => {
       const result = await client.query(
         `UPDATE ai_mapping_runs
-            SET suggestions = '[]'::jsonb, crop_results = '{}'::jsonb, known_rows = '[]'::jsonb
+            SET suggestions = '[]'::jsonb, crop_results = '{}'::jsonb, known_rows = '[]'::jsonb, decisions = '{}'::jsonb
           WHERE created_at < $1
             AND (suggestions <> '[]'::jsonb OR crop_results <> '{}'::jsonb
               OR known_rows <> '[]'::jsonb)`,

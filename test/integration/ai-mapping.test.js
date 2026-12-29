@@ -326,6 +326,10 @@ describe('AI mapping API', () => {
         decisions: { r1: 'maybe' },
       });
       assert.equal(bad.status, 400);
+      const unknownId = await call('PUT', `${base()}/runs/${runId}/decisions`, cookies.mapper, {
+        decisions: { 'x\u0000': 'accepted' },
+      });
+      assert.equal(unknownId.status, 400);
     });
 
     it('keeps the working map byte-identical across a run', async () => {
