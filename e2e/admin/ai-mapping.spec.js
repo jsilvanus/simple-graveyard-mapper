@@ -1281,3 +1281,86 @@ test.describe.serial('editor: AI grave mapping by Claude Code (agent)', () => {
     await agentShot(page, 'admin-desktop');
   });
 });
+
+/**
+ * Duplicates: one clean row (GOOD) and a second, nearly the same row (a likely duplicate of it),
+ * as two crops of the same row can give. Both must stay in the list, marked; none is dropped.
+ */
+const DUP_A = { ...GOOD, id: 'd1' };
+// A few px off GOOD: with a larger shift the row is no longer read cleanly from rowImage(), gets a
+// check reason, and is never "clear" in the reject test. Its own label, so label_taken does not
+// keep it out of "accept clear" by itself.
+const DUP_B = {
+  ...GOOD,
+  id: 'd2',
+  corners: rectCorners(44, 62, 956, 222),
+  label: '91',
+};
+const PHONE = { width: 390, height: 844 };
+
+test.describe.serial('editor: AI duplicate suggestions, phone width', () => {
+  test.beforeAll(async () => {
+    await resetDatabase();
+    await seedTenant();
+    await seedGraveyard();
+  });
+
+  test.afterAll(async () => {
+    await closeOwnerPool();
+  });
+
+  /** Opens the results of the fake run on a phone. */
+  async function openDuplicates(page, suggestions) {
+    await page.setViewportSize(PHONE);
+    await loginAs(page, 'dev-admin');
+    await publishFixture(page);
+    await fakeAi(page, { enabled: true, running: false, run: runOf({ suggestions }) });
+    await page.goto(MAP);
+    await expect(page.locator('svg.canvas')).toBeVisible();
+    await page.waitForSelector('[data-role="bg"]');
+    await runToResults(page);
+  }
+
+  test('both duplicates stay in the list and are marked; accept clear skips them', async ({
+    page,
+  }) => {
+    await openDuplicates(page, [DUP_A, DUP_B]);
+    await expect(items(page)).toHaveCount(2);
+    await expect(items(page).nth(0).locator('.ai-dup')).toContainText('Todennäköisesti sama rivi');
+    await expect(items(page).nth(1).locator('.ai-dup')).toContainText('Todennäköisesti sama rivi');
+    // The summary counts two detections and one probable row.
+    await expect(page.getByText('2 tunnistusta, 1 todennäköisesti eri riviä')).toBeVisible();
+    // Both are marked, so neither is in "accept clear".
+    await expect(page.getByRole('button', { name: /huomautuksia \(\d+\)/ })).toHaveCount(0);
+    expect(await rowsOnMap(page).count()).toBe(0);
+    await expectNoRawValues(page);
+    await shot(page, 'dup-phone-results');
+  });
+
+  test('keep both: accepting one, then the other, puts both rows on the map', async ({ page }) => {
+    await openDuplicates(page, [DUP_A, DUP_B]);
+    await items(page).nth(0).getByRole('button', { name: 'Hyväksy', exact: true }).click();
+    await expect(rowsOnMap(page)).toHaveCount(1);
+    // The partner now says it overlaps an accepted suggestion, and is not refused as on the map.
+    await expect(items(page)).toHaveCount(1);
+    await expect(items(page).nth(0).locator('.ai-dup')).toContainText('Osuu tekoälyehdotukseen');
+    await items(page).nth(0).getByRole('button', { name: 'Hyväksy', exact: true }).click();
+    await expect(rowsOnMap(page)).toHaveCount(2);
+    await expect(page.getByText('Rivi on jo kartalla, ehdotusta ei lisätty.')).toHaveCount(0);
+    await shot(page, 'dup-phone-keep-both');
+  });
+
+  test('reject one: the other loses its mark and can be accepted by accept clear', async ({
+    page,
+  }) => {
+    await openDuplicates(page, [DUP_A, DUP_B]);
+    await items(page).nth(0).getByRole('button', { name: 'Hylkää', exact: true }).click();
+    await expect(items(page)).toHaveCount(1);
+    // No partner is left: no stale note, and the row is clear again.
+    await expect(items(page).nth(0).locator('.ai-dup')).toHaveCount(0);
+    await expect(page.getByRole('button', { name: /huomautuksia \(1\)/ })).toBeVisible();
+    await page.getByRole('button', { name: /huomautuksia \(1\)/ }).click();
+    await expect(rowsOnMap(page)).toHaveCount(1);
+    await shot(page, 'dup-phone-reject');
+  });
+});

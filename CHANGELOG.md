@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.39.1
+
+- Tests only: browser tests at phone width for the duplicate flows of AI suggestions (both marked and kept out of "accept clear", keep both, reject one). No change in the app. No migration, no new settings.
+
 ## 0.39.0
 
 - **Likely duplicates are marked, not dropped**: a suggestion that covers more than half of another is kept and marked "Probably the same row as ... Keep one or both." A partial overlap of 15 to 50 % with a similar tilt is marked "Possibly". Marked suggestions are not in "accept clear". The summary shows the detections and the probable unique rows. In the zoomed review, rows that another crop also sees are marked the same way, with a dashed outline. No migration, no new settings.
