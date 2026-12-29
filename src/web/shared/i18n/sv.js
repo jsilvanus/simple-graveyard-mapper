@@ -937,6 +937,7 @@ export const strings = {
   aiReject: 'Avvisa',
   aiNeedSection: 'Välj en avdelning innan du godkänner.',
   aiOnMapSkipped: 'Raden finns redan på kartan, förslaget lades inte till.',
+  aiDecisionNotSaved: 'Beslutet kunde inte sparas. Det finns kvar tills sidan laddas om.',
   aiAccepted: 'Tillagt på kartan: {n}. Du kan ångra detta.',
   aiAcceptedMany:
     'Tillagt på kartan: {n}. Redan på kartan, hoppade över: {skipped}. Du kan ångra detta.',

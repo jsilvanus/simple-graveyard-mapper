@@ -842,6 +842,7 @@ export function createAiMapping(deps) {
               click: (e) => {
                 e.stopPropagation();
                 discardItem(it);
+                saveDecision(it.id, 'rejected');
                 if (handleDrag?.id === it.id) handleDrag = null;
                 items = items.filter((x) => x !== it);
                 if (selectedId === it.id) selectedId = null;
@@ -1234,7 +1235,12 @@ export function createAiMapping(deps) {
       renderPanel();
       await new Promise((resolve) => setTimeout(resolve, 0));
     }
-    items = out;
+    // A row rejected earlier stays out. A row accepted earlier that is not on the map now (its
+    // draft was not saved) comes back as waiting, since analyse() already left out rows on the map.
+    const decided = await api(`${apiBase}/runs/${encodeURIComponent(finished.id)}/decisions`).catch(
+      () => ({ decisions: {} }),
+    );
+    items = out.filter((it) => decided.decisions?.[it.id] !== 'rejected');
     acceptedItems = [];
     acceptedOwn.clear();
     refreshDuplicates();
@@ -1334,6 +1340,18 @@ export function createAiMapping(deps) {
   }
 
   /** Opens the zoomed review of the current run, over the page, apart from the map. */
+  /**
+   * Keeps one decision of the run (accepted or rejected) with the run, so that a reload does not
+   * turn it back into a waiting row. A failed save says so; the decision still holds in the page.
+   */
+  function saveDecision(id, value) {
+    if (!run?.id) return;
+    api(`${apiBase}/runs/${encodeURIComponent(run.id)}/decisions`, {
+      method: 'PUT',
+      body: { decisions: { [id]: value } },
+    }).catch(() => setMessage(t('aiDecisionNotSaved')));
+  }
+
   function openZoom() {
     const id = run?.id;
     if (!id) return;
@@ -1444,6 +1462,7 @@ export function createAiMapping(deps) {
       return setMessage(t('aiOnMapSkipped'));
     }
     deps.commit(createSuggestedRowsCommand(deps.doc(), [rowOf(it)]));
+    saveDecision(it.id, 'accepted');
     acceptedOwn.set(it, it.corners);
     acceptedItems.push(it);
     items = items.filter((x) => x !== it);
@@ -1466,6 +1485,7 @@ export function createAiMapping(deps) {
       return setMessage(skipped ? t('aiOnMapSkipped') : t('aiNothingToAccept'));
     }
     deps.commit(createSuggestedRowsCommand(deps.doc(), free.map(rowOf)));
+    for (const it of free) saveDecision(it.id, 'accepted');
     for (const it of free) {
       acceptedOwn.set(it, it.corners);
       acceptedItems.push(it);

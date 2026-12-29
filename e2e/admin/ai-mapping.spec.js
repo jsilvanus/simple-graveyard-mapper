@@ -216,6 +216,18 @@ async function fakeAi(page, state) {
     if (req.method() === 'GET' && path === `${AI}/runs/${RUN_ID}`) {
       return json({ run: runOf(state.run) });
     }
+    if (req.method() === 'GET' && path === `${AI}/runs/${RUN_ID}/decisions`) {
+      return json({ decisions: state.decisions ?? {} });
+    }
+    if (req.method() === 'PUT' && path === `${AI}/runs/${RUN_ID}/decisions`) {
+      const { decisions } = req.postDataJSON();
+      state.decisions = { ...(state.decisions ?? {}) };
+      for (const [id, value] of Object.entries(decisions)) {
+        if (value === null) delete state.decisions[id];
+        else state.decisions[id] = value;
+      }
+      return json({ decisions: state.decisions });
+    }
     if (req.method() === 'POST' && path === `${AI}/runs/${RUN_ID}/cancel`) {
       seen.cancels += 1;
       return json({ run: runOf({ status: 'cancelled' }) });
@@ -1348,6 +1360,19 @@ test.describe.serial('editor: AI duplicate suggestions, phone width', () => {
     await expect(rowsOnMap(page)).toHaveCount(2);
     await expect(page.getByText('Rivi on jo kartalla, ehdotusta ei lisätty.')).toHaveCount(0);
     await shot(page, 'dup-phone-keep-both');
+  });
+
+  test('a rejected row stays out after a reload, because the decision is kept with the run', async ({
+    page,
+  }) => {
+    await openDuplicates(page, [DUP_A, DUP_B]);
+    await items(page).nth(1).getByRole('button', { name: 'Hylkää', exact: true }).click();
+    await expect(items(page)).toHaveCount(1);
+    await page.reload();
+    await runToResults(page);
+    await expect(items(page)).toHaveCount(1);
+    await expect(items(page).nth(0).locator('.ai-dup')).toHaveCount(0);
+    await shot(page, 'decision-kept-phone');
   });
 
   test('reject one: the other loses its mark and can be accepted by accept clear', async ({

@@ -937,6 +937,7 @@ export const strings = {
   aiReject: 'Hylkää',
   aiNeedSection: 'Valitse osasto ennen hyväksymistä.',
   aiOnMapSkipped: 'Rivi on jo kartalla, ehdotusta ei lisätty.',
+  aiDecisionNotSaved: 'Päätöstä ei saatu tallennettua. Se säilyy, kunnes sivu ladataan uudelleen.',
   aiAccepted: 'Lisätty karttaan: {n}. Voit perua tämän.',
   aiAcceptedMany: 'Lisätty karttaan: {n}. Jo kartalla, ohitettu: {skipped}. Voit perua tämän.',
   aiNothingToAccept: 'Ehdotuksia ilman huomautuksia ei ole.',

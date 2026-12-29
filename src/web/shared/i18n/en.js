@@ -937,6 +937,7 @@ export const strings = {
   aiReject: 'Reject',
   aiNeedSection: 'Choose a section before accepting.',
   aiOnMapSkipped: 'This row is already on the map, so the suggestion was not added.',
+  aiDecisionNotSaved: 'Could not save this decision. It is kept until the page is reloaded.',
   aiAccepted: 'Added to the map: {n}. You can undo this.',
   aiAcceptedMany:
     'Added to the map: {n}. Already on the map, skipped: {skipped}. You can undo this.',
