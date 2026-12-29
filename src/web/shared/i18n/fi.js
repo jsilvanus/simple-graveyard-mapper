@@ -907,6 +907,12 @@ export const strings = {
   aiZoomRowPicked: 'Rivi {n} tässä ruudussa',
   aiZoomNotStored:
     'Ruudut ennen ruutukohtaisten rivien tallennusta näyttävät kuvansa, mutta ei muotoja. Aja alue uudelleen nähdäksesi rivit.',
+  aiZoomDupLikely: 'Todennäköisesti sama rivi kuin ruudun {list} rivi.',
+  aiZoomDupPossible: 'Mahdollisesti sama rivi kuin ruudun {list} rivi.',
+  aiResultsUnique: '{n} tunnistusta, {u} todennäköisesti eri riviä',
+  aiDupLikely: 'Todennäköisesti sama rivi kuin {list}. Säilytä yksi tai molemmat.',
+  aiDupPossible: 'Mahdollisesti sama rivi kuin {list}.',
+  aiDupAccepted: 'Osuu tekoälyehdotukseen, jonka hyväksyit.',
   aiAcceptClear: 'Olen tarkistanut kulmat: hyväksy rivit, joissa ei ole huomautuksia ({n})',
   aiCornersCheck: 'Tarkista kulmat kartalta.',
   aiCornersFromLines: 'Kulmat on tarkennettu kuvan viivoista. Tarkista ne kartalta.',

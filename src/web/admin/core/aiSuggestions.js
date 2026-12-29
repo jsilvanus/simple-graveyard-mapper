@@ -211,13 +211,16 @@ function overlapShare(a, b) {
  *
  * @param {any} doc parsed SVG document
  * @param {{ x: number, y: number }[]} corners
+ * @param {{ x: number, y: number }[][]} [own] corners of rows accepted from the same group
  * @returns {boolean}
  */
-export function overlapsExistingRow(doc, corners) {
+export function overlapsExistingRow(doc, corners, own = []) {
   for (const node of walkElements(doc.documentElement)) {
     if (node.getAttribute('data-kind') !== 'line') continue;
     const points = getPoints(node);
     if (points.length < 3) continue;
+    // A row this person accepted from the same duplicate group is not a clash.
+    if (own.some((mine) => overlapShare(points, mine) > 0.9)) continue;
     if (overlapShare(points, corners) > ROW_OVERLAP_SHARE) return true;
   }
   return false;
@@ -234,25 +237,129 @@ export function overlapsSuggestion(corners, other) {
   return overlapShare(corners, other) > SUGGESTION_OVERLAP_SHARE;
 }
 
+/** Overlap from which two suggestions are possibly one row, with a similar tilt. */
+const POSSIBLE_OVERLAP_SHARE = 0.15;
+/** Tilts closer than this are similar. */
+const SIMILAR_TILT_DEG = 10;
+
 /**
- * Keeps one of each group of overlapping suggestions: the one with fewer reasons to check (ties
- * keep the earlier one). Items are `{ corners, reasons }`; the order of the rest is kept.
+ * The tilt of a quadrilateral, from its longest side, in degrees from 0 up to 180.
  *
- * @template {{ corners: { x: number, y: number }[], reasons: string[] }} T
- * @param {T[]} items
- * @returns {T[]}
+ * @param {{ x: number, y: number }[]} corners
+ * @returns {number}
  */
-export function keepFewerReasons(items) {
-  const order = items
-    .map((item, index) => ({ item, index }))
-    .sort((a, b) => a.item.reasons.length - b.item.reasons.length || a.index - b.index);
-  const kept = [];
-  for (const { item, index } of order) {
-    if (!kept.some((k) => overlapsSuggestion(k.item.corners, item.corners))) {
-      kept.push({ item, index });
+export function tiltOf(corners) {
+  let longest = null;
+  for (let i = 0; i < corners.length; i += 1) {
+    const a = corners[i];
+    const b = corners[(i + 1) % corners.length];
+    const length = Math.hypot(b.x - a.x, b.y - a.y);
+    if (!longest || length > longest.length) {
+      longest = { length, angle: Math.atan2(b.y - a.y, b.x - a.x) };
     }
   }
-  return kept.sort((a, b) => a.index - b.index).map((k) => k.item);
+  const degrees = (longest.angle * 180) / Math.PI;
+  return ((degrees % 180) + 180) % 180;
+}
+
+/**
+ * How two suggested rows relate. `likely`: more than half of the smaller one is covered, as
+ * for `overlapsSuggestion`. `possible`: 15 to 50 % is covered and the tilts are similar. Null
+ * otherwise.
+ *
+ * @param {{ x: number, y: number }[]} corners
+ * @param {{ x: number, y: number }[]} other
+ * @returns {'likely' | 'possible' | null}
+ */
+export function duplicateLevel(corners, other) {
+  const share = overlapShare(corners, other);
+  if (share > SUGGESTION_OVERLAP_SHARE) return 'likely';
+  if (share >= POSSIBLE_OVERLAP_SHARE) {
+    const d = Math.abs(tiltOf(corners) - tiltOf(other)) % 180;
+    if (Math.min(d, 180 - d) <= SIMILAR_TILT_DEG) return 'possible';
+  }
+  return null;
+}
+
+/**
+ * Marks the suggestions that may be the same physical row. Nothing is dropped: every item stays,
+ * and gets `dup`: `{ level, likely, possible, group }`, where `level` is the strongest relation to
+ * another item (`likely`, `possible`, or null), `likely` and `possible` list the items at each
+ * level, and `group` numbers the likely-duplicate group it is in. The groups are the probable
+ * unique rows.
+ *
+ * @template {{ corners: { x: number, y: number }[] }} T
+ * @param {T[]} items
+ * @returns {{ unique: number }} the number of probable unique rows
+ */
+export function markDuplicates(items) {
+  const parent = items.map((_, i) => i);
+  const find = (i) => {
+    let root = i;
+    while (parent[root] !== root) root = parent[root];
+    return root;
+  };
+  const relations = items.map(() => []);
+  for (let i = 0; i < items.length; i += 1) {
+    for (let j = i + 1; j < items.length; j += 1) {
+      const level = duplicateLevel(items[i].corners, items[j].corners);
+      if (!level) continue;
+      relations[i].push({ item: items[j], level });
+      relations[j].push({ item: items[i], level });
+      if (level === 'likely') parent[find(i)] = find(j);
+    }
+  }
+  const groups = new Map();
+  items.forEach((item, i) => {
+    const root = find(i);
+    if (!groups.has(root)) groups.set(root, groups.size + 1);
+    const level = relations[i].some((r) => r.level === 'likely')
+      ? 'likely'
+      : relations[i].length > 0
+        ? 'possible'
+        : null;
+    item.dup = {
+      level,
+      likely: relations[i].filter((r) => r.level === 'likely').map((r) => r.item),
+      possible: relations[i].filter((r) => r.level === 'possible').map((r) => r.item),
+      group: groups.get(root),
+    };
+  });
+  return { unique: groups.size };
+}
+
+/**
+ * Marks the rows that may be the same physical row as a row of another crop. Crops overlap, so a
+ * row can be seen twice; the rows are compared in background pixels. Each row gets `dup`: the
+ * strongest level (`likely` or `possible`) and the rows it may be (`{ crop, index, level }`).
+ * Nothing is dropped: the reviewer decides.
+ *
+ * @param {{ n: number, x: number, y: number, rows: { corners: [number, number][], dup?: any }[] }[]} crops
+ */
+export function markCropDuplicates(crops) {
+  const all = [];
+  for (const crop of crops) {
+    crop.rows.forEach((row, index) => {
+      const corners = row.corners.map(([x, y]) => ({ x: x + crop.x, y: y + crop.y }));
+      all.push({ crop, index, row, corners });
+    });
+  }
+  const note = (row, entry) => {
+    row.dup ??= { level: null, with: [] };
+    row.dup.with.push(entry);
+    if (entry.level === 'likely' || row.dup.level === null) row.dup.level = entry.level;
+  };
+  for (let a = 0; a < all.length; a += 1) {
+    for (let b = a + 1; b < all.length; b += 1) {
+      const x = all[a];
+      const y = all[b];
+      if (x.crop === y.crop) continue;
+      const level = duplicateLevel(x.corners, y.corners);
+      if (!level) continue;
+      note(x.row, { crop: y.crop.n + 1, index: y.index, level });
+      note(y.row, { crop: x.crop.n + 1, index: x.index, level });
+    }
+  }
 }
 
 function intersectionOverUnion(a, b) {

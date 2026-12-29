@@ -9,6 +9,7 @@
 
 import { h } from './aiAgentView.js';
 import { t } from '../../shared/i18n/index.js';
+import { markCropDuplicates } from '../core/aiSuggestions.js';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
@@ -137,9 +138,24 @@ export function openCropView(deps) {
       const pick = () => {
         picked = index;
         paintRows();
-        info.textContent = t('aiZoomRowPicked', { n: index + 1 });
+        const dup = crop.rows[index].dup;
+        const others = dup
+          ? dup.with
+              .filter((o) => o.level === dup.level)
+              .map((o) => o.crop)
+              .join(', ')
+          : '';
+        info.textContent = [
+          t('aiZoomRowPicked', { n: index + 1 }),
+          dup
+            ? t(dup.level === 'likely' ? 'aiZoomDupLikely' : 'aiZoomDupPossible', { list: others })
+            : '',
+        ]
+          .filter(Boolean)
+          .join(' · ');
       };
       polygon.addEventListener('click', pick);
+      polygon.dataset.dup = row.dup?.level ?? '';
       polygon.addEventListener('keydown', (e) => {
         if (e.key === 'Enter' || e.key === ' ') {
           e.preventDefault();
@@ -156,10 +172,12 @@ export function openCropView(deps) {
   /** Marks the picked row in place: no polygon is rebuilt, so focus stays where it is. */
   function paintRows() {
     polygons.forEach((polygon, index) => {
-      polygon.setAttribute(
-        'class',
-        index === picked ? 'ai-zoom-row ai-zoom-row-picked' : 'ai-zoom-row',
-      );
+      const dup = polygon.dataset.dup;
+      const classes = ['ai-zoom-row'];
+      if (dup === 'likely') classes.push('ai-zoom-row-dup');
+      else if (dup === 'possible') classes.push('ai-zoom-row-maybe');
+      if (index === picked) classes.push('ai-zoom-row-picked');
+      polygon.setAttribute('class', classes.join(' '));
     });
   }
 
@@ -211,6 +229,7 @@ export function openCropView(deps) {
         return;
       }
       crops = data.crops;
+      markCropDuplicates(crops);
       buildQueue();
       if (!data.stored) {
         // A server run made before per-crop rows were kept: its images show, but no shapes.

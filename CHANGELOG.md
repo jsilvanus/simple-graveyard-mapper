@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.39.0
+
+- **Likely duplicates are marked, not dropped**: a suggestion that covers more than half of another is kept and marked "Probably the same row as ... Keep one or both." A partial overlap of 15 to 50 % with a similar tilt is marked "Possibly". Marked suggestions are not in "accept clear". The summary shows the detections and the probable unique rows. In the zoomed review, rows that another crop also sees are marked the same way, with a dashed outline. No migration, no new settings.
+
 ## 0.38.0
 
 - **Zoomed review of an AI run**: "Tarkastele suurennettuna" in the suggestions panel opens a view apart from the map. It lists the crops of the run in order, with what the model found in each (rows, none, or not read), and draws each crop's rows over its image, so the rows can be checked against the imagery crop by crop. Tapping a row selects it. It works on a phone. Accepting and editing stay in the suggestion list. Runs started before this version show the crops too, since their crops are planned again from the stored area. No migration, no new settings.

@@ -907,6 +907,12 @@ export const strings = {
   aiZoomRowPicked: 'Rad {n} i denna ruta',
   aiZoomNotStored:
     'Rutor från före lagringen av rader per ruta visar sina bilder, men inga former. Kör området igen för att se raderna.',
+  aiZoomDupLikely: 'Troligen samma rad som en rad i ruta {list}.',
+  aiZoomDupPossible: 'Kanske samma rad som en rad i ruta {list}.',
+  aiResultsUnique: '{n} detekteringar, {u} troligen olika rader',
+  aiDupLikely: 'Troligen samma rad som {list}. Behåll en eller båda.',
+  aiDupPossible: 'Kanske samma rad som {list}.',
+  aiDupAccepted: 'Överlappar ett förslag som du godkände.',
   aiAcceptClear: 'Jag har kontrollerat hörnen: godkänn rader utan anmärkningar ({n})',
   aiCornersCheck: 'Kontrollera hörnen på kartan.',
   aiCornersFromLines: 'Hörnen har justerats efter linjerna i bilden. Kontrollera dem på kartan.',
