@@ -218,6 +218,7 @@ async function fakeAi(page, state) {
     }
     if (req.method() === 'GET' && path === `${AI}/runs/${RUN_ID}/crops`) {
       // One crop over the whole area, holding the run's suggestions as its rows.
+      if (state.crops) return json({ status: 'done', stored: true, crops: state.crops });
       return json({
         status: 'done',
         stored: true,
@@ -1398,6 +1399,51 @@ test.describe.serial('editor: AI duplicate suggestions, phone width', () => {
     await expect(label).toContainText('1 odottaa päätöstä');
     await dialog.getByRole('button', { name: 'Hylkää', exact: true }).click();
     await expect(items(page)).toHaveCount(0);
+    await expect(label).toContainText('Ei rivejä');
+    await expect(rowsOnMap(page)).toHaveCount(1);
+  });
+
+  test('zoomed review over two crops: after a decision the next row is the one shown', async ({
+    page,
+  }) => {
+    const rowA = { ...GOOD, id: 'r21', corners: rectCorners(40, 40, 300, 100), label: '91' };
+    const rowB = { ...GOOD, id: 'r22', corners: rectCorners(600, 40, 940, 100), label: '92' };
+    const state = await openDuplicates(page, [rowA, rowB]);
+    // Two crops side by side: row A is in the first, row B in the second.
+    state.crops = [
+      {
+        n: 0,
+        x: 0,
+        y: 0,
+        width: 480,
+        height: 300,
+        state: 'rows',
+        rows: [{ corners: rowA.corners }],
+      },
+      {
+        n: 1,
+        x: 480,
+        y: 0,
+        width: 520,
+        height: 300,
+        state: 'rows',
+        rows: [{ corners: rowB.corners }],
+      },
+    ];
+    await page.getByRole('button', { name: 'Tarkastele suurennettuna', exact: true }).click();
+    const dialog = page.getByRole('dialog');
+    const label = dialog.locator('.ai-zoom-decide-label');
+    await expect(label).toContainText('Rivi 1: 91');
+    await dialog.getByRole('button', { name: 'Hyväksy', exact: true }).click();
+    // Row A is on the map; the decision moved on to row B, the row shown now.
+    await expect(rowsOnMap(page)).toHaveCount(1);
+    await expect(label).toContainText('Rivi 1: 92');
+    // The crop shown is the second one, where row B is.
+    await expect(dialog.locator('.ai-zoom-queue li').nth(1).locator('button')).toHaveAttribute(
+      'aria-current',
+      'true',
+    );
+    await dialog.getByRole('button', { name: 'Hylkää', exact: true }).click();
     await expect(label).toContainText('Ei rivejä');
     await expect(rowsOnMap(page)).toHaveCount(1);
   });

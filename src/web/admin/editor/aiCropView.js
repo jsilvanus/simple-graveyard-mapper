@@ -52,6 +52,8 @@ export function openCropView(deps) {
   // Decisions on the run's rows (the same as the list's), across all crops.
   const review = deps.review ?? null;
   let rowPick = -1;
+  /** The row the decision buttons act on: the one the label names. Set only by paintDecide. */
+  let shown = null;
   const decideLabel = h('p', { class: 'ai-zoom-decide-label', 'aria-live': 'polite' });
   const prevRow = h('button', {
     type: 'button',
@@ -79,6 +81,8 @@ export function openCropView(deps) {
     h('div', { class: 'ai-zoom-nav' }, [prevRow, nextRow]),
     h('div', { class: 'ai-zoom-nav' }, [acceptRow, rejectRow]),
   ]);
+  // Nothing can be decided until the crops have loaded.
+  for (const b of [prevRow, nextRow, acceptRow, rejectRow]) b.disabled = true;
   const closeButton = h('button', {
     type: 'button',
     class: 'ai-zoom-close',
@@ -124,9 +128,10 @@ export function openCropView(deps) {
   function cropOfItem(it) {
     const c = review?.centre(it);
     if (!c) return -1;
-    return crops.findIndex(
-      (k) => c.x >= k.x && c.x < k.x + k.width && c.y >= k.y && c.y < k.y + k.height,
-    );
+    const inside = (k) => c.x >= k.x && c.x < k.x + k.width && c.y >= k.y && c.y < k.y + k.height;
+    const hits = crops.map((k, i) => ({ k, i })).filter((x) => inside(x.k));
+    const best = hits.find((x) => x.k.state === 'rows') ?? hits[0];
+    return best ? best.i : -1;
   }
 
   /** The rows still waiting for a decision, in the order of their crops, then the list's. */
@@ -143,19 +148,27 @@ export function openCropView(deps) {
   function paintDecide() {
     if (!review) return;
     const list = waiting();
-    const disabled = list.length === 0;
+    const loaded = crops.length > 0;
+    const disabled = !loaded || list.length === 0;
     for (const b of [prevRow, nextRow, acceptRow, rejectRow]) b.disabled = disabled;
     if (disabled) {
+      shown = null;
       rowPick = -1;
-      decideLabel.textContent = t('aiZoomNoneLeft');
+      decideLabel.textContent = loaded ? t('aiZoomNoneLeft') : '';
+      // A button disabled while it had the focus would drop it: the focus moves to Close.
+      if (loaded && [prevRow, nextRow, acceptRow, rejectRow].includes(document.activeElement)) {
+        closeButton.focus();
+      }
       return;
     }
     rowPick = Math.min(Math.max(rowPick, 0), list.length - 1);
-    const it = list[rowPick];
+    shown = list[rowPick];
+    const c = cropOfItem(shown);
     decideLabel.textContent = t('aiZoomDecideLeft', {
       n: list.length,
       i: rowPick + 1,
-      label: String(it.label ?? '').trim() || '—',
+      label: String(shown.label ?? '').trim() || '—',
+      crop: c === -1 ? '—' : c + 1,
     });
   }
 
@@ -171,11 +184,21 @@ export function openCropView(deps) {
 
   /** Accepts or rejects the row shown, through the list's own functions; the next row takes its place. */
   function decide(kind) {
-    const it = waiting()[rowPick];
+    const it = shown;
     if (!it) return;
-    if (kind === 'accept') review.accept(it);
-    else review.reject(it);
-    paintDecide();
+    if (kind === 'accept') {
+      if (!review.canAccept(it)) return say(t('aiZoomCannotAccept'));
+      review.accept(it);
+    } else {
+      review.reject(it);
+    }
+    // The next waiting row takes this one's place, and its crop is shown.
+    pickRow(rowPick);
+  }
+
+  /** Shows a message in this view, where the panel behind it cannot be seen. */
+  function say(text) {
+    info.textContent = text;
   }
 
   function stateText(crop) {
@@ -186,17 +209,11 @@ export function openCropView(deps) {
 
   /** Builds the queue once. Later changes only update its buttons, so focus stays where it is. */
   function buildQueue() {
-    queue.replaceChildren(
-      ...crops.map((_crop, i) => {
-        const button = h('button', {
-          type: 'button',
-          class: 'ai-zoom-crop',
-          on: { click: () => select(i) },
-        });
-        queue.append(h('li', {}, [button]));
-        return button;
-      }),
+    const buttons = crops.map((_crop, i) =>
+      h('button', { type: 'button', class: 'ai-zoom-crop', on: { click: () => select(i) } }),
     );
+    // Each button sits in its own list item; an ol holds only li elements.
+    queue.replaceChildren(...buttons.map((button) => h('li', {}, [button])));
     paintQueue();
   }
 
@@ -276,6 +293,12 @@ export function openCropView(deps) {
     picked = null;
     info.textContent = '';
     paintQueue();
+    if (review) {
+      // Browsing to a crop picks its first waiting row, so a decision acts on what is shown.
+      const first = waiting().findIndex((it) => cropOfItem(it) === i);
+      if (first !== -1) rowPick = first;
+      paintDecide();
+    }
     // The row that had focus is about to be removed: focus moves to this crop's queue button.
     if (picture.contains(document.activeElement)) {
       queue.querySelectorAll('button')[i]?.focus();
@@ -327,7 +350,9 @@ export function openCropView(deps) {
       // Start at the first crop that has rows, so the review opens on something to check.
       const first = crops.findIndex((c) => c.state === 'rows');
       await select(first === -1 ? 0 : first);
-      if (review) pickRow(0);
+      if (controller.signal.aborted) return;
+      if (review && rowPick === -1) pickRow(0);
+      else paintDecide();
     } catch {
       if (!controller.signal.aborted) status.textContent = t('aiZoomLoadFailed');
     }
@@ -345,5 +370,5 @@ export function openCropView(deps) {
     start();
   });
 
-  return { node, destroy, refresh: () => paintDecide() };
+  return { node, destroy, refresh: () => paintDecide(), say };
 }

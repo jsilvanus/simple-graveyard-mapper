@@ -353,6 +353,8 @@ export function createAiMapping(deps) {
 
   function setMessage(text) {
     message = text;
+    // The zoomed view covers the panel, so it shows the same message.
+    zoom?.say(text);
     renderPanel();
   }
 
@@ -1372,13 +1374,14 @@ export function createAiMapping(deps) {
         pending: () => items,
         // The row's centre in background pixels, where the crops are placed.
         centre: (it) => {
-          const g = geoOf(it);
+          const g = it.geo ?? geoOf(it);
           const pts = it.aiCorners ?? [];
           if (pts.length === 0) return null;
           const cx = pts.reduce((a, p) => a + p.x, 0) / pts.length;
           const cy = pts.reduce((a, p) => a + p.y, 0) / pts.length;
           return { x: (cx - g.dx) / g.scale, y: (cy - g.dy) / g.scale };
         },
+        canAccept: (it) => Boolean(deps.canWrite) && canAccept(it),
         accept: (it) => accept(it),
         reject: (it) => rejectItem(it),
       },

@@ -898,6 +898,8 @@ export const strings = {
   aiZoomNoneLeft: 'Ei rivejä, jotka odottavat päätöstä.',
   aiZoomPrevRow: 'Edellinen rivi',
   aiZoomNextRow: 'Seuraava rivi',
+  aiZoomCannotAccept:
+    'Tätä riviä ei voi vielä hyväksyä. Tarkista, että sillä on osasto ja että sinulla on muokkausoikeus.',
   aiZoomNext: 'Seuraava ruutu',
   aiZoomCropName: 'Ruutu {n}',
   aiZoomRowsState: '{n} riviä',
