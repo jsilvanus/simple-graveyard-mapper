@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.44.8
+
+- Test fix (graves-missing e2e): the check that the commit button is still disabled after "Säilytä kaikki" ran before the server had answered, and failed when the answer was quick. The test now waits for the decision response, then checks the enabled state (keep-all decides every missing grave). No change in the app.
+
 ## 0.44.7
 
 - Finnish wording of the zoomed review's corner handle: "Kulman kahva: vedä kulma oikeaan kohtaan".

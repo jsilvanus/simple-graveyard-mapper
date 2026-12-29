@@ -34,8 +34,13 @@ test.describe('staff: missing graves on import (P12d)', () => {
     const commit = page.getByRole('button', { name: 'Vahvista tuonti' });
     await expect(commit).toBeDisabled();
 
+    // Keep-all decides every missing grave; the list refreshes only when the server has answered.
+    const saved = page.waitForResponse(
+      (r) => r.url().includes('/missing/decisions') && r.request().method() === 'POST' && r.ok(),
+    );
     await page.getByRole('button', { name: 'Säilytä kaikki' }).click();
-    await expect(commit).toBeDisabled();
+    await saved;
+    await expect(commit).toBeEnabled();
     await page
       .getByRole('row', { name: /Z\.7\.2/ })
       .getByLabel('Poista', { exact: true })
