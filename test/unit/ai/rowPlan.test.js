@@ -10,6 +10,7 @@ import {
   WIDER_MAX_ROUNDS,
   boxOf,
   checkCrops,
+  rowKey,
   findCrops,
   isCut,
   nextCrops,
@@ -231,7 +232,7 @@ describe('nextCrops', () => {
       rows: [row],
       targets: [],
       ink: [],
-      roundsByRow: { stuck: WIDER_MAX_ROUNDS },
+      roundsByRow: { [rowKey(row)]: WIDER_MAX_ROUNDS },
     };
     const next = nextCrops(state);
     assert.equal(next.done, true);

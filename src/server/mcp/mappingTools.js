@@ -453,7 +453,12 @@ async function getImage(ctx, { tenant, graveyard, run_id: runId, image }) {
         rows: [],
       }),
     );
-    return textResult({ blank: true, image, next: stored.next, finished: stored.finished });
+    return textResult({
+      blank: true,
+      image,
+      ...stored,
+      ...(stored.finished ? { editor_url: editorUrl(ctx, tenant, graveyard) } : {}),
+    });
   }
   const encoded = await encodeCropImage(rendered);
   if (!encoded) {
