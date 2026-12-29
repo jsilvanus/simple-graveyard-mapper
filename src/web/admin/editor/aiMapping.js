@@ -1281,21 +1281,21 @@ export function createAiMapping(deps) {
     return candidate;
   }
 
-  /**
-   * A label is taken when the section already has a row with that label, or with the row number
-   * the label starts with (the number allocateLineNumber gives a new row). Two suggestions with
-   * the same label and section also take it from each other.
-   */
   /** Opens the zoomed review of the current run, over the page, apart from the map. */
   function openZoom() {
     const id = run?.id;
     if (!id) return;
     closeZoom();
     const base = `${apiBase}/runs/${encodeURIComponent(id)}`;
+    const opener = document.activeElement;
     const view = openCropView({
       list: () => api(`${base}/crops`),
       image: (n, signal) => apiBlob(`${base}/crops/${n}/image`, { signal }),
-      onClose: () => closeZoom(),
+      onClose: () => {
+        closeZoom();
+        // Focus goes back to the button that opened the view, if it is still there.
+        if (opener instanceof HTMLElement && opener.isConnected) opener.focus();
+      },
     });
     zoom = view;
     document.body.append(view.node);
@@ -1309,6 +1309,11 @@ export function createAiMapping(deps) {
     zoom = null;
   }
 
+  /**
+   * A label is taken when the section already has a row with that label, or with the row number
+   * the label starts with (the number allocateLineNumber gives a new row). Two suggestions with
+   * the same label and section also take it from each other.
+   */
   function labelTaken(it) {
     const label = String(it.label ?? '').trim();
     if (!label || !it.section) return false;

@@ -905,6 +905,8 @@ export const strings = {
   aiZoomLoadFailed: 'Ruutuja ei voitu ladata.',
   aiZoomNoList: 'Tästä ajosta ei ole ruutulistaa. Se tehtiin ennen ruutujen tallennusta.',
   aiZoomRowPicked: 'Rivi {n} tässä ruudussa',
+  aiZoomNotStored:
+    'Ruudut ennen ruutukohtaisten rivien tallennusta näyttävät kuvansa, mutta ei muotoja. Aja alue uudelleen nähdäksesi rivit.',
   aiAcceptClear: 'Olen tarkistanut kulmat: hyväksy rivit, joissa ei ole huomautuksia ({n})',
   aiCornersCheck: 'Tarkista kulmat kartalta.',
   aiCornersFromLines: 'Kulmat on tarkennettu kuvan viivoista. Tarkista ne kartalta.',

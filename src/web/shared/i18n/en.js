@@ -905,6 +905,8 @@ export const strings = {
   aiZoomLoadFailed: 'The crops could not be loaded.',
   aiZoomNoList: 'This run has no crop list. It was made before crops were stored.',
   aiZoomRowPicked: 'Row {n} in this crop',
+  aiZoomNotStored:
+    'Crops from before per-crop rows were kept show their images, but no shapes. Run the area again to see the rows.',
   aiAcceptClear: 'I have checked the corners: accept rows without remarks ({n})',
   aiCornersCheck: 'Check the corners on the map.',
   aiCornersFromLines: 'The corners were fitted to the lines in the image. Check them on the map.',

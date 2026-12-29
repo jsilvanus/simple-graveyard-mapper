@@ -905,6 +905,8 @@ export const strings = {
   aiZoomLoadFailed: 'Rutorna kunde inte laddas.',
   aiZoomNoList: 'Denna körning har ingen rutlista. Den gjordes innan rutorna sparades.',
   aiZoomRowPicked: 'Rad {n} i denna ruta',
+  aiZoomNotStored:
+    'Rutor från före lagringen av rader per ruta visar sina bilder, men inga former. Kör området igen för att se raderna.',
   aiAcceptClear: 'Jag har kontrollerat hörnen: godkänn rader utan anmärkningar ({n})',
   aiCornersCheck: 'Kontrollera hörnen på kartan.',
   aiCornersFromLines: 'Hörnen har justerats efter linjerna i bilden. Kontrollera dem på kartan.',

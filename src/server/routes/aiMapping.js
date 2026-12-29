@@ -18,7 +18,6 @@ import {
   auditRun,
   cancelRunRecord,
   ceil4,
-  clampRect,
   checkLimits,
   createRunner,
   expireStaleRuns,
@@ -446,22 +445,16 @@ export function createAiMappingRouter({ config, pool, storage, reader, logger })
    * allows crops only for agent runs), so its plan is planned again from its rect and crop
    * settings, exactly as the runner planned it.
    */
-  async function cropPlanOf(client, row, graveyardId) {
+  function cropPlanOf(row) {
     if (Array.isArray(row.crops)) return row.crops;
-    const source = await loadSource(client, {
-      graveyardId,
-      source: { kind: row.source_kind, id: row.source_id },
-    });
-    return planCrops(clampRect(row.rect, source), {
-      cropPx: row.crop_px,
-      overlapPx: row.crop_overlap_px,
-    });
+    // The stored rect is already clamped to the background, as planRun stored it.
+    return planCrops(row.rect, { cropPx: row.crop_px, overlapPx: row.crop_overlap_px });
   }
 
   /**
    * The crops of a run for the zoomed review: each crop's place in the background, whether the
-   * model answered it, and its rows in the crop's own pixels. A run made before crops were
-   * stored has no list (`crops: null`).
+   * model answered it, and its rows in the crop's own pixels. `stored` is false for a server run
+   * made before per-crop rows were kept, so its crops have no rows to show.
    */
   router.get(
     `${base}/runs/:id/crops`,
@@ -476,13 +469,17 @@ export function createAiMappingRouter({ config, pool, storage, reader, logger })
           [id, req.graveyard.id],
         );
         if (!rows[0]) return null;
-        const crops = await cropPlanOf(client, rows[0], req.graveyard.id);
-        return { status: rows[0].status, crop_results: rows[0].crop_results, crops };
+        return {
+          status: rows[0].status,
+          crop_results: rows[0].crop_results,
+          crops: cropPlanOf(rows[0]),
+        };
       });
       if (!row) throw new HttpError(404, 'Run not found');
       const answers = row.crop_results ?? {};
       res.json({
         status: row.status,
+        stored: Object.keys(answers).length > 0,
         crops: row.crops.map((crop, n) => {
           const answered = Object.hasOwn(answers, String(n));
           return {
@@ -514,17 +511,23 @@ export function createAiMappingRouter({ config, pool, storage, reader, logger })
         );
         const row = rows[0];
         if (!row) throw new HttpError(404, 'Run not found');
-        const crops = await cropPlanOf(client, row, req.graveyard.id);
+        const crops = cropPlanOf(row);
         if (!Number.isSafeInteger(n) || !crops[n]) throw new HttpError(404, 'Crop not found');
         const source = await loadSource(client, {
           graveyardId: req.graveyard.id,
           source: { kind: row.source_kind, id: row.source_id },
         });
-        return { source, crop: crops[n] };
+        return { source, crop: crops[n], clip: row.rect?.clip };
       });
       let rendered;
       try {
-        rendered = await renderCrop({ source: picked.source, crop: picked.crop, storage });
+        // An MCP run's image is whited outside its polygons, as the model saw it.
+        rendered = await renderCrop({
+          source: picked.source,
+          crop: picked.crop,
+          clip: picked.clip,
+          storage,
+        });
       } catch (err) {
         if (err instanceof BackgroundMissingError) {
           throw new HttpError(409, 'The map image of this crop is missing from storage', {

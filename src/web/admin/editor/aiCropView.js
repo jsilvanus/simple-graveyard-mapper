@@ -3,6 +3,8 @@
  * crops the model was given (the queue) and draws, over each crop, the rows the model made
  * there. It reads only; accepting and editing stay in the suggestion list. It works on a phone:
  * the queue scrolls sideways above the picture, and the picture fits the width.
+ *
+ * Keys stop at this view, so they never reach the map editor behind it.
  */
 
 import { h } from './aiAgentView.js';
@@ -12,7 +14,7 @@ const SVG_NS = 'http://www.w3.org/2000/svg';
 
 /**
  * @param {{
- *   list: () => Promise<{ status: string, crops: null | {
+ *   list: () => Promise<{ status: string, stored: boolean, crops: null | {
  *     n: number, x: number, y: number, width: number, height: number,
  *     state: 'rows' | 'none' | 'open', rows: { corners: [number, number][] }[] }[] }>,
  *   image: (n: number, signal: AbortSignal) => Promise<Blob | null>,
@@ -25,13 +27,17 @@ export function openCropView(deps) {
   let crops = [];
   let current = -1;
   let imageUrl = null;
+  let imageAbort = null;
   let picked = null;
-  let imageToken = 0;
+  /** The SVG polygons of the crop on screen, by row index. */
+  let polygons = [];
 
   const queue = h('ol', { class: 'ai-zoom-queue', 'aria-label': t('aiZoomQueueLabel') });
   const picture = h('div', { class: 'ai-zoom-picture' });
   const status = h('p', { class: 'ai-zoom-status', 'aria-live': 'polite' });
   const info = h('p', { class: 'ai-zoom-info', 'aria-live': 'polite' });
+  // A note that stays for the whole view, unlike the status line that each crop replaces.
+  const note = h('p', { class: 'ai-zoom-note' });
   const prev = h('button', {
     type: 'button',
     text: t('aiZoomPrev'),
@@ -58,6 +64,8 @@ export function openCropView(deps) {
       'aria-label': t('aiZoomTitle'),
       on: {
         keydown: (e) => {
+          // Keys belong to this view: they must not reach the map editor behind it.
+          e.stopPropagation();
           if (e.key === 'Escape') close();
           else if (e.key === 'ArrowRight') select(current + 1);
           else if (e.key === 'ArrowLeft') select(current - 1);
@@ -69,6 +77,7 @@ export function openCropView(deps) {
       h('p', { class: 'ai-zoom-hint', text: t('aiZoomHint') }),
       queue,
       picture,
+      note,
       status,
       info,
       h('div', { class: 'ai-zoom-nav' }, [prev, next]),
@@ -85,42 +94,50 @@ export function openCropView(deps) {
     return t('aiZoomOpen');
   }
 
-  function drawQueue() {
+  /** Builds the queue once. Later changes only update its buttons, so focus stays where it is. */
+  function buildQueue() {
     queue.replaceChildren(
-      ...crops.map((crop, i) =>
-        h('li', {}, [
-          h('button', {
-            type: 'button',
-            class: `ai-zoom-crop ai-zoom-${crop.state}`,
-            'aria-current': i === current ? 'true' : undefined,
-            text: `${t('aiZoomCropName', { n: i + 1 })} · ${stateText(crop)}`,
-            on: { click: () => select(i) },
-          }),
-        ]),
-      ),
+      ...crops.map((_crop, i) => {
+        const button = h('button', {
+          type: 'button',
+          class: 'ai-zoom-crop',
+          on: { click: () => select(i) },
+        });
+        queue.append(h('li', {}, [button]));
+        return button;
+      }),
     );
+    paintQueue();
+  }
+
+  function paintQueue() {
+    const buttons = queue.querySelectorAll('button');
+    crops.forEach((crop, i) => {
+      const button = buttons[i];
+      if (!button) return;
+      button.textContent = `${t('aiZoomCropName', { n: i + 1 })} · ${stateText(crop)}`;
+      button.className = `ai-zoom-crop ai-zoom-${crop.state}`;
+      if (i === current) button.setAttribute('aria-current', 'true');
+      else button.removeAttribute('aria-current');
+    });
   }
 
   /** Draws the crop's rows over the picture. Each row is one quadrilateral in crop pixels. */
   function drawRows(crop) {
     const svg = document.createElementNS(SVG_NS, 'svg');
     svg.setAttribute('viewBox', `0 0 ${crop.width} ${crop.height}`);
-    svg.setAttribute('class', 'ai-zoom-rows');
+    svg.setAttribute('class', 'ai-zoom-overlay');
     svg.setAttribute('preserveAspectRatio', 'xMidYMid meet');
-    crop.rows.forEach((row, index) => {
+    polygons = crop.rows.map((row, index) => {
       const polygon = document.createElementNS(SVG_NS, 'polygon');
       polygon.setAttribute('points', row.corners.map(([x, y]) => `${x},${y}`).join(' '));
-      polygon.setAttribute(
-        'class',
-        index === picked ? 'ai-zoom-row ai-zoom-row-picked' : 'ai-zoom-row',
-      );
       polygon.setAttribute('tabindex', '0');
       polygon.setAttribute('role', 'button');
       polygon.setAttribute('aria-label', t('aiZoomRowPicked', { n: index + 1 }));
       const pick = () => {
         picked = index;
+        paintRows();
         info.textContent = t('aiZoomRowPicked', { n: index + 1 });
-        drawRows(crop);
       };
       polygon.addEventListener('click', pick);
       polygon.addEventListener('keydown', (e) => {
@@ -130,8 +147,20 @@ export function openCropView(deps) {
         }
       });
       svg.append(polygon);
+      return polygon;
     });
+    paintRows();
     return svg;
+  }
+
+  /** Marks the picked row in place: no polygon is rebuilt, so focus stays where it is. */
+  function paintRows() {
+    polygons.forEach((polygon, index) => {
+      polygon.setAttribute(
+        'class',
+        index === picked ? 'ai-zoom-row ai-zoom-row-picked' : 'ai-zoom-row',
+      );
+    });
   }
 
   async function select(i) {
@@ -139,29 +168,36 @@ export function openCropView(deps) {
     current = i;
     picked = null;
     info.textContent = '';
-    drawQueue();
-    prev.disabled = i === 0;
-    next.disabled = i === crops.length - 1;
+    paintQueue();
+    // The row that had focus is about to be removed: focus moves to this crop's queue button.
+    if (picture.contains(document.activeElement)) {
+      queue.querySelectorAll('button')[i]?.focus();
+    }
     const crop = crops[i];
-    const token = (imageToken += 1);
+    // A quick switch drops the picture still loading: its request is aborted, not waited for.
+    imageAbort?.abort();
+    imageAbort = new AbortController();
+    const { signal } = imageAbort;
     if (imageUrl) URL.revokeObjectURL(imageUrl);
     imageUrl = null;
     picture.replaceChildren();
     status.textContent = t('aiZoomLoading');
     try {
-      const blob = await deps.image(crop.n, controller.signal);
-      if (token !== imageToken) return;
+      const blob = await deps.image(crop.n, signal);
+      if (signal.aborted) return;
       if (!blob) {
         status.textContent = t('aiZoomBlank');
         return;
       }
       imageUrl = URL.createObjectURL(blob);
       const img = h('img', { src: imageUrl, alt: t('aiZoomCropName', { n: i + 1 }) });
-      const frame = h('div', { class: 'ai-zoom-frame' }, [img, drawRows(crop)]);
-      picture.replaceChildren(frame);
+      img.addEventListener('error', () => {
+        status.textContent = t('aiZoomImageMissing');
+      });
+      picture.replaceChildren(h('div', { class: 'ai-zoom-frame' }, [img, drawRows(crop)]));
       status.textContent = '';
-    } catch (err) {
-      if (controller.signal.aborted || token !== imageToken) return;
+    } catch {
+      if (signal.aborted) return;
       status.textContent = t('aiZoomImageMissing');
     }
   }
@@ -170,14 +206,15 @@ export function openCropView(deps) {
     try {
       const data = await deps.list();
       if (controller.signal.aborted) return;
-      if (!Array.isArray(data.crops)) {
+      if (!Array.isArray(data.crops) || data.crops.length === 0) {
         status.textContent = t('aiZoomNoList');
         return;
       }
       crops = data.crops;
-      if (crops.length === 0) {
-        status.textContent = t('aiZoomNoList');
-        return;
+      buildQueue();
+      if (!data.stored) {
+        // A server run made before per-crop rows were kept: its images show, but no shapes.
+        note.textContent = t('aiZoomNotStored');
       }
       // Start at the first crop that has rows, so the review opens on something to check.
       const first = crops.findIndex((c) => c.state === 'rows');
@@ -189,7 +226,7 @@ export function openCropView(deps) {
 
   function destroy() {
     controller.abort();
-    imageToken += 1;
+    imageAbort?.abort();
     if (imageUrl) URL.revokeObjectURL(imageUrl);
     imageUrl = null;
   }
