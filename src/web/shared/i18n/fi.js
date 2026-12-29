@@ -905,6 +905,9 @@ export const strings = {
   aiZoomRowsState: '{n} riviä',
   aiZoomFindState: 'karkea haku, {n} merkintää',
   aiZoomRowCut: 'Luettu osissa: rivi ulottuu kuvan reunaan',
+  aiZoomCornerHandle: 'Hörnan kahva: vedä hörnan kohtaan',
+  aiZoomCornerNoItem:
+    'Tätä riviä ei ole tässä kuvassa kartalla, joten kulmaa ei voi siirtää täällä',
   aiPartsNote: 'Luettu osissa: rivi katkesi kuvien välissä. Tarkista se suurennetussa näkymässä.',
   aiZoomNone: 'ei rivejä',
   aiZoomOpen: 'ei luettu',

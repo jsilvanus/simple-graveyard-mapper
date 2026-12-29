@@ -905,6 +905,8 @@ export const strings = {
   aiZoomRowsState: '{n} rows',
   aiZoomFindState: 'rough find, {n} marks',
   aiZoomRowCut: 'Read in parts: this row reaches the edge of the image',
+  aiZoomCornerHandle: 'Corner handle: drag the corner',
+  aiZoomCornerNoItem: 'This row has no map item in this image, so its corner cannot be moved here',
   aiPartsNote: 'Read in parts: this row was cut between images. Check it in the zoomed view.',
   aiZoomNone: 'no rows',
   aiZoomOpen: 'not read',

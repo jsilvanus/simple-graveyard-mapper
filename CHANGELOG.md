@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.44.3
+
+- The zoomed AI review moves a row's corners: drag a corner handle of the picked row with a mouse or a finger. The drag goes through the same path as the map's handles (measured again on release, cancelled and restored if cancelled), so the corners land in the unsaved draft the same way. Coordinates are converted between crop pixels, background pixels and map units, with round-trip tests. A row without a map item in its crop says so instead.
+
 ## 0.44.2
 
 - Staged MCP runs use fewer images. Find images tile the section itself, not a grid over the whole map: a section of about 2400 x 1500 px takes 2 find images instead of 16 (about 36 images in all at a realistic ink density, down from 77). A run whose find images would use more than half the image budget is refused with "map it in smaller parts". A finished run that reached its image limit is marked incomplete, and says that the rest of the section was not read.

@@ -1548,4 +1548,69 @@ test.describe.serial('editor: AI staged run, review at phone width', () => {
     await expectNoRawValues(page);
     await shot(page, 'staged-review-phone');
   });
+
+  test('a corner dragged in the zoomed review moves the row, and the drag goes through the same path as the map handle', async ({
+    page,
+  }) => {
+    await page.setViewportSize(PHONE);
+    await loginAs(page, 'dev-admin');
+    await publishFixture(page);
+    const joined = { ...GOOD, id: 's2', corners: rectCorners(40, 60, 960, 220) };
+    const state = { enabled: true, running: false, run: runOf({ suggestions: [joined] }) };
+    await fakeAi(page, state);
+    // The crop's own image: without it the crop reads as empty and draws no rows.
+    const cropImage = await rowImage();
+    await page.route(`**${AI}/runs/${RUN_ID}/crops/0/image`, (route) =>
+      route.fulfill({ status: 200, contentType: 'image/png', body: cropImage }),
+    );
+    await page.goto(MAP);
+    await page.waitForSelector('[data-role="bg"]');
+    await runToResults(page);
+    state.crops = [
+      {
+        n: 0,
+        x: 0,
+        y: 0,
+        width: 1000,
+        height: 300,
+        state: 'rows',
+        // The same corners as the item (crop at the background's origin, scale 1), so the row matches it.
+        rows: [
+          {
+            corners: [
+              [40, 60],
+              [960, 60],
+              [960, 220],
+              [40, 220],
+            ],
+          },
+        ],
+      },
+    ];
+    await page.getByRole('button', { name: 'Tarkastele suurennettuna', exact: true }).click();
+    const dialog = page.getByRole('dialog');
+    await dialog.locator('.ai-zoom-queue button').nth(0).click();
+    await dialog.locator('svg.ai-zoom-overlay polygon').first().click();
+    const before = await dialog
+      .locator('svg.ai-zoom-overlay polygon')
+      .first()
+      .getAttribute('points');
+    const handle = dialog.locator(
+      'svg.ai-zoom-overlay .ai-zoom-handles:not([hidden]) circle[data-corner="0"]',
+    );
+    await expect(handle).toHaveCount(1);
+    const box = await handle.boundingBox();
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width / 2 + 20, box.y + box.height / 2 + 12, { steps: 4 });
+    await page.mouse.up();
+    const after = await dialog
+      .locator('svg.ai-zoom-overlay polygon')
+      .first()
+      .getAttribute('points');
+    expect(after).not.toBe(before);
+    expect(after.split(' ')[0]).not.toBe(before.split(' ')[0]);
+    await expectNoRawValues(page);
+    await shot(page, 'corner-drag-zoomed-phone');
+  });
 });

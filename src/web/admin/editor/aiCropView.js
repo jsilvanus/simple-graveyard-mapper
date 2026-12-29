@@ -10,6 +10,7 @@
 import { h } from './aiAgentView.js';
 import { t } from '../../shared/i18n/index.js';
 import { markCropDuplicates } from '../core/aiSuggestions.js';
+import { cropToBg } from './cornerSpace.js';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
@@ -33,6 +34,10 @@ export function openCropView(deps) {
   let picked = null;
   /** The SVG polygons of the crop on screen, by row index. */
   let polygons = [];
+  /** The handle groups of the crop on screen, by row index. */
+  let handleGroups = [];
+  /** A corner being dragged in this view: its row, corner and the item it moves. */
+  let cornerDrag = null;
 
   const queue = h('ol', { class: 'ai-zoom-queue', 'aria-label': t('aiZoomQueueLabel') });
   const picture = h('div', { class: 'ai-zoom-picture' });
@@ -282,8 +287,106 @@ export function openCropView(deps) {
       svg.append(polygon);
       return polygon;
     });
+    handleGroups = crop.rows.map((row, index) => {
+      const group = document.createElementNS(SVG_NS, 'g');
+      group.setAttribute('class', 'ai-zoom-handles');
+      group.dataset.row = String(index);
+      row.corners.forEach(([x, y], corner) => {
+        const dot = document.createElementNS(SVG_NS, 'circle');
+        dot.setAttribute('cx', x);
+        dot.setAttribute('cy', y);
+        dot.setAttribute('r', String(handleRadius(crop)));
+        dot.setAttribute('class', 'ai-zoom-handle');
+        dot.dataset.corner = String(corner);
+        dot.setAttribute('aria-label', t('aiZoomCornerHandle', { n: corner + 1 }));
+        dot.addEventListener('pointerdown', (e) => startCornerDrag(e, svg, crop, index, corner));
+        dot.addEventListener('pointermove', (e) => moveCornerDrag(e, svg, crop));
+        dot.addEventListener('pointerup', (e) => endCornerDrag(e, crop, 'end'));
+        dot.addEventListener('pointercancel', (e) => endCornerDrag(e, crop, 'cancel'));
+        group.append(dot);
+      });
+      svg.append(group);
+      return group;
+    });
     paintRows();
     return svg;
+  }
+
+  /** A handle is big enough to touch: about 14 screen pixels, whatever the crop's size. */
+  function handleRadius(crop) {
+    return Math.max(12, Math.round(Math.max(crop.width, crop.height) / 40));
+  }
+
+  /** The item whose centre is nearest to the row's centre, within its own crop. */
+  function itemForRow(crop, row) {
+    if (!review?.moveCorner || !review.pending) return null;
+    const cx = row.corners.reduce((a, [x]) => a + x, 0) / row.corners.length;
+    const cy = row.corners.reduce((a, [, y]) => a + y, 0) / row.corners.length;
+    const want = cropToBg(crop, { x: cx, y: cy });
+    let best = null;
+    let bestD = Infinity;
+    for (const it of review.pending()) {
+      if (cropOfItem(it) !== current) continue;
+      const c = review.centre(it);
+      if (!c) continue;
+      const d = Math.hypot(c.x - want.x, c.y - want.y);
+      if (d < bestD) {
+        bestD = d;
+        best = it;
+      }
+    }
+    return bestD <= 60 ? best : null;
+  }
+
+  /** The crop-pixel position of a pointer over the svg, through its screen transform. */
+  function pointIn(svg, e) {
+    const pt = svg.createSVGPoint();
+    pt.x = e.clientX;
+    pt.y = e.clientY;
+    const m = svg.getScreenCTM();
+    if (!m) return null;
+    const q = pt.matrixTransform(m.inverse());
+    return { x: q.x, y: q.y };
+  }
+
+  function startCornerDrag(e, svg, crop, index, corner) {
+    const item = itemForRow(crop, crops[current].rows[index]);
+    if (!item) {
+      say(t('aiZoomCornerNoItem'));
+      return;
+    }
+    e.preventDefault();
+    e.currentTarget.setPointerCapture?.(e.pointerId);
+    cornerDrag = {
+      id: e.pointerId,
+      index,
+      corner,
+      item,
+      points: crop.rows[index].corners.map(([x, y]) => [x, y]),
+    };
+  }
+
+  function moveCornerDrag(e, svg, crop) {
+    if (!cornerDrag || cornerDrag.id !== e.pointerId) return;
+    const p = pointIn(svg, e);
+    if (!p) return;
+    cornerDrag.points[cornerDrag.corner] = [p.x, p.y];
+    polygons[cornerDrag.index].setAttribute(
+      'points',
+      cornerDrag.points.map(([x, y]) => `${x},${y}`).join(' '),
+    );
+    const dot = handleGroups[cornerDrag.index].children[cornerDrag.corner];
+    dot.setAttribute('cx', p.x);
+    dot.setAttribute('cy', p.y);
+    review.moveCorner(cornerDrag.item, cornerDrag.corner, cropToBg(crop, p), 'move');
+  }
+
+  function endCornerDrag(e, crop, phase) {
+    if (!cornerDrag || cornerDrag.id !== e.pointerId) return;
+    const drag = cornerDrag;
+    cornerDrag = null;
+    const [x, y] = drag.points[drag.corner];
+    review.moveCorner(drag.item, drag.corner, cropToBg(crop, { x, y }), phase);
   }
 
   /** Marks the picked row in place: no polygon is rebuilt, so focus stays where it is. */
@@ -296,6 +399,10 @@ export function openCropView(deps) {
       else if (dup === 'possible') classes.push('ai-zoom-row-maybe');
       if (index === picked) classes.push('ai-zoom-row-picked');
       polygon.setAttribute('class', classes.join(' '));
+    });
+    handleGroups.forEach((group, index) => {
+      if (index === picked) group.removeAttribute('hidden');
+      else group.setAttribute('hidden', '');
     });
   }
 
