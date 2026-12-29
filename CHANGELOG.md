@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.43.1
+
+- MCP runs refuse to start when the section's background file is missing on the server, and say how to add it. A map picture too large for one overview image is refused at start with a clear message.
+
 ## 0.43.0
 
 - **MCP runs go in stages, and every row is read whole**: a new run starts with find images that show roughly where the rows are; read images then cut each row whole, with a margin; a check pass covers any ink not yet read; a row still cut gets a wider image, up to three times. Every answer says the stage and what the AI does next. `images_total` is now `images_total_estimate`, and the total is final only when the run says so. A repeated answer changes nothing. A row joined from pieces is marked as read in parts. Older runs keep the old path. Migration 026 (run plan, nullable).
