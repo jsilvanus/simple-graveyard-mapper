@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.40.0
+
+- **Decisions are kept with the AI run**: a suggestion accepted, rejected or undecided is stored with its run (new `decisions` column, migration 025), so a reload or another device does not turn decided rows back into waiting ones. API: `GET` and `PUT` `.../ai-mapping/runs/:id/decisions`. The editor uses it in the next release. Undecided is `null`; a key not sent is unchanged.
+
 ## 0.39.1
 
 - Tests only: browser tests at phone width for the duplicate flows of AI suggestions (both marked and kept out of "accept clear", keep both, reject one). No change in the app. No migration, no new settings.
