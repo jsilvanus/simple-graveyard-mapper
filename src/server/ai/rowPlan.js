@@ -18,6 +18,7 @@ export const SENT_PATCHES = 1450;
 /** Largest group area sent, in pixels. */
 export const SENT_AREA_PX = 410_000;
 const PATCH_PX = 28;
+const DARK_LEVEL = 128;
 /** Margin added around a row's box in a read image, in background pixels. */
 export const READ_MARGIN_PX = 60;
 /** Most rows in one read image. */
@@ -228,12 +229,51 @@ export function checkCrops(ink, covered, picture) {
     const key = `${Math.floor(p.x / INK_CELL_PX)},${Math.floor(p.y / INK_CELL_PX)}`;
     counts.set(key, (counts.get(key) ?? 0) + 1);
   }
-  let uncovered = [];
+  const cells = [...counts].map(([key, n]) => {
+    const [cx, cy] = key.split(',').map(Number);
+    return { x: cx * INK_CELL_PX, y: cy * INK_CELL_PX, n };
+  });
+  return checkCropsFromCells(cells, covered, picture);
+}
+
+/**
+ * Ink cells of one rendered image whose origin is a multiple of INK_CELL_PX, so no
+ * cell spans two images. Only cells with at least INK_MIN_DARK dark pixels are kept.
+ *
+ * @param {Buffer} gray one byte per pixel, 255 is white
+ * @param {number} width
+ * @param {number} height
+ * @param {number} x0 background x of the image's left edge (a multiple of INK_CELL_PX)
+ * @param {number} y0 background y of the image's top edge (a multiple of INK_CELL_PX)
+ * @returns {Array<{x:number, y:number, n:number}>}
+ */
+export function inkCellsOf(gray, width, height, x0, y0) {
+  const counts = new Map();
+  for (let row = 0; row < height; row += 1) {
+    for (let col = 0; col < width; col += 1) {
+      if (gray[row * width + col] >= DARK_LEVEL) continue;
+      const cx = Math.floor((x0 + col) / INK_CELL_PX);
+      const cy = Math.floor((y0 + row) / INK_CELL_PX);
+      const key = `${cx},${cy}`;
+      counts.set(key, (counts.get(key) ?? 0) + 1);
+    }
+  }
+  const cells = [];
   for (const [key, n] of counts) {
     if (n < INK_MIN_DARK) continue;
     const [cx, cy] = key.split(',').map(Number);
-    const cell = { x: cx * INK_CELL_PX, y: cy * INK_CELL_PX, size: INK_CELL_PX };
-    if (!covered.some((c) => inside(cell, c))) uncovered.push(cell);
+    cells.push({ x: cx * INK_CELL_PX, y: cy * INK_CELL_PX, n });
+  }
+  return cells;
+}
+
+/** The same as checkCrops, from ink already counted in cells: [{x, y, n}] in background px. */
+export function checkCropsFromCells(cells, covered, picture) {
+  let uncovered = [];
+  for (const c of cells) {
+    if (c.n < INK_MIN_DARK) continue;
+    const cell = { x: c.x, y: c.y, size: INK_CELL_PX };
+    if (!covered.some((k) => inside(cell, k))) uncovered.push(cell);
   }
   const tiles = [];
   const xs = axisStarts(picture.width, CHECK_PX, CHECK_OVERLAP_PX);
@@ -305,7 +345,10 @@ export function nextCrops(state) {
   }
   if (state.stage === 'read') {
     const readImages = state.crops.filter((c) => c.kind === 'read');
-    return finish('check', checkCrops(state.ink ?? [], readImages, picture));
+    const check = state.inkCells
+      ? checkCropsFromCells(state.inkCells, readImages, picture)
+      : checkCrops(state.ink ?? [], readImages, picture);
+    return finish('check', check);
   }
   if (state.stage === 'check') {
     const add = [];

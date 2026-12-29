@@ -10,6 +10,8 @@ import { withTenant } from '../db/withTenant.js';
 import { HttpError } from '../middleware/errors.js';
 import { PROMPT_VERSION } from './prompt.js';
 import { MAX_AGENT_CROPS, keyMatches } from './agent.js';
+import { findCrops } from './rowPlan.js';
+import { advanceStaged, stagedSummary, storedRowsOf } from './stagedRun.js';
 import { mergeCropResults } from './merge.js';
 import { auditRun, expireStaleRuns, loadPlan } from './runs.js';
 
@@ -94,6 +96,9 @@ export async function storeCropAnswer(
   client,
   { tenantId, graveyardId, graveyardSlug, run, n, rows },
 ) {
+  if (run.plan_state) {
+    return storeStagedAnswer(client, { tenantId, graveyardId, graveyardSlug, run, n, rows });
+  }
   const answers = { ...run.crop_results, [String(n)]: rows };
   const results = [];
   run.crops.forEach((crop, i) => {
@@ -135,6 +140,69 @@ export async function storeCropAnswer(
 }
 
 /**
+ * Stores one answer of a staged run (see stagedRun.js). A repeated answer for an image that
+ * already has one changes nothing, so a retried submit can not move the run on twice. The
+ * row is locked by the caller, and nothing here reads or renders a tile.
+ */
+export async function storeStagedAnswer(
+  client,
+  { tenantId, graveyardId, graveyardSlug, run, n, rows },
+) {
+  const plan = run.plan_state;
+  const key = String(n);
+  const crops = run.crops;
+  const answered = run.crop_results ?? {};
+  if (Object.hasOwn(answered, key) || n < plan.batchStart) {
+    return stagedSummary({
+      plan,
+      crops,
+      answers: answered,
+      finished: run.status === 'done',
+      unchanged: true,
+    });
+  }
+  if (n >= crops.length) throw new HttpError(400, 'There is no image with that number.');
+  const answers = { ...answered, [key]: storedRowsOf(crops[n], rows) };
+  const step = advanceStaged({ plan, crops, answers });
+  const cropsDone = Object.keys(answers).length;
+  await client.query(
+    `UPDATE ai_mapping_runs
+        SET crop_results = $2::jsonb, crops_done = $3, suggestions = $4::jsonb,
+            crops = $5::jsonb, crops_total = $6, plan_state = $7::jsonb,
+            status = CASE WHEN $8::boolean THEN 'done' ELSE status END,
+            finished_at = CASE WHEN $8::boolean THEN now() ELSE finished_at END,
+            updated_at = now()
+      WHERE id = $1`,
+    [
+      run.id,
+      JSON.stringify(answers),
+      cropsDone,
+      JSON.stringify(step.suggestions),
+      JSON.stringify(step.crops),
+      step.crops.length,
+      JSON.stringify(step.plan),
+      step.finished,
+    ],
+  );
+  if (step.finished) {
+    await record(client, {
+      tenantId,
+      graveyardId,
+      actorSub: run.created_by,
+      action: 'ai.mapping.finish',
+      target: graveyardSlug,
+      after: { status: 'done', executor: 'agent', crops_done: cropsDone, cost_usd: 0 },
+    });
+  }
+  return stagedSummary({
+    plan: step.plan,
+    crops: step.crops,
+    answers,
+    finished: step.finished,
+  });
+}
+
+/**
  * Makes an agent run for an area of a graveyard: the area is planned as for a server run,
  * and the run stores only the hash of its key. Inside the tenant transaction, after the
  * switch check. The caller makes the key and the expiry, and returns the key once.
@@ -166,16 +234,25 @@ export async function createAgentRun(client, input) {
   const maxCrops = input.maxCrops ?? MAX_AGENT_CROPS;
   await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [tenantId]);
   await expireStaleRuns(client, { tenantId });
-  const { plan } = await loadPlan(client, {
-    graveyardId: graveyard.id,
-    source,
-    rect,
-    cropPx: input.cropPx,
-    cropOverlapPx: input.cropOverlapPx,
-    prices: input.prices,
-  });
-  // A run of one section leaves out the images that show nothing of it.
-  const planned = input.keepCrop ? plan.crops.filter(input.keepCrop) : plan.crops;
+  // A staged run starts with its find images only; the others follow from the answers.
+  const staged = input.staged ?? null;
+  let planRect = rect;
+  let planned;
+  if (staged) {
+    planned = findCrops(rect, staged.picture);
+  } else {
+    const { plan } = await loadPlan(client, {
+      graveyardId: graveyard.id,
+      source,
+      rect,
+      cropPx: input.cropPx,
+      cropOverlapPx: input.cropOverlapPx,
+      prices: input.prices,
+    });
+    planRect = plan.rect;
+    // A run of one section leaves out the images that show nothing of it.
+    planned = input.keepCrop ? plan.crops.filter(input.keepCrop) : plan.crops;
+  }
   if (planned.length > maxCrops) {
     throw new HttpError(422, 'The area has too many crops for one agent run', {
       details: {
@@ -185,7 +262,26 @@ export async function createAgentRun(client, input) {
       },
     });
   }
-  const crops = planned.map(({ x, y, width, height }) => ({ x, y, width, height }));
+  const crops = planned.map(({ x, y, width, height, scale, kind }) => ({
+    x,
+    y,
+    width,
+    height,
+    ...(scale === undefined ? {} : { scale }),
+    ...(kind ? { kind } : {}),
+  }));
+  const planState = staged
+    ? {
+        stage: 'find',
+        batchStart: 0,
+        roundsByRow: {},
+        picture: staged.picture,
+        section: { x: rect.x, y: rect.y, width: rect.width, height: rect.height },
+        inkCells: staged.inkCells,
+        maxCrops,
+        budgetHit: false,
+      }
+    : null;
   let inserted;
   try {
     inserted = await client.query(
@@ -193,10 +289,10 @@ export async function createAgentRun(client, input) {
          (tenant_id, graveyard_id, created_by, status, source_kind, source_id, rect,
           executor, model, effort, prompt_version, crop_px, crop_overlap_px, crops_total,
           estimated_usd, reserved_usd, cost_usd, crops, known_rows,
-          agent_key_hash, agent_key_expires_at)
+          agent_key_hash, agent_key_expires_at, plan_state)
        VALUES ($1, $2, $3, 'running', $4, $5, $6::jsonb,
           'agent', 'agent', NULL, $7, $8, $9, $10, 0, 0, 0, $11::jsonb, $12::jsonb,
-          $13, $14)
+          $13, $14, $15::jsonb)
        RETURNING *`,
       [
         tenantId,
@@ -205,7 +301,7 @@ export async function createAgentRun(client, input) {
         source.kind,
         source.id,
         // The section's outlines travel with the area, to hide what is outside them.
-        JSON.stringify(input.clip ? { ...plan.rect, clip: input.clip } : plan.rect),
+        JSON.stringify(input.clip ? { ...planRect, clip: input.clip } : planRect),
         PROMPT_VERSION,
         input.cropPx,
         input.cropOverlapPx,
@@ -214,6 +310,7 @@ export async function createAgentRun(client, input) {
         JSON.stringify(knownRows ?? []),
         keyHash,
         expiresAt,
+        planState ? JSON.stringify(planState) : null,
       ],
     );
   } catch (err) {

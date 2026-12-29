@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.43.0
+
+- **MCP runs go in stages, and every row is read whole**: a new run starts with find images that show roughly where the rows are; read images then cut each row whole, with a margin; a check pass covers any ink not yet read; a row still cut gets a wider image, up to three times. Every answer says the stage and what the AI does next. `images_total` is now `images_total_estimate`, and the total is final only when the run says so. A repeated answer changes nothing. A row joined from pieces is marked as read in parts. Older runs keep the old path. Migration 026 (run plan, nullable).
+
 ## 0.42.5
 
 - **Merge rules for whole rows (internal, not used yet)**: find rows never become suggestions; a row joined from pieces is marked as read in parts; cut pieces can wait for the last pass; rows centred outside the section are dropped. Old runs merge as before. No migration, no new settings.
