@@ -1439,6 +1439,7 @@ export function createAiMapping(deps) {
     if (!stillSameBackground([it])) return;
     if (!stillFree(it)) {
       selectedId = null;
+      refreshDuplicates();
       refreshReasons();
       return setMessage(t('aiOnMapSkipped'));
     }
@@ -1460,6 +1461,7 @@ export function createAiMapping(deps) {
     const free = clear.filter((it) => stillFree(it));
     const skipped = clear.length - free.length;
     if (free.length === 0) {
+      refreshDuplicates();
       for (const it of items) recount(it);
       return setMessage(skipped ? t('aiOnMapSkipped') : t('aiNothingToAccept'));
     }
