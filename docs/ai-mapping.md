@@ -187,10 +187,16 @@ same as the API prompt's (`SHARED_RULES` in `src/server/ai/prompt.js`).
 A signed-in mapper can run the same job from an AI app connected to Sigma's MCP
 server, without a key or a shell (`docs/mcp.md`, "Mapping"). It makes an agent
 run on one section: the server takes the first background of the saved working
-copy, the section's box and the known rows, as the editor does. The crops are at
-most 1092 px (no Claude model shrinks that, so coordinates stay exact), at most
-60, and each is sent in the tool result as PNG, or as WebP when the PNG is over
-90 000 bytes. The crop images and known rows go to the provider of the AI app.
+copy, the section's box and the known rows, as the editor does. The box is cut into
+crops of at most 640 px that share 220 px (no known model shrinks that, so
+coordinates stay exact), at most 150. What is more than 60 px outside the section's
+outline is white, and crops that show nothing of it are left out. A shrunk overview
+with the crop numbers comes with the run; the AI then reads one crop at a time and
+answers in that crop's pixels, which the server moves to their place on the
+background. Parts of one row from several crops are joined, and the joined count
+comes from the printed grave numbers when they fit the length. Each image is sent in
+the tool result as PNG, or as WebP when the PNG is over 90 000 bytes. The images and
+known rows go to the provider of the AI app.
 The audit of the start has `via: 'mcp'`, and `agent: true` for an agent account.
 
 ## Audit
@@ -203,7 +209,7 @@ allow an underscore in the first segment.
 ## Files
 
 - Config values: `src/server/config.js` (`config.ai`)
-- `src/server/ai/crops.js`, `prompt.js`, `claude.js`, `merge.js`, `runs.js`
+- `src/server/ai/overview.js`, `mcpRun.js`, `crops.js`, `prompt.js`, `claude.js`, `merge.js`, `runs.js`
 - `src/server/routes/aiMapping.js` (API), `src/web/admin/pages/aiMapping.js` (admin switch)
 - `migrations/023_ai_mapping.sql` (tenant switch and `ai_mapping_runs`, row-level security forced)
 - `migrations/024_ai_agent_runs.sql` (agent columns on `ai_mapping_runs`)

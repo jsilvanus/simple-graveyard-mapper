@@ -280,7 +280,17 @@ describe('grave-row mapping over MCP', () => {
       assert.deepEqual(areas.json, { sections: ['A'], background: true, running_run: null });
 
       const run = await start(client);
-      assert.equal(run.images_total, 2);
+      // 1500 x 600: four images of 640 px, and an overview that numbers them.
+      assert.equal(run.images_total, 4);
+      const started = results.length;
+      const again = await client.callTool({
+        name: 'mapping_get_image',
+        arguments: { ...at(), run_id: run.run_id },
+      });
+      assert.equal(results.length, started);
+      assert.match(again.content[0].text, /Overview/);
+      const overview = await sharp(Buffer.from(again.content[1].data, 'base64')).metadata();
+      assert.deepEqual([overview.width, overview.height], [760, 304]);
       assert.match(run.instructions, /mapping_submit_rows/);
       assert.doesNotMatch(run.instructions, /curl|sgm_|\/api\/agent|Pillow|ImageMagick/);
 
@@ -291,13 +301,13 @@ describe('grave-row mapping over MCP', () => {
       });
       assert.deepEqual(
         { width: image.json.width, height: image.json.height },
-        { width: 1092, height: 600 },
+        { width: 640, height: 600 },
       );
       assert.equal(image.json.known_rows.length, 1);
       const { data, mimeType } = image.content[1];
       const meta = await sharp(Buffer.from(data, 'base64')).metadata();
       assert.equal(`image/${meta.format}`, mimeType);
-      assert.deepEqual([meta.width, meta.height], [1092, 600]);
+      assert.deepEqual([meta.width, meta.height], [640, 600]);
       assert.ok(Buffer.from(data, 'base64').length <= 90_000);
 
       const first = await call(client, 'mapping_submit_rows', {
@@ -314,10 +324,15 @@ describe('grave-row mapping over MCP', () => {
       assert.equal(status.json.crops_done, 1);
       assert.match(status.json.instructions, /grave-row/);
 
+      for (const image of [1, 2]) {
+        const args = { ...at(), run_id: run.run_id, image, rows: [] };
+        assert.equal((await call(client, 'mapping_submit_rows', args)).json.finished, false);
+      }
+
       const last = await call(client, 'mapping_submit_rows', {
         ...at(),
         run_id: run.run_id,
-        image: 1,
+        image: 3,
         rows: [],
       });
       assert.equal(last.json.finished, true);

@@ -25,12 +25,14 @@ import {
 } from '../ai/agentRuns.js';
 import { BackgroundMissingError, loadSource, renderCrop } from '../ai/crops.js';
 import { MCP_INSTRUCTIONS } from '../ai/mcpInstructions.js';
+import { renderOverview } from '../ai/overview.js';
 import {
   encodeCropImage,
   mappingAreas,
   mcpCropSize,
-  MCP_CROP_PX,
+  cropMeetsSection,
   MCP_MAX_CROPS,
+  MCP_MAX_IMAGE_PX,
   sectionArea,
 } from '../ai/mcpRun.js';
 import { answerSchema, checkRows, MAX_ROWS_PER_CROP } from '../ai/prompt.js';
@@ -116,7 +118,7 @@ async function openGraveyard(ctx, tenantSlug, graveyardSlug) {
  * here. Called after the ownership check.
  */
 function requireReadableHere(run) {
-  if (run.crop_px > MCP_CROP_PX) throw new MappingError(TOO_LARGE_IMAGES);
+  if (run.crop_px > MCP_MAX_IMAGE_PX) throw new MappingError(TOO_LARGE_IMAGES);
 }
 
 /** The address of the map editor, where the suggestions are reviewed. */
@@ -260,7 +262,7 @@ async function activeRunError(ctx, open) {
     );
   }
   const how =
-    run.crop_px > MCP_CROP_PX
+    run.crop_px > MCP_MAX_IMAGE_PX
       ? `It was started in the map editor with larger images: continue it there, or cancel it with mapping_cancel_run, run_id ${run.id}, and start again.`
       : `Continue it with mapping_run_status, run_id ${run.id}.`;
   return new MappingError(`A run is already active for this graveyard. It is yours. ${how}`);
@@ -288,6 +290,8 @@ async function startRun(ctx, { tenant, graveyard, section }) {
         source: area.source,
         rect: area.rect,
         knownRows: area.knownRows,
+        clip: area.clip,
+        keepCrop: (crop) => cropMeetsSection(crop, area.clip),
         // A running agent run has a key hash. This key is never given to anyone.
         keyHash: hashAgentKey(newAgentKey()),
         expiresAt,
@@ -310,13 +314,49 @@ async function startRun(ctx, { tenant, graveyard, section }) {
     if (err.status === 400) throw new MappingError(err.message);
     throw err;
   }
-  return textResult({
+  const answer = {
     run_id: row.id,
     images_total: row.crops_total,
     next: 0,
     expires_at: expiresAt.toISOString(),
     instructions: MCP_INSTRUCTIONS,
+  };
+  // The run stands whether or not its overview can be drawn now.
+  let overview = [];
+  try {
+    const source = await withTenant(ctx.pool, tenantId, (client) =>
+      loadSource(client, {
+        graveyardId: open.graveyard.id,
+        source: { kind: row.source_kind, id: row.source_id },
+      }),
+    );
+    overview = await overviewContent(ctx, row, source);
+  } catch (err) {
+    if (!(err instanceof BackgroundMissingError)) throw err;
+  }
+  const result = textResult(answer);
+  result.content.push(...overview);
+  return result;
+}
+
+/** The overview of a run as tool content: one line about it and the picture. */
+async function overviewContent(ctx, run, source) {
+  const rendered = await renderOverview({
+    source,
+    rect: run.rect,
+    clip: run.rect.clip,
+    crops: run.crops,
+    storage: ctx.storage,
   });
+  const encoded = await encodeCropImage(rendered);
+  if (!encoded) return [];
+  return [
+    {
+      type: 'text',
+      text: 'Overview of the section, shrunk. The numbers are the images to ask for one at a time with mapping_get_image; each image also shows a margin beyond its box. Do not take coordinates from the overview.',
+    },
+    { type: 'image', data: encoded.data.toString('base64'), mimeType: encoded.mimeType },
+  ];
 }
 
 /** The crop of a run by its number. */
@@ -336,7 +376,8 @@ async function getImage(ctx, { tenant, graveyard, run_id: runId, image }) {
   const picked = await withOwnAgentRun(ctx.pool, address, async (client, { run }) => {
     requireReadableHere(run);
     return {
-      crop: cropOf(run, image),
+      run,
+      crop: image === undefined ? null : cropOf(run, image),
       knownRows: run.known_rows,
       source: await loadSource(client, {
         graveyardId: open.graveyard.id,
@@ -347,7 +388,16 @@ async function getImage(ctx, { tenant, graveyard, run_id: runId, image }) {
   // Rendering reads stored tiles, so it runs outside any transaction.
   let rendered;
   try {
-    rendered = await renderCrop({ source: picked.source, crop: picked.crop, storage: ctx.storage });
+    if (!picked.crop) {
+      const content = await overviewContent(ctx, picked.run, picked.source);
+      return { content };
+    }
+    rendered = await renderCrop({
+      source: picked.source,
+      crop: picked.crop,
+      clip: picked.run.rect.clip,
+      storage: ctx.storage,
+    });
   } catch (err) {
     if (err instanceof BackgroundMissingError) {
       throw new MappingError(
@@ -370,7 +420,7 @@ async function getImage(ctx, { tenant, graveyard, run_id: runId, image }) {
   const encoded = await encodeCropImage(rendered);
   if (!encoded) {
     throw new MappingError(
-      'This image is too detailed to send here. Cancel the run and use "Give to Claude Code" in the map editor.',
+      'This image is too large to send here. Cancel the run and use "Give to Claude Code" in the map editor.',
     );
   }
   const known = knownRowsForCrop(picked.knownRows, picked.crop);
@@ -512,7 +562,7 @@ export function registerMappingTools(server, ctx) {
   tool(
     'mapping_start_run',
     'Start reading a section',
-    'Starts a run that reads the grave rows of one section of the map. Returns the run id, the number of images and the instructions: follow them. You only suggest rows; a person accepts them in the map editor.',
+    'Starts a run that reads the grave rows of one section of the map. The section is cut into small overlapping numbered images. Returns the run id, an overview picture with the numbers on it, and the instructions: follow them, one image at a time until finished. You only suggest rows; a person accepts them in the map editor.',
     { ...where, section: z.string().max(20) },
     WRITE,
     startRun,
@@ -520,8 +570,8 @@ export function registerMappingTools(server, ctx) {
   tool(
     'mapping_get_image',
     'Get one image of a run',
-    'Returns one image of a run (numbered from 0) in the result itself, with its size and the rows already on the map. No file or other tool is needed. A blank image is recorded and reported as blank.',
-    { ...where, run_id: runId, image },
+    'Returns one image of a run (numbered from 0) in the result itself, with its size and the rows already on the map. Ask for one at a time, starting from the number mapping_start_run gave, and send its rows before the next. Without image: the overview that shows where each number lies. No file or other tool is needed. A blank image is recorded and reported as blank.',
+    { ...where, run_id: runId, image: image.optional() },
     WRITE,
     getImage,
   );

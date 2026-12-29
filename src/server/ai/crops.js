@@ -178,6 +178,24 @@ export async function loadSource(client, { graveyardId, source }) {
   };
 }
 
+/** How far outside a section the picture is still shown, so a row on its border is whole. */
+export const CLIP_MARGIN_PX = 60;
+
+/** Whitens the pixels of a crop that are away from every polygon. */
+async function whiteOutside(gray, { x, y, width, height }, polygons) {
+  const shapes = polygons
+    .map(
+      (points) =>
+        `<polygon points="${points.map(([px, py]) => `${px - x},${py - y}`).join(' ')}"/>`,
+    )
+    .join('');
+  const svg =
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}">` +
+    `<g stroke="black" stroke-width="${2 * CLIP_MARGIN_PX}" stroke-linejoin="round">${shapes}</g></svg>`;
+  const mask = await sharp(Buffer.from(svg)).ensureAlpha().extractChannel('alpha').raw().toBuffer();
+  for (let i = 0; i < gray.length; i += 1) if (mask[i] < 128) gray[i] = 255;
+}
+
 /** The code of the error a crop raises when a map image it needs is not in storage. */
 export const BACKGROUND_MISSING = 'background_missing';
 
@@ -209,7 +227,8 @@ async function decodeTile(body, size) {
 }
 
 /**
- * Draws one crop as a greyscale PNG. Only tiles that meet the crop are read;
+ * Draws one crop as a greyscale PNG. With `clip` (polygons in image pixels), everything
+ * further than CLIP_MARGIN_PX from all of them is white. Only tiles that meet the crop are read;
  * where no tile is in the manifest, the crop is white. A tile that meets the crop
  * but has no stored file (no key, or the file is not in storage) throws a
  * BackgroundMissingError: a crop drawn with a hole in it would count as blank.
@@ -224,7 +243,7 @@ async function decodeTile(body, size) {
  * @returns {Promise<{ png: Buffer, gray: Buffer, width: number, height: number, blank: boolean }>}
  * @throws {BackgroundMissingError} when a tile the crop meets has no stored file
  */
-export async function renderCrop({ source, crop, storage, tiles = createTileCache() }) {
+export async function renderCrop({ source, crop, clip, storage, tiles = createTileCache() }) {
   const { width, height } = crop;
   const gray = Buffer.alloc(width * height, 255);
 
@@ -252,6 +271,8 @@ export async function renderCrop({ source, crop, storage, tiles = createTileCach
       decoded.data.copy(gray, to, from, from + spanWidth);
     }
   }
+
+  if (clip?.length) await whiteOutside(gray, crop, clip);
 
   // b-w keeps the PNG greyscale (colour type 0); a 1-channel input alone is written as RGB.
   const png = await sharp(gray, { raw: { width, height, channels: 1 } })

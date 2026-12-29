@@ -12,6 +12,8 @@
 
 /** Share of the smaller quad that two quads must have in common to be one row. */
 const SAME_ROW_SHARE = 0.6;
+/** Share of a cut-off piece inside another sighting that makes it a part of that row. */
+const INSIDE_SHARE = 0.8;
 /** Share needed when both sightings are cut off by their crop, whose quads are partial. */
 const SAME_ROW_SHARE_CUT_OFF = 0.1;
 const SAME_ROW_ANGLE_DEG = 10;
@@ -42,7 +44,8 @@ const CERTAINTY_RANK = { low: 0, medium: 1, high: 2 };
  *   certainty: string,
  *   cut_off: boolean,
  * }} Suggestion
- * @typedef {{ crop: number, row: CropRow, quad: Quad }} Item
+ * @typedef {{ crop: number, row: CropRow, quad: Quad, crops?: number[],
+ *   perGrave?: number[] }} Item
  */
 
 const dist = (p, q) => Math.hypot(q[0] - p[0], q[1] - p[1]);
@@ -190,7 +193,19 @@ function collinear(a, b) {
  * @param {Item} a @param {Item} b
  */
 function sameRow(a, b) {
-  if (a.crop === b.crop) return false;
+  const seen = new Set(a.crops ?? [a.crop]);
+  if ((b.crops ?? [b.crop]).some((n) => seen.has(n))) return false;
+  // A short cut-off piece may be wider than long, so its tilt says nothing: a piece that lies
+  // almost wholly inside another sighting is part of it.
+  const small = areaOf(a.quad) <= areaOf(b.quad) ? a : b;
+  const large = small === a ? b : a;
+  if (
+    small.row.cut_off &&
+    areaOf(small.quad) < areaOf(large.quad) / 2 &&
+    intersectionArea(a.quad, b.quad) >= INSIDE_SHARE * areaOf(small.quad)
+  ) {
+    return true;
+  }
   if (angleGap(angleOfQuad(a.quad), angleOfQuad(b.quad)) > SAME_ROW_ANGLE_DEG) return false;
   const bothCutOff = a.row.cut_off && b.row.cut_off;
   const share = intersectionArea(a.quad, b.quad) / Math.min(areaOf(a.quad), areaOf(b.quad));
@@ -208,8 +223,9 @@ function sameRow(a, b) {
 function better(a, b) {
   const winner = pickBetter(a, b);
   const other = winner === a ? b : a;
-  if (winner.row.label !== null || other.row.label === null) return winner;
-  return { ...winner, row: { ...winner.row, label: other.row.label } };
+  const crops = [...(a.crops ?? [a.crop]), ...(b.crops ?? [b.crop])];
+  if (winner.row.label !== null || other.row.label === null) return { ...winner, crops };
+  return { ...winner, crops, row: { ...winner.row, label: other.row.label } };
 }
 
 /** @param {Item} a @param {Item} b */
@@ -220,11 +236,36 @@ function pickBetter(a, b) {
   return areaOf(b.quad) > areaOf(a.quad) ? b : a;
 }
 
+/** Length of a row: the mean of its two long sides. */
+function lengthOfQuad(quad) {
+  const pair = longPair(quad);
+  return (dist(quad[pair], quad[pair + 1]) + dist(quad[pair + 2], quad[(pair + 3) % 4])) / 2;
+}
+
+/** The pixels one grave takes in each sighting of a row that has a count. */
+function perGraveOf(item) {
+  if (item.perGrave) return item.perGrave;
+  return item.row.graves ? [lengthOfQuad(item.quad) / item.row.graves] : [];
+}
+
+/**
+ * The count of a joined row, from the printed numbers its pieces saw: null when they are
+ * unknown, or when the count does not fit the joined length.
+ */
+function countFromNumbers(low, high, length, perGrave) {
+  if (low === null || high === null) return null;
+  const count = high - low + 1;
+  if (count < 1 || count > 200) return null;
+  if (perGrave.length === 0) return count;
+  const expected = length / (perGrave.reduce((sum, v) => sum + v, 0) / perGrave.length);
+  return Math.abs(count - expected) <= Math.max(2, expected * 0.2) ? count : null;
+}
+
 /**
  * Joins two cut-off sightings of one row into one row that is still cut off. The joined quad
  * keeps the far end edge of each piece as it is, so it follows the lean of both pieces: its
  * two ends are the end edges of the outer pieces, and its long sides join their outer corners.
- * Its count is unknown, so it is null.
+ * Its count comes from the printed numbers when they fit the length, else it is null.
  *
  * @param {Item} a @param {Item} b
  * @returns {Item}
@@ -255,16 +296,21 @@ function join(a, b) {
     CERTAINTY_RANK[a.row.certainty] <= CERTAINTY_RANK[b.row.certainty]
       ? a.row.certainty
       : b.row.certainty;
+  const low = lows.length > 0 ? Math.min(...lows) : null;
+  const high = highs.length > 0 ? Math.max(...highs) : null;
+  const perGrave = [...perGraveOf(a), ...perGraveOf(b)];
   return {
     crop: a.crop,
+    crops: [...(a.crops ?? [a.crop]), ...(b.crops ?? [b.crop])],
+    perGrave,
     quad: /** @type {Quad} */ (quad.map((p) => [p[0], p[1]])),
     row: {
       ...a.row,
       corners: quad.map((p) => [p[0], p[1]]),
-      graves: null,
+      graves: countFromNumbers(low, high, lengthOfQuad(quad), perGrave),
       label: a.row.label ?? b.row.label,
-      number_low: lows.length > 0 ? Math.min(...lows) : null,
-      number_high: highs.length > 0 ? Math.max(...highs) : null,
+      number_low: low,
+      number_high: high,
       first_grave: a.row.first_grave === b.row.first_grave ? a.row.first_grave : 'unknown',
       certainty,
       cut_off: true,
@@ -301,14 +347,15 @@ export function mergeCropResults(results) {
   const kept = [];
   results.forEach((result, index) => {
     for (const row of result.rows) {
-      const item = toBackground(row, result.crop, index);
-      const at = kept.findIndex((other) => sameRow(other, item));
-      if (at === -1) {
-        kept.push(item);
-        continue;
+      let item = toBackground(row, result.crop, index);
+      // A piece can bridge two that did not touch each other, so go on until nothing fits.
+      for (;;) {
+        const at = kept.findIndex((other) => sameRow(other, item));
+        if (at === -1) break;
+        const [other] = kept.splice(at, 1);
+        item = other.row.cut_off && item.row.cut_off ? join(other, item) : better(other, item);
       }
-      const other = kept[at];
-      kept[at] = other.row.cut_off && item.row.cut_off ? join(other, item) : better(other, item);
+      kept.push(item);
     }
   });
 

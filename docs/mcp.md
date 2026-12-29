@@ -86,16 +86,18 @@ A right removed at the issuer keeps working until the access token ends.
 | Tool                  | Arguments                                        | Result                                                       |
 | --------------------- | ------------------------------------------------ | ------------------------------------------------------------ |
 | `mapping_list_areas`  | optional `tenant`, `graveyard`                   | graveyards you may map; or sections, background, running run |
-| `mapping_start_run`   | `tenant`, `graveyard`, `section`                 | run id, number of images, instructions                       |
-| `mapping_get_image`   | `tenant`, `graveyard`, `run_id`, `image`         | the image (at most 90 000 bytes) and its known rows          |
+| `mapping_start_run`   | `tenant`, `graveyard`, `section`                 | run id, number of images, instructions, numbered overview    |
+| `mapping_get_image`   | `tenant`, `graveyard`, `run_id`, `image`         | the image and its known rows; without `image`, the overview  |
 | `mapping_submit_rows` | `tenant`, `graveyard`, `run_id`, `image`, `rows` | rows kept and dropped, next image, editor link when finished |
 | `mapping_run_status`  | `tenant`, `graveyard`, `run_id`                  | progress and instructions                                    |
 | `mapping_cancel_run`  | `tenant`, `graveyard`, `run_id`                  | end state; suggestions found stay                            |
 
 A run belongs to the `sub` that started it: nobody else can read or change it
 over MCP, and an agent's runs are separate from its owner's. A run uses the first
-background of the saved working copy, images of at most 1092 px and at most 60
-images, and lasts 24 hours. The mapping tools are listed to a caller without a
+background of the saved working copy and lasts 24 hours. The section is cut into
+images of at most 640 px that share 220 px, at most 150 of them, each at most
+90 000 bytes. What is more than 60 px outside the section is white, and images that
+show nothing of it are left out. The mapping tools are listed to a caller without a
 token, so that a gateway can index them, and to a caller who may map somewhere.
 
 Unlike the search, mapping stores the person's `sub`: as `created_by` of the run

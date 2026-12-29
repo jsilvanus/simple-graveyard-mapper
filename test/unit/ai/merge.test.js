@@ -213,3 +213,75 @@ describe('mergeCropResults', () => {
     assert.ok(merged[1].corners[0][0] < merged[2].corners[0][0]);
   });
 });
+
+describe('mergeCropResults with small images', () => {
+  // A row of 40 graves, 1100 px long, seen in three images of 640 px that share 220 px.
+  const crops = [
+    { x: 0, y: 0 },
+    { x: 420, y: 0 },
+    { x: 840, y: 0 },
+  ];
+  const piece = (from, to, deg = 8) => {
+    const at = strip(20, 100, 1100, 70, deg);
+    const lerp = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+    const [f, t] = [from / 1100, to / 1100];
+    return [
+      lerp(at[0], at[1], f),
+      lerp(at[0], at[1], t),
+      lerp(at[3], at[2], t),
+      lerp(at[3], at[2], f),
+    ];
+  };
+  const part = (crop, from, to, low, high) =>
+    seen(piece(from, to), crop, {
+      cut_off: true,
+      graves: high - low + 1,
+      label: '13',
+      number_low: low,
+      number_high: high,
+    });
+
+  it('joins the three parts into one row with its count', () => {
+    const rows = mergeCropResults([
+      sight(crops[0], [part(crops[0], 0, 620, 1, 22)]),
+      sight(crops[1], [part(crops[1], 401, 1040, 16, 37)]),
+      sight(crops[2], [part(crops[2], 820, 1100, 31, 40)]),
+    ]);
+    assert.equal(rows.length, 1);
+    assert.equal(rows[0].graves, 40);
+    nearCorners(rows[0].corners, piece(0, 1100), 0.6);
+  });
+
+  it('joins the outer parts through the middle one, whatever order the images are in', () => {
+    const rows = mergeCropResults([
+      sight(crops[0], [part(crops[0], 0, 620, 1, 22)]),
+      sight(crops[2], [part(crops[2], 820, 1100, 31, 40)]),
+      sight(crops[1], [part(crops[1], 401, 1040, 16, 37)]),
+    ]);
+    assert.equal(rows.length, 1);
+  });
+
+  it('leaves the count empty when the numbers do not fit the length', () => {
+    const rows = mergeCropResults([
+      sight(crops[0], [part(crops[0], 0, 620, 1, 22)]),
+      sight(crops[1], [{ ...part(crops[1], 401, 1040, 16, 37), number_high: 190 }]),
+    ]);
+    assert.equal(rows[0].graves, null);
+  });
+
+  it('takes a short piece, wider than long, into the row that holds it', () => {
+    const rows = mergeCropResults([
+      sight(crops[0], [seen(piece(0, 620), crops[0], { cut_off: true })]),
+      sight(crops[1], [seen(piece(560, 615), crops[1], { cut_off: true })]),
+    ]);
+    assert.equal(rows.length, 1);
+  });
+
+  it('keeps two rows that share a long side apart', () => {
+    const rows = mergeCropResults([
+      sight(crops[0], [seen(strip(20, 100, 500, 70, 0), crops[0])]),
+      sight(crops[1], [seen(strip(20, 170, 500, 70, 0), crops[1])]),
+    ]);
+    assert.equal(rows.length, 2);
+  });
+});
