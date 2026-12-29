@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.44.13
+
+- Zoomed AI review, last items: Accept and Reject act on the row picked in an overlapping crop (a row in two crops is drawn in both). After a decision the highlighted row, its handles and its grave lines are those of the row shown next. Grave divisions follow the chosen ends of the row, not only the longer sides. e2e: a row in two overlapping crops.
+
 ## 0.44.12
 
 - Zoomed AI review, second Opus review: a press on a corner starts the drag in the editor (as a map handle does), so a re-measure that finishes before the first move cannot move another corner. A dragged row is drawn only from its item, so its shape follows the item's order. Removed the unused nearest-corner helper.
