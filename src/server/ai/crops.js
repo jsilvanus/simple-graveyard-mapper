@@ -274,10 +274,26 @@ export async function renderCrop({ source, crop, clip, storage, tiles = createTi
 
   if (clip?.length) await whiteOutside(gray, crop, clip);
 
+  // A scaled crop is sent smaller: width * scale by height * scale. Corners sent back are
+  // divided by the same scale before they are stored.
+  const scale = crop.scale ?? 1;
+  let out = gray;
+  let outW = width;
+  let outH = height;
+  if (scale !== 1) {
+    outW = Math.max(1, Math.round(width * scale));
+    outH = Math.max(1, Math.round(height * scale));
+    out = await sharp(gray, { raw: { width, height, channels: 1 } })
+      .resize(outW, outH, { kernel: 'lanczos3' })
+      .toColourspace('b-w')
+      .raw()
+      .toBuffer();
+  }
+
   // b-w keeps the PNG greyscale (colour type 0); a 1-channel input alone is written as RGB.
-  const png = await sharp(gray, { raw: { width, height, channels: 1 } })
+  const png = await sharp(out, { raw: { width: outW, height: outH, channels: 1 } })
     .toColourspace('b-w')
     .png()
     .toBuffer();
-  return { png, gray, width, height, blank: isBlank(gray) };
+  return { png, gray: out, width: outW, height: outH, blank: isBlank(out), scale };
 }
