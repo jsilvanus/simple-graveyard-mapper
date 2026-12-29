@@ -156,6 +156,8 @@ export async function storeCropAnswer(
  *   via?: string,
  *   byAgent?: boolean,
  *   maxCrops?: number,
+ *   clip?: number[][][],
+ *   keepCrop?: (crop: { x: number, y: number, width: number, height: number }) => boolean,
  * }} input
  * @returns {Promise<{ row: any }>}
  */
@@ -172,16 +174,18 @@ export async function createAgentRun(client, input) {
     cropOverlapPx: input.cropOverlapPx,
     prices: input.prices,
   });
-  if (plan.crops.length > maxCrops) {
+  // A run of one section leaves out the images that show nothing of it.
+  const planned = input.keepCrop ? plan.crops.filter(input.keepCrop) : plan.crops;
+  if (planned.length > maxCrops) {
     throw new HttpError(422, 'The area has too many crops for one agent run', {
       details: {
         reason: 'too_many_crops',
-        crops: plan.crops.length,
+        crops: planned.length,
         max_crops: maxCrops,
       },
     });
   }
-  const crops = plan.crops.map(({ x, y, width, height }) => ({ x, y, width, height }));
+  const crops = planned.map(({ x, y, width, height }) => ({ x, y, width, height }));
   let inserted;
   try {
     inserted = await client.query(
@@ -200,7 +204,8 @@ export async function createAgentRun(client, input) {
         actorSub,
         source.kind,
         source.id,
-        JSON.stringify(plan.rect),
+        // The section's outlines travel with the area, to hide what is outside them.
+        JSON.stringify(input.clip ? { ...plan.rect, clip: input.clip } : plan.rect),
         PROMPT_VERSION,
         input.cropPx,
         input.cropOverlapPx,

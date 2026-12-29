@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.37.0
+
+- **Map images the AI can work from** (MCP): a mapping run is now cut into images of 640 px instead of 1092 px, with everything outside the section left white, and starts with an overview that numbers them. Before, a dense image could not be fitted into the tool result and was refused as "too detailed". A long row seen in several images comes out as one row, with its count from the printed grave numbers. No migration, no new settings.
+
 ## 0.36.0
 
 - **Import brings the background**: the import dialog has a choice for the vector data and one for the background, each with "don't import". A `.sigma` with background tiles is stored like an upload under "Taustakuvat" (same limits) and added to the map, or replaces the background when that is chosen. A part the file does not hold is shown as missing. Importing the drawing never changes the background, also with "Tuore". The former background choice had no effect.
