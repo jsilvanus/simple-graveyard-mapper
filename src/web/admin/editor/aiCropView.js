@@ -10,7 +10,7 @@
 import { h } from './aiAgentView.js';
 import { t } from '../../shared/i18n/index.js';
 import { markCropDuplicates } from '../core/aiSuggestions.js';
-import { bgToCrop, cropToBg } from './cornerSpace.js';
+import { bgToCrop, cropToBg, nearestCorner } from './cornerSpace.js';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
@@ -137,6 +137,7 @@ export function openCropView(deps) {
   );
 
   function close() {
+    cancelCornerDrag();
     deps.onClose();
   }
 
@@ -288,6 +289,13 @@ export function openCropView(deps) {
       const pick = () => {
         picked = index;
         paintRows();
+        // Accept, reject and the start act on the row the decision label names: the picked one.
+        const clicked = itemForRow(crop, crop.rows[index]);
+        const at = clicked ? waiting().indexOf(clicked) : -1;
+        if (at >= 0) {
+          rowPick = at;
+          paintDecide();
+        }
         const dup = crop.rows[index].dup;
         const others = dup
           ? dup.with
@@ -335,6 +343,7 @@ export function openCropView(deps) {
         dot.addEventListener('pointermove', (e) => moveCornerDrag(e, svg, crop));
         dot.addEventListener('pointerup', (e) => endCornerDrag(e, crop, 'end'));
         dot.addEventListener('pointercancel', (e) => endCornerDrag(e, crop, 'cancel'));
+        dot.addEventListener('lostpointercapture', (e) => endCornerDrag(e, crop, 'cancel'));
         group.append(dot);
       });
       svg.append(group);
@@ -414,11 +423,20 @@ export function openCropView(deps) {
     }
     e.preventDefault();
     e.currentTarget.setPointerCapture?.(e.pointerId);
+    // The item's own corner nearest to this handle: the item's order can differ from the crop's.
+    const itemCorner = nearestCorner(
+      review.cornersBg(item),
+      cropToBg(crop, {
+        x: crop.rows[index].corners[corner][0],
+        y: crop.rows[index].corners[corner][1],
+      }),
+    );
     cornerDrag = {
       id: e.pointerId,
       index,
       corner,
       item,
+      itemCorner,
       points: crop.rows[index].corners.map(([x, y]) => [x, y]),
     };
   }
@@ -435,7 +453,7 @@ export function openCropView(deps) {
     const dot = handleGroups[cornerDrag.index].children[cornerDrag.corner];
     dot.setAttribute('cx', p.x);
     dot.setAttribute('cy', p.y);
-    review.moveCorner(cornerDrag.item, cornerDrag.corner, cropToBg(crop, p), 'move');
+    review.moveCorner(cornerDrag.item, cornerDrag.itemCorner, cropToBg(crop, p), 'move');
   }
 
   function endCornerDrag(e, crop, phase) {
@@ -443,7 +461,15 @@ export function openCropView(deps) {
     const drag = cornerDrag;
     cornerDrag = null;
     const [x, y] = drag.points[drag.corner];
-    review.moveCorner(drag.item, drag.corner, cropToBg(crop, { x, y }), phase);
+    review.moveCorner(drag.item, drag.itemCorner, cropToBg(crop, { x, y }), phase);
+  }
+
+  /** Ends a drag in progress as cancelled: the item's corners come back, as with a map handle. */
+  function cancelCornerDrag() {
+    if (!cornerDrag) return;
+    const drag = cornerDrag;
+    cornerDrag = null;
+    review?.moveCorner?.(drag.item, drag.itemCorner, null, 'cancel');
   }
 
   /** Marks the picked row in place: no polygon is rebuilt, so focus stays where it is. */
@@ -466,6 +492,7 @@ export function openCropView(deps) {
 
   async function select(i, keepPick = false) {
     if (i < 0 || i >= crops.length) return;
+    cancelCornerDrag();
     current = i;
     picked = null;
     if (!keepPick) info.textContent = '';

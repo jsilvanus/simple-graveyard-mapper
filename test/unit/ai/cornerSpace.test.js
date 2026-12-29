@@ -55,3 +55,19 @@ describe('corner spaces round-trip', () => {
     assert.equal(bgToCrop(FIND, { x: bgX, y: FIND.y }).x, (bgX - FIND.x) * FIND.scale);
   });
 });
+
+import { nearestCorner } from '../../../src/web/admin/editor/cornerSpace.js';
+
+describe('a handle finds its item corner by position', () => {
+  it('a row measured into another order: the handle on (40,60) moves the item corner at (40,60)', () => {
+    // The item after measuring with first grave on the right: p0 moved, so the order is rotated.
+    const item = [
+      { x: 20, y: 50 },
+      { x: 40, y: 220 },
+      { x: 40, y: 60 },
+      { x: 960, y: 60 },
+    ];
+    assert.equal(nearestCorner(item, { x: 40, y: 60 }), 2);
+    assert.equal(nearestCorner(item, { x: 960, y: 220 }), 3);
+  });
+});

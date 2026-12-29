@@ -313,3 +313,27 @@ describe('find images cover the section', () => {
     }
   });
 });
+
+describe('the check stage reports when its cells do not fit the budget', () => {
+  it('more uncovered cells than images left: budgetHit is set', () => {
+    // Twenty ink cells, far apart, none covered by the five read images; ten images allowed.
+    const picture = { width: 60000, height: 20000 };
+    const inkCells = Array.from({ length: 20 }, (_, k) => ({
+      x: 1000 + k * 2000,
+      y: 1000,
+      n: 40,
+    }));
+    const crops = Array.from({ length: 5 }, (_, k) => ({
+      x: 100000 + k,
+      y: 100000 + k,
+      width: 10,
+      height: 10,
+      scale: 1,
+      kind: 'read',
+    }));
+    const out = nextCrops({ picture, crops, inkCells, maxCrops: 10, stage: 'read', rows: [] });
+    assert.equal(out.stage, 'check');
+    assert.equal(out.add.length, 5);
+    assert.equal(out.budgetHit, true);
+  });
+});

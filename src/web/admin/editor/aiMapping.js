@@ -14,7 +14,7 @@ import { findRowCorners } from '../core/cornerFinder.js';
 import { knownRowsIn } from '../core/aiKnownRows.js';
 import { agentPanelNodes, copyText, h } from './aiAgentView.js';
 import { openCropView } from './aiCropView.js';
-import { bgToMap, graveLinesOf } from './cornerSpace.js';
+import { bgToMap, graveLinesOf, mapToBg } from './cornerSpace.js';
 import { getPoints } from '../core/editOps.js';
 import { sectionAt } from '../core/lineOps.js';
 import {
@@ -1431,6 +1431,8 @@ export function createAiMapping(deps) {
         reject: (it) => rejectItem(it),
         // A corner dragged in the zoomed review: the same drag as a map handle, from background px.
         moveCorner: (it, index, bg, phase) => moveCornerFromZoom(it, index, bg, phase),
+        // The item's corners in background px, so a handle can find the corner it moves.
+        cornersBg: (it) => (it.corners ?? []).map((p) => mapToBg(it.geo ?? geoOf(it), p)),
         // The side the first grave is on, and changing it: the row is measured again on that side.
         firstGrave: (it) => it.firstGrave ?? null,
         // The grave divisions of a row, as segments in background px: one per grave edge, cut at the

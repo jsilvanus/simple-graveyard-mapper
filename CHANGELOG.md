@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.44.9
+
+- Review fixes for the zoomed AI review: a corner handle moves the item's corner nearest to it, not the crop's index (a measured row can have its corners in another order). A drag stops as cancelled when the row, the crop or the view changes, or pointer capture is lost. Accept, reject and the start act on the row that was clicked. Grave divisions run across the row even when the start is unknown. The check stage reports when its cells do not fit the budget, so an unfinished run is marked incomplete.
+
 ## 0.44.8
 
 - Test fix (graves-missing e2e): the check that the commit button is still disabled after "Säilytä kaikki" ran before the server had answered, and failed when the answer was quick. The test now waits for the decision response, then checks the enabled state (keep-all decides every missing grave). No change in the app.
