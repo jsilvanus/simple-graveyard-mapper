@@ -268,6 +268,35 @@ describe('AI mapping API', () => {
       assert.equal(run.estimated_usd, EXPECTED_ONE_CROP_USD);
     });
 
+    it('shows a run per crop: the crop plan, the rows of each crop, and the crop image', async () => {
+      const started = await call('POST', `${base()}/runs`, cookies.mapper, {
+        ...area(),
+        confirmed_usd: EXPECTED_ONE_CROP_USD,
+      });
+      assert.equal(started.status, 201);
+      const runId = started.body.run.id;
+      await waitForRun(runId);
+
+      const list = await call('GET', `${base()}/runs/${runId}/crops`, cookies.mapper);
+      assert.equal(list.status, 200);
+      assert.equal(list.body.status, 'done');
+      assert.equal(list.body.crops.length, 1);
+      const [crop] = list.body.crops;
+      assert.equal(crop.n, 0);
+      assert.equal(crop.state, 'rows');
+      assert.equal(crop.rows.length, 1);
+      assert.deepEqual(crop.rows[0].corners, ROW.corners);
+
+      const image = await fetch(`${app.base}${base()}/runs/${runId}/crops/0/image`, {
+        headers: { cookie: cookies.mapper },
+      });
+      assert.equal(image.status, 200);
+      assert.match(image.headers.get('content-type') ?? '', /image\/png/);
+
+      const missing = await call('GET', `${base()}/runs/${runId}/crops/9/image`, cookies.mapper);
+      assert.equal(missing.status, 404);
+    });
+
     it('keeps the working map byte-identical across a run', async () => {
       const mapPath = `${base().replace('/ai-mapping', '')}/map/working`;
       const before = await call('GET', mapPath, cookies.mapper);

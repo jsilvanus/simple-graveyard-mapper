@@ -6,13 +6,14 @@
  */
 
 import { bgRectOf } from '../../shared/aiRect.js';
-import { api, ApiError } from '../api.js';
+import { api, apiBlob, ApiError } from '../api.js';
 import { t, formatDateTime } from '../../shared/i18n/index.js';
 import { walkElements } from '../../../shared/svg/xml.js';
 import { pointInPolygon } from '../../../shared/svg/geometry.js';
 import { findRowCorners } from '../core/cornerFinder.js';
 import { knownRowsIn } from '../core/aiKnownRows.js';
 import { agentPanelNodes, copyText, h } from './aiAgentView.js';
+import { openCropView } from './aiCropView.js';
 import { getPoints } from '../core/editOps.js';
 import { sectionAt } from '../core/lineOps.js';
 import {
@@ -141,6 +142,8 @@ export function createAiMapping(deps) {
   let estimate = null;
   /** The run this tab is following: the server's run object, with its `source`. */
   let run = null;
+  /** The open zoomed review, if any. */
+  let zoom = null;
   /** A run another person started on this map. Shown only when the panel is opened. */
   let otherRunId = null;
   let items = [];
@@ -636,6 +639,18 @@ export function createAiMapping(deps) {
         }),
       ]),
     );
+    if (run?.id) {
+      out.push(
+        h('div', { class: 'ai-actions' }, [
+          h('button', {
+            type: 'button',
+            'data-focus-key': 'zoom',
+            text: t('aiZoomButton'),
+            on: { click: () => openZoom() },
+          }),
+        ]),
+      );
+    }
     out.push(
       h(
         'ol',
@@ -1271,6 +1286,29 @@ export function createAiMapping(deps) {
    * the label starts with (the number allocateLineNumber gives a new row). Two suggestions with
    * the same label and section also take it from each other.
    */
+  /** Opens the zoomed review of the current run, over the page, apart from the map. */
+  function openZoom() {
+    const id = run?.id;
+    if (!id) return;
+    closeZoom();
+    const base = `${apiBase}/runs/${encodeURIComponent(id)}`;
+    const view = openCropView({
+      list: () => api(`${base}/crops`),
+      image: (n, signal) => apiBlob(`${base}/crops/${n}/image`, { signal }),
+      onClose: () => closeZoom(),
+    });
+    zoom = view;
+    document.body.append(view.node);
+    view.node.querySelector('button')?.focus();
+  }
+
+  function closeZoom() {
+    if (!zoom) return;
+    zoom.destroy();
+    zoom.node.remove();
+    zoom = null;
+  }
+
   function labelTaken(it) {
     const label = String(it.label ?? '').trim();
     if (!label || !it.section) return false;
@@ -1576,6 +1614,7 @@ export function createAiMapping(deps) {
 
   function destroy() {
     destroyed = true;
+    closeZoom();
     stopPolling();
     document.removeEventListener('visibilitychange', onVisibilityChange);
     handleDrag = null;

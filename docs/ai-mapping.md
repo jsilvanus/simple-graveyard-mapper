@@ -182,6 +182,15 @@ connector. The admin gets one text and gives it to the agent.
 The agent's text is made by `src/server/ai/agentInstructions.js`; its rules are the
 same as the API prompt's (`SHARED_RULES` in `src/server/ai/prompt.js`).
 
+### Zoomed review
+
+"Tarkastele suurennettuna" (Zoomed review) in the suggestions panel opens the run crop by
+crop, apart from the map. The list `GET .../ai-mapping/runs/:id/crops` gives each crop's place in
+the background, its state (`rows`, `none` or `open`: not read yet, or failed) and its rows in
+the crop's own pixels. `GET .../runs/:id/crops/:n/image` gives the crop as the model saw it
+(PNG, or `204` for a blank crop). Server runs do not store their crop plan: it is planned again
+from the run's area and crop settings, as the runner planned it. Nothing here changes the map.
+
 ## Over MCP
 
 A signed-in mapper can run the same job from an AI app connected to Sigma's MCP

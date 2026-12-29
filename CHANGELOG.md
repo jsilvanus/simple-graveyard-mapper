@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.38.0
+
+- **Zoomed review of an AI run**: "Tarkastele suurennettuna" in the suggestions panel opens a view apart from the map. It lists the crops of the run in order, with what the model found in each (rows, none, or not read), and draws each crop's rows over its image, so the rows can be checked against the imagery crop by crop. Tapping a row selects it. It works on a phone. Accepting and editing stay in the suggestion list. Runs started before this version show the crops too, since their crops are planned again from the stored area. No migration, no new settings.
+
 ## 0.37.0
 
 - **Map images the AI can work from** (MCP): a mapping run is now cut into images of 640 px instead of 1092 px, with everything outside the section left white, and starts with an overview that numbers them. Before, a dense image could not be fitted into the tool result and was refused as "too detailed". A long row seen in several images comes out as one row, with its count from the printed grave numbers. No migration, no new settings.
