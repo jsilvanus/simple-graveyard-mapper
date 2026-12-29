@@ -1287,10 +1287,14 @@ test.describe.serial('editor: AI grave mapping by Claude Code (agent)', () => {
  * as two crops of the same row can give. Both must stay in the list, marked; none is dropped.
  */
 const DUP_A = { ...GOOD, id: 'd1' };
+// A few px off GOOD: with a larger shift the row is no longer read cleanly from rowImage(), gets a
+// check reason, and is never "clear" in the reject test. Its own label, so label_taken does not
+// keep it out of "accept clear" by itself.
 const DUP_B = {
   ...GOOD,
   id: 'd2',
   corners: rectCorners(44, 62, 956, 222),
+  label: '91',
 };
 const PHONE = { width: 390, height: 844 };
 
