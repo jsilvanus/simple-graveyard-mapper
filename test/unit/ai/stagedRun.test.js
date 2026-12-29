@@ -180,14 +180,30 @@ describe('staged run, scripted client', () => {
       out.crops.some((c) => c.kind === 'find'),
       'the run began with find images',
     );
-    // The 2400 px row cannot fit in one read image, so it needs a wider read or a join.
+    // The 2400 px row is the long one. It must come back whole: one row, four corners,
+    // not joined from pieces and not flagged as cut.
+    const long = TRUTH.find(([, , len]) => len === 2400);
+    const [lx, ly] = [long[0], long[1]];
+    const got = out.suggestions.filter(({ corners }) => {
+      const [cx, cy] = centreOf(corners);
+      return Math.abs(cx - (lx + 1200)) < 40 && Math.abs(cy - (ly + 30)) < 40;
+    });
+    assert.equal(got.length, 1, 'the long row is returned once');
+    const xsOf = got[0].corners.map((p) => p.x ?? p[0]);
+    assert.ok(Math.abs(Math.min(...xsOf) - lx) < 10, 'its left end is where it is on the picture');
     assert.ok(
-      out.crops.some((c) => c.kind === 'read' || c.kind === 'wider' || c.kind === 'check'),
-      'a long row is read in the later stages',
+      Math.abs(Math.max(...xsOf) - (lx + 2400)) < 10,
+      'its right end is where it is on the picture',
     );
+    assert.notEqual(got[0].parts, true, 'the long row is not joined from pieces');
+    assert.equal(got[0].cut_off ?? false, false, 'the long row is not flagged as cut');
+    // And a wider image was made for it, since no single read image can hold it.
+    const wider = out.crops.filter((c) => c.kind === 'wider' || c.kind === 'read');
     assert.ok(
-      out.suggestions.every((r) => r.parts !== true || r.corners.length === 4),
-      'a row read in parts keeps its four corners',
+      wider.some(
+        (c) => c.x <= lx && c.x + c.width >= lx + 2400 && c.y <= ly && c.y + c.height >= ly + 60,
+      ),
+      'an image holds the whole long row',
     );
   });
 

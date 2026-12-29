@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.44.1
+
+- Staged MCP runs: a row's wider image grows only a side the row reaches (the same test as a cut), so rounding no longer shrinks a crop. Rows are matched across the row, so a tilted neighbour keeps its own count. The check stage stops at the images left. An older finished run refuses a new answer. The review shows staged runs at phone width (e2e).
+
 ## 0.44.0
 
 - AI review view for staged runs: find crops show how many marks they have, and their rough marks are not drawn as rows; a row the model cut at an image edge is dotted and says so; a row read in parts is marked in the suggestion list. Round limits are kept per row, which also fixes a NaN key that shared one counter in 0.43.3. A wider image is never requested twice.

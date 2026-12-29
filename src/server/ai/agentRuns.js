@@ -99,6 +99,8 @@ export async function storeCropAnswer(
   if (run.plan_state) {
     return storeStagedAnswer(client, { tenantId, graveyardId, graveyardSlug, run, n, rows });
   }
+  // An older run that is finished takes no more answers; a retry must not finish it again.
+  if (run.status === 'done') throw new HttpError(409, 'The run is finished');
   const answers = { ...run.crop_results, [String(n)]: rows };
   const results = [];
   run.crops.forEach((crop, i) => {
