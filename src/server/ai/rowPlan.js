@@ -363,7 +363,9 @@ export function nextCrops(state) {
   }
   if (state.stage === 'check') {
     const add = [];
-    const roundsByRow = { ...(state.roundsByRow ?? {}) };
+    const records = Array.isArray(state.roundsByRow)
+      ? state.roundsByRow.map((r) => ({ ...r }))
+      : [];
     const images = state.crops.filter((c) => c.kind === 'read' || c.kind === 'wider');
     for (const row of state.rows ?? []) {
       const box = boxOf(row.corners);
@@ -371,33 +373,54 @@ export function nextCrops(state) {
       if (near.length === 0) continue;
       const whole = near.some((c) => boxInside(box, c) && !isCut(row, c, picture));
       if (whole) continue;
-      const key = rowKey(row);
-      if ((roundsByRow[key] ?? 0) >= WIDER_MAX_ROUNDS) continue;
+      const record = matchRecord(records, row);
+      if (record.n >= WIDER_MAX_ROUNDS) continue;
       const best = near.reduce((a, b) => (overlapArea(box, b) > overlapArea(box, a) ? b : a));
       const wide = widerCrop(row, best, picture);
       if (!wide) continue;
       add.push({ ...wide, kind: 'wider' });
-      roundsByRow[key] = (roundsByRow[key] ?? 0) + 1;
+      record.n += 1;
     }
     const fresh = readCrops(state.targets ?? [], picture);
     const all = [...add, ...fresh];
-    if (all.length === 0) return finish('done', [], { roundsByRow });
-    return finish('check', all, { roundsByRow });
+    if (all.length === 0) return finish('done', [], { roundsByRow: records });
+    return finish('check', all, { roundsByRow: records });
   }
   return finish('done', []);
 }
 
 /**
- * A key for a row that does not change when rows are renumbered at a merge: its centre,
- * rounded to 100 px. Two rows whose centres fall in one 100 px cell share a count; a grave
- * row is far longer than that, so this is accurate enough for a limit of three rounds.
+ * Round counts are kept per row, not per id (ids renumber at a merge). A record is a row's
+ * centre and count. A row uses the nearest record whose centre is within half its short
+ * side (at least 30 px), so two neighbouring rows, which are further apart than that, keep
+ * their own counts, and a row that drifts a little after a wider read keeps its count.
+ * Returns the record for this row, adding one when none is near.
  */
-export function rowKey(row) {
-  const xs = row.corners.map((p) => p[0]);
-  const ys = row.corners.map((p) => p[1]);
+function matchRecord(records, row) {
+  const xs = row.corners.map((p) => p.x);
+  const ys = row.corners.map((p) => p.y);
   const cx = (Math.min(...xs) + Math.max(...xs)) / 2;
   const cy = (Math.min(...ys) + Math.max(...ys)) / 2;
-  return `${Math.round(cx / 100)},${Math.round(cy / 100)}`;
+  const short = Math.min(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys));
+  const tolerance = Math.max(30, short / 2);
+  let best = null;
+  let bestD = Infinity;
+  for (const r of records) {
+    const d = Math.hypot(r.x - cx, r.y - cy);
+    if (d <= tolerance && d < bestD) {
+      best = r;
+      bestD = d;
+    }
+  }
+  if (best) {
+    // Follow the row: the record moves to its latest centre.
+    best.x = cx;
+    best.y = cy;
+    return best;
+  }
+  const fresh = { x: cx, y: cy, n: 0 };
+  records.push(fresh);
+  return fresh;
 }
 
 function boxInside(box, crop) {
