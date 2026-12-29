@@ -637,10 +637,42 @@ export function createAiMapping(deps) {
     ].join(' · ');
   }
 
+  /**
+   * Selects the previous or next suggestion and frames it on the map. Cycles through the list, so
+   * the last one is followed by the first.
+   */
+  function stepItem(delta) {
+    if (items.length === 0) return;
+    const i = items.findIndex((x) => x.id === selectedId);
+    const n = items.length;
+    const next = items[i < 0 ? (delta > 0 ? 0 : n - 1) : (i + delta + n) % n];
+    select(next.id);
+    const b = boundsOf(next.corners);
+    deps.frame?.({ minX: b.x0, minY: b.y0, maxX: b.x1, maxY: b.y1 });
+  }
+
   function resultsView() {
     const sections = sectionList();
     const out = [h('p', { class: 'ai-summary', text: summaryText() })];
     if (items.length === 0) out.push(h('p', { text: t('aiResultsEmpty') }));
+    if (items.length > 0) {
+      out.push(
+        h('div', { class: 'ai-actions' }, [
+          h('button', {
+            type: 'button',
+            'data-focus-key': 'prev-item',
+            text: t('aiPrevItem'),
+            on: { click: () => stepItem(-1) },
+          }),
+          h('button', {
+            type: 'button',
+            'data-focus-key': 'next-item',
+            text: t('aiNextItem'),
+            on: { click: () => stepItem(1) },
+          }),
+        ]),
+      );
+    }
     out.push(
       h('div', { class: 'ai-actions' }, [
         h('button', {

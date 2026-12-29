@@ -1663,3 +1663,39 @@ test.describe.serial('editor: AI staged run, review at phone width', () => {
     await expectNoRawValues(page);
   });
 });
+
+test.describe.serial('editor: AI next and previous suggestion', () => {
+  test.beforeAll(async () => {
+    await resetDatabase();
+    await seedTenant();
+    await seedGraveyard();
+  });
+
+  test.afterAll(async () => {
+    await closeOwnerPool();
+  });
+
+  test('next and previous select the suggestions in turn, and the last one is followed by the first', async ({
+    page,
+  }) => {
+    await loginAs(page, 'dev-admin');
+    await publishFixture(page);
+    const second = { ...GOOD, id: 'n2', corners: rectCorners(40, 400, 960, 560) };
+    const state = { enabled: true, running: false, run: runOf({ suggestions: [GOOD, second] }) };
+    await fakeAi(page, state);
+    await page.goto(MAP);
+    await page.waitForSelector('[data-role="bg"]');
+    await runToResults(page);
+    const selected = () => page.locator('[data-ai-item].is-selected');
+    await page.getByRole('button', { name: 'Seuraava ehdotus', exact: true }).click();
+    await expect(items(page).nth(0)).toHaveClass(/is-selected/);
+    await page.getByRole('button', { name: 'Seuraava ehdotus', exact: true }).click();
+    await expect(items(page).nth(1)).toHaveClass(/is-selected/);
+    await page.getByRole('button', { name: 'Seuraava ehdotus', exact: true }).click();
+    await expect(items(page).nth(0)).toHaveClass(/is-selected/);
+    await expect(selected()).toHaveCount(1);
+    await page.getByRole('button', { name: 'Edellinen ehdotus', exact: true }).click();
+    await expect(items(page).nth(1)).toHaveClass(/is-selected/);
+    await expectNoRawValues(page);
+  });
+});

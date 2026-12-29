@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.44.6
+
+- The main editor's AI panel has next and previous suggestion buttons. Each selects the neighbouring suggestion and frames it on the map; the last is followed by the first.
+
 ## 0.44.5
 
 - The zoomed AI review draws the grave divisions of the picked row: one line per grave edge, placed by the widths of its graves. The divisions use only the ratios of the widths, and the row is read from its start-oriented corners.

@@ -910,6 +910,8 @@ export const strings = {
   aiSide_right: 'höger',
   aiSide_bottom: 'nederst',
   aiSide_unknown: 'okänd',
+  aiPrevItem: 'Föregående förslag',
+  aiNextItem: 'Nästa förslag',
   aiZoomRowCut: 'Läst i delar: raden når bildens kant',
   aiZoomCornerHandle: 'Hörnhandtag: dra hörnet',
   aiZoomCornerNoItem: 'Raden har inget kartobjekt i den här bilden, så hörnet kan inte flyttas här',

@@ -910,6 +910,8 @@ export const strings = {
   aiSide_right: 'oikea',
   aiSide_bottom: 'ala',
   aiSide_unknown: 'ei tiedossa',
+  aiPrevItem: 'Edellinen ehdotus',
+  aiNextItem: 'Seuraava ehdotus',
   aiZoomRowCut: 'Luettu osissa: rivi ulottuu kuvan reunaan',
   aiZoomCornerHandle: 'Hörnan kahva: vedä hörnan kohtaan',
   aiZoomCornerNoItem:
