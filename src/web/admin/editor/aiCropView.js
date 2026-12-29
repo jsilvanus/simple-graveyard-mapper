@@ -49,6 +49,36 @@ export function openCropView(deps) {
     text: t('aiZoomNext'),
     on: { click: () => select(current + 1) },
   });
+  // Decisions on the run's rows (the same as the list's), across all crops.
+  const review = deps.review ?? null;
+  let rowPick = -1;
+  const decideLabel = h('p', { class: 'ai-zoom-decide-label', 'aria-live': 'polite' });
+  const prevRow = h('button', {
+    type: 'button',
+    text: t('aiZoomPrevRow'),
+    on: { click: () => pickRow(rowPick - 1) },
+  });
+  const nextRow = h('button', {
+    type: 'button',
+    text: t('aiZoomNextRow'),
+    on: { click: () => pickRow(rowPick + 1) },
+  });
+  const acceptRow = h('button', {
+    type: 'button',
+    class: 'ai-zoom-accept',
+    text: t('aiAccept'),
+    on: { click: () => decide('accept') },
+  });
+  const rejectRow = h('button', {
+    type: 'button',
+    text: t('aiReject'),
+    on: { click: () => decide('reject') },
+  });
+  const decideBox = h('div', { class: 'ai-zoom-decide', hidden: !review }, [
+    decideLabel,
+    h('div', { class: 'ai-zoom-nav' }, [prevRow, nextRow]),
+    h('div', { class: 'ai-zoom-nav' }, [acceptRow, rejectRow]),
+  ]);
   const closeButton = h('button', {
     type: 'button',
     class: 'ai-zoom-close',
@@ -78,6 +108,7 @@ export function openCropView(deps) {
       h('p', { class: 'ai-zoom-hint', text: t('aiZoomHint') }),
       queue,
       picture,
+      decideBox,
       note,
       status,
       info,
@@ -87,6 +118,64 @@ export function openCropView(deps) {
 
   function close() {
     deps.onClose();
+  }
+
+  /** The crop whose area holds the row's centre, or -1 when no crop does. */
+  function cropOfItem(it) {
+    const c = review?.centre(it);
+    if (!c) return -1;
+    return crops.findIndex(
+      (k) => c.x >= k.x && c.x < k.x + k.width && c.y >= k.y && c.y < k.y + k.height,
+    );
+  }
+
+  /** The rows still waiting for a decision, in the order of their crops, then the list's. */
+  function waiting() {
+    if (!review) return [];
+    return review
+      .pending()
+      .map((it, i) => ({ it, i, c: cropOfItem(it) }))
+      .map((x) => ({ ...x, c: x.c === -1 ? Number.MAX_SAFE_INTEGER : x.c }))
+      .sort((a, b) => a.c - b.c || a.i - b.i)
+      .map((x) => x.it);
+  }
+
+  function paintDecide() {
+    if (!review) return;
+    const list = waiting();
+    const disabled = list.length === 0;
+    for (const b of [prevRow, nextRow, acceptRow, rejectRow]) b.disabled = disabled;
+    if (disabled) {
+      rowPick = -1;
+      decideLabel.textContent = t('aiZoomNoneLeft');
+      return;
+    }
+    rowPick = Math.min(Math.max(rowPick, 0), list.length - 1);
+    const it = list[rowPick];
+    decideLabel.textContent = t('aiZoomDecideLeft', {
+      n: list.length,
+      i: rowPick + 1,
+      label: String(it.label ?? '').trim() || '—',
+    });
+  }
+
+  /** Moves to the row at position i (wrapping) and shows the crop it is in. */
+  function pickRow(i) {
+    const list = waiting();
+    if (list.length === 0) return paintDecide();
+    rowPick = ((i % list.length) + list.length) % list.length;
+    const c = cropOfItem(list[rowPick]);
+    if (c !== -1 && c !== current) select(c);
+    paintDecide();
+  }
+
+  /** Accepts or rejects the row shown, through the list's own functions; the next row takes its place. */
+  function decide(kind) {
+    const it = waiting()[rowPick];
+    if (!it) return;
+    if (kind === 'accept') review.accept(it);
+    else review.reject(it);
+    paintDecide();
   }
 
   function stateText(crop) {
@@ -238,6 +327,7 @@ export function openCropView(deps) {
       // Start at the first crop that has rows, so the review opens on something to check.
       const first = crops.findIndex((c) => c.state === 'rows');
       await select(first === -1 ? 0 : first);
+      if (review) pickRow(0);
     } catch {
       if (!controller.signal.aborted) status.textContent = t('aiZoomLoadFailed');
     }
@@ -255,5 +345,5 @@ export function openCropView(deps) {
     start();
   });
 
-  return { node, destroy };
+  return { node, destroy, refresh: () => paintDecide() };
 }

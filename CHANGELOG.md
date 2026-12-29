@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.42.0
+
+- **Zoomed review decides too**: accept and reject a row in the zoomed view, with the same functions as the list, so the list, the map and the saved decisions follow. Previous and next row move across crops, wrap round, and show how many rows still wait for a decision. Rows are ordered by the crop their centre lies in. No migration, no new settings.
+
 ## 0.41.0
 
 - **Decisions survive a reload**: accepting, rejecting or accepting clear in the AI suggestions is saved with the run. After a reload a rejected row stays out. A row accepted earlier that is not on the map now (its draft was not saved) comes back as waiting. If a decision cannot be saved, the editor says so. Uses the run decisions API of 0.40.0. No migration beyond 025, no new settings.

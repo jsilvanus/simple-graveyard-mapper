@@ -216,6 +216,27 @@ async function fakeAi(page, state) {
     if (req.method() === 'GET' && path === `${AI}/runs/${RUN_ID}`) {
       return json({ run: runOf(state.run) });
     }
+    if (req.method() === 'GET' && path === `${AI}/runs/${RUN_ID}/crops`) {
+      // One crop over the whole area, holding the run's suggestions as its rows.
+      return json({
+        status: 'done',
+        stored: true,
+        crops: [
+          {
+            n: 0,
+            x: 0,
+            y: 0,
+            width: 1000,
+            height: 300,
+            state: 'rows',
+            rows: (state.run.suggestions ?? []).map((sug) => ({ corners: sug.corners })),
+          },
+        ],
+      });
+    }
+    if (req.method() === 'GET' && path === `${AI}/runs/${RUN_ID}/crops/0/image`) {
+      return route.fulfill({ status: 204, body: '' });
+    }
     if (req.method() === 'GET' && path === `${AI}/runs/${RUN_ID}/decisions`) {
       return json({ decisions: state.decisions ?? {} });
     }
@@ -1362,6 +1383,23 @@ test.describe.serial('editor: AI duplicate suggestions, phone width', () => {
     await expect(rowsOnMap(page)).toHaveCount(2);
     await expect(page.getByText('Rivi on jo kartalla, ehdotusta ei lisätty.')).toHaveCount(0);
     await shot(page, 'dup-phone-keep-both');
+  });
+
+  test('zoomed review: accept and reject there, the list and the map follow', async ({ page }) => {
+    await openDuplicates(page, [DUP_A, DUP_B]);
+    await page.getByRole('button', { name: 'Tarkastele suurennettuna', exact: true }).click();
+    const dialog = page.getByRole('dialog');
+    const label = dialog.locator('.ai-zoom-decide-label');
+    await expect(label).toContainText('2 odottaa päätöstä');
+    await shot(page, 'zoom-decide-phone');
+    await dialog.getByRole('button', { name: 'Hyväksy', exact: true }).click();
+    await expect(rowsOnMap(page)).toHaveCount(1);
+    await expect(items(page)).toHaveCount(1);
+    await expect(label).toContainText('1 odottaa päätöstä');
+    await dialog.getByRole('button', { name: 'Hylkää', exact: true }).click();
+    await expect(items(page)).toHaveCount(0);
+    await expect(label).toContainText('Ei rivejä');
+    await expect(rowsOnMap(page)).toHaveCount(1);
   });
 
   test('a rejected row stays out after a reload, because the decision is kept with the run', async ({
