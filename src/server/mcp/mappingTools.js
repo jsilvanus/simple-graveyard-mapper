@@ -24,13 +24,14 @@ import {
   withOwnAgentRun,
 } from '../ai/agentRuns.js';
 import { BackgroundMissingError, loadSource, renderCrop } from '../ai/crops.js';
+import { stagedSummary } from '../ai/stagedRun.js';
 import { MCP_INSTRUCTIONS } from '../ai/mcpInstructions.js';
 import { renderOverview } from '../ai/overview.js';
 import {
   encodeCropImage,
+  inkCellsOfSection,
   mappingAreas,
   mcpCropSize,
-  cropMeetsSection,
   MCP_MAX_CROPS,
   MCP_MAX_IMAGE_PX,
   sectionArea,
@@ -272,17 +273,40 @@ async function startRun(ctx, { tenant, graveyard, section }) {
   const open = await openGraveyard(ctx, tenant, graveyard);
   const tenantId = open.tenant.id;
   const expiresAt = new Date(Date.now() + AGENT_KEY_TTL_MS);
+  // The section and its background are read first. The ink is counted outside any
+  // transaction, and stored with the run, so no answer ever renders.
+  const area = await withTenant(ctx.pool, tenantId, async (client) => {
+    await requireAiSwitch(client, tenantId);
+    const found = await sectionArea(client, { graveyardId: open.graveyard.id, section });
+    if (found.problem === 'no_background') {
+      throw new MappingError(`This map has no background image.${ADD_BACKGROUND}`);
+    }
+    if (found.problem) {
+      throw new MappingError('There is no section with that label. See mapping_list_areas.');
+    }
+    const loaded = await loadSource(client, {
+      graveyardId: open.graveyard.id,
+      source: found.source,
+    });
+    return { ...found, loaded };
+  });
+  let inkCells;
+  try {
+    inkCells = await inkCellsOfSection({
+      source: area.loaded,
+      rect: area.rect,
+      clip: area.clip,
+      storage: ctx.storage,
+    });
+  } catch (err) {
+    // The run still starts; its images report the missing file as they always have.
+    if (!(err instanceof BackgroundMissingError)) throw err;
+    inkCells = [];
+  }
   let row;
   try {
     row = await withTenant(ctx.pool, tenantId, async (client) => {
       await requireAiSwitch(client, tenantId);
-      const area = await sectionArea(client, { graveyardId: open.graveyard.id, section });
-      if (area.problem === 'no_background') {
-        throw new MappingError(`This map has no background image.${ADD_BACKGROUND}`);
-      }
-      if (area.problem) {
-        throw new MappingError('There is no section with that label. See mapping_list_areas.');
-      }
       const started = await createAgentRun(client, {
         tenantId,
         graveyard: open.graveyard,
@@ -291,8 +315,6 @@ async function startRun(ctx, { tenant, graveyard, section }) {
         rect: area.rect,
         knownRows: area.knownRows,
         clip: area.clip,
-        keepCrop: (crop) => cropMeetsSection(crop, area.clip),
-        // A running agent run has a key hash. This key is never given to anyone.
         keyHash: hashAgentKey(newAgentKey()),
         expiresAt,
         ...mcpCropSize(ctx.ai),
@@ -300,6 +322,10 @@ async function startRun(ctx, { tenant, graveyard, section }) {
         via: 'mcp',
         byAgent: ctx.mapper.agent,
         maxCrops: MCP_MAX_CROPS,
+        staged: {
+          picture: { width: area.loaded.width, height: area.loaded.height },
+          inkCells,
+        },
       });
       return started.row;
     });
@@ -314,10 +340,10 @@ async function startRun(ctx, { tenant, graveyard, section }) {
     if (err.status === 400) throw new MappingError(err.message);
     throw err;
   }
+  // A staged run tells the total only as an estimate; the run is finished when an answer says so.
   const answer = {
     run_id: row.id,
-    images_total: row.crops_total,
-    next: 0,
+    ...stagedSummary({ plan: row.plan_state, crops: row.crops, answers: {}, finished: false }),
     expires_at: expiresAt.toISOString(),
     instructions: MCP_INSTRUCTIONS,
   };
@@ -455,7 +481,13 @@ async function submitRows(ctx, { tenant, graveyard, run_id: runId, image, rows }
     async (client, agentCtx) => {
       requireReadableHere(agentCtx.run);
       const crop = cropOf(agentCtx.run, image);
-      const checked = checkRows(parsed.data, { width: crop.width, height: crop.height });
+      // Rows are checked against the size the image was sent at (crop size times its scale).
+      const scale = crop.scale ?? 1;
+      const sent = {
+        width: Math.max(1, Math.round(crop.width * scale)),
+        height: Math.max(1, Math.round(crop.height * scale)),
+      };
+      const checked = checkRows(parsed.data, sent);
       const stored = await storeCropAnswer(client, {
         ...agentCtx,
         graveyardSlug: open.graveyard.slug,

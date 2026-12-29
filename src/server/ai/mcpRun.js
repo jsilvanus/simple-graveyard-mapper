@@ -11,7 +11,8 @@ import { getPoints, listBackgroundItems } from '../../web/admin/core/editOps.js'
 import { knownRowsIn, SECTION_PATTERN } from '../../web/admin/core/aiKnownRows.js';
 import { bgRectOf } from '../../web/shared/aiRect.js';
 import { outlineMeets } from './agent.js';
-import { CLIP_MARGIN_PX, loadSource, renderCrop } from './crops.js';
+import { CLIP_MARGIN_PX, createTileCache, loadSource, renderCrop } from './crops.js';
+import { INK_CELL_PX, inkCellsOf } from './rowPlan.js';
 
 /**
  * Side of an image of a run over MCP. Small enough that no known model shrinks it (some
@@ -160,4 +161,39 @@ export async function renderPlannedImage({ source, crop, clip, storage, tiles })
   const image = await encodeCropImage(rendered);
   if (!image) return null;
   return { crop, image, blank: rendered.blank };
+}
+
+/** Tile edge for counting ink. A multiple of INK_CELL_PX, so no cell spans two tiles. */
+const INK_TILE_PX = 640;
+
+/**
+ * Ink cells of a section, counted tile by tile from the stored background. Renders outside
+ * any transaction; the result is stored with the run, so the check stage never renders.
+ *
+ * @param {{ source: object, rect: { x:number, y:number, width:number, height:number }, clip?: object[], storage: object }} input
+ * @returns {Promise<Array<{x:number, y:number, n:number}>>}
+ */
+export async function inkCellsOfSection({ source, rect, clip, storage }) {
+  const tiles = createTileCache();
+  const x0 = Math.floor(rect.x / INK_CELL_PX) * INK_CELL_PX;
+  const y0 = Math.floor(rect.y / INK_CELL_PX) * INK_CELL_PX;
+  const x1 = Math.min(source.width, rect.x + rect.width);
+  const y1 = Math.min(source.height, rect.y + rect.height);
+  const cells = [];
+  for (let y = y0; y < y1; y += INK_TILE_PX) {
+    for (let x = x0; x < x1; x += INK_TILE_PX) {
+      const width = Math.min(INK_TILE_PX, source.width - x);
+      const height = Math.min(INK_TILE_PX, source.height - y);
+      if (width <= 0 || height <= 0) continue;
+      const rendered = await renderCrop({
+        source,
+        crop: { x, y, width, height },
+        clip,
+        storage,
+        tiles,
+      });
+      cells.push(...inkCellsOf(rendered.gray, rendered.width, rendered.height, x, y));
+    }
+  }
+  return cells;
 }

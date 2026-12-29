@@ -270,7 +270,7 @@ describe('grave-row mapping over MCP', () => {
   });
 
   describe('a whole run', () => {
-    it('suggests rows without changing the map', async () => {
+    it('runs in stages and changes nothing on the map', async () => {
       const client = await person('runner');
       const before = await workingSvg();
       const listed = await call(client, 'mapping_list_areas', {});
@@ -280,70 +280,63 @@ describe('grave-row mapping over MCP', () => {
       assert.deepEqual(areas.json, { sections: ['A'], background: true, running_run: null });
 
       const run = await start(client);
-      // 1500 x 600: four images of 640 px, and an overview that numbers them.
-      assert.equal(run.images_total, 4);
-      const started = results.length;
-      const again = await client.callTool({
-        name: 'mapping_get_image',
-        arguments: { ...at(), run_id: run.run_id },
-      });
-      assert.equal(results.length, started);
-      assert.match(again.content[0].text, /Overview/);
-      const overview = await sharp(Buffer.from(again.content[1].data, 'base64')).metadata();
-      assert.deepEqual([overview.width, overview.height], [760, 304]);
+      // Staged: the first images are find images at half size, and the total is an estimate.
+      assert.equal(run.stage, 'find');
+      assert.equal(run.total_is_estimate, true);
       assert.match(run.instructions, /mapping_submit_rows/);
       assert.doesNotMatch(run.instructions, /curl|sgm_|\/api\/agent|Pillow|ImageMagick/);
 
-      const image = await call(client, 'mapping_get_image', {
-        ...at(),
-        run_id: run.run_id,
-        image: 0,
+      const image = await client.callTool({
+        name: 'mapping_get_image',
+        arguments: { ...at(), run_id: run.run_id, image: 0 },
       });
-      assert.deepEqual(
-        { width: image.json.width, height: image.json.height },
-        { width: 640, height: 600 },
-      );
-      assert.equal(image.json.known_rows.length, 1);
       const { data, mimeType } = image.content[1];
       const meta = await sharp(Buffer.from(data, 'base64')).metadata();
       assert.equal(`image/${meta.format}`, mimeType);
-      assert.deepEqual([meta.width, meta.height], [640, 600]);
+      assert.deepEqual([meta.width, meta.height], [750, 300]);
       assert.ok(Buffer.from(data, 'base64').length <= 90_000);
 
-      const first = await call(client, 'mapping_submit_rows', {
+      const found = await call(client, 'mapping_submit_rows', {
         ...at(),
         run_id: run.run_id,
         image: 0,
-        rows: [boxRow(100, 100, 500, 140), boxRow(100, 200, 5000, 240)],
+        rows: [boxRow(100, 100, 500, 140)],
       });
-      assert.equal(first.json.accepted, 1);
-      assert.equal(first.json.dropped.length, 1);
-      assert.equal(first.json.next, 1);
+      assert.equal(found.json.stage, 'read');
+      assert.equal(found.json.finished, false);
+      assert.equal(typeof found.json.next, 'number');
 
-      const status = await call(client, 'mapping_run_status', { ...at(), run_id: run.run_id });
-      assert.equal(status.json.crops_done, 1);
-      assert.match(status.json.instructions, /grave-row/);
-
-      for (const image of [1, 2]) {
-        const args = { ...at(), run_id: run.run_id, image, rows: [] };
-        assert.equal((await call(client, 'mapping_submit_rows', args)).json.finished, false);
-      }
-
-      const last = await call(client, 'mapping_submit_rows', {
+      // A repeated answer for an image that has one changes nothing.
+      const repeat = await call(client, 'mapping_submit_rows', {
         ...at(),
         run_id: run.run_id,
-        image: 3,
+        image: 0,
         rows: [],
       });
-      assert.equal(last.json.finished, true);
-      assert.equal(last.json.editor_url, `${base}/admin/#/t/${slug}/g/north/map`);
+      assert.equal(repeat.json.unchanged, true);
+      assert.equal(repeat.json.stage, found.json.stage);
+
+      // Every later image is answered with no rows. The run must then finish by itself.
+      let answer = found.json;
+      for (let k = 0; !answer.finished && k < 60; k += 1) {
+        answer = (
+          await call(client, 'mapping_submit_rows', {
+            ...at(),
+            run_id: run.run_id,
+            image: answer.next,
+            rows: [],
+          })
+        ).json;
+      }
+      assert.equal(answer.finished, true);
+      assert.equal(answer.editor_url, `${base}/admin/#/t/${slug}/g/north/map`);
 
       const web = await fetch(`${base}/api/admin/t/${slug}/g/north/ai-mapping/runs/${run.run_id}`, {
         headers: { cookie },
       });
       const body = await web.json();
       assert.equal(body.run.status, 'done');
-      assert.equal(body.run.suggestions.length, 1);
+      assert.deepEqual(body.run.suggestions, []);
       assert.equal(await workingSvg(), before);
 
       const done = await call(client, 'mapping_run_status', { ...at(), run_id: run.run_id });
@@ -550,8 +543,10 @@ describe('grave-row mapping over MCP', () => {
 
     it('refuses a section that is too large, a map without a background and a bad section', async () => {
       const client = await person('limits');
+      // A staged run starts with its find images, so a section that fits in them starts here.
+      // A run whose images would pass the limit is marked when the limit is reached instead.
       const wide = await call(client, 'mapping_start_run', { ...at('wide'), section: 'A' });
-      assert.match(wide.text, /too large for one run/);
+      assert.match(wide.text, /"stage":"find"/);
       const bare = await call(client, 'mapping_start_run', { ...at('bare'), section: 'A' });
       assert.match(bare.text, /^This map has no background image\..*"Taustakuvat"/);
       const none = await call(client, 'mapping_start_run', { ...at(), section: 'Z' });
