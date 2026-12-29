@@ -10,7 +10,7 @@
 import { h } from './aiAgentView.js';
 import { t } from '../../shared/i18n/index.js';
 import { markCropDuplicates } from '../core/aiSuggestions.js';
-import { bgToCrop, cropToBg, nearestCorner } from './cornerSpace.js';
+import { bgToCrop, cropToBg } from './cornerSpace.js';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 /** How far, in crop pixels, a row's corner may be from its item's original corner. */
@@ -38,7 +38,6 @@ export function openCropView(deps) {
   let polygons = [];
   /** The handle groups of the crop on screen, by row index. */
   let handleGroups = [];
-  /** The unsubscribe of the review's change listener, once the view is open. */
 
   /**
    * Draws the shown crop's rows from their items' current corners, so a drag, a re-measure or a
@@ -52,11 +51,11 @@ export function openCropView(deps) {
       if (!item) return;
       const pts = review.cornersBg(item).map((b) => bgToCrop(crop, b));
       polygons[i].setAttribute('points', pts.map((p) => `${p.x},${p.y}`).join(' '));
-      row.corners.forEach(([x, y], k) => {
-        const j = nearestCorner(pts, { x, y });
+      // Handle k sits on the item's corner k: the same index a drag moves.
+      pts.forEach((pt, k) => {
         const dot = handleGroups[i].children[k];
-        dot.setAttribute('cx', pts[j].x);
-        dot.setAttribute('cy', pts[j].y);
+        dot.setAttribute('cx', pt.x);
+        dot.setAttribute('cy', pt.y);
       });
     });
     paintGraves(crop);
@@ -423,7 +422,6 @@ export function openCropView(deps) {
     let best = null;
     let bestD = Infinity;
     for (const it of review.pending()) {
-      if (cropOfItem(it) !== current) continue;
       const origin = review.originBg(it).map((p) => bgToCrop(crop, p));
       if (origin.length !== row.corners.length) continue;
       let sum = 0;
@@ -464,14 +462,8 @@ export function openCropView(deps) {
     }
     e.preventDefault();
     e.currentTarget.setPointerCapture?.(e.pointerId);
-    // The item's own corner nearest to this handle: the item's order can differ from the crop's.
-    const itemCorner = nearestCorner(
-      review.cornersBg(item),
-      cropToBg(crop, {
-        x: crop.rows[index].corners[corner][0],
-        y: crop.rows[index].corners[corner][1],
-      }),
-    );
+    // Handle k is drawn on the item's corner k (repaintFromItems), so the item corner is the handle's index.
+    const itemCorner = corner;
     cornerDrag = {
       id: e.pointerId,
       index,
@@ -570,6 +562,7 @@ export function openCropView(deps) {
         status.textContent = t('aiZoomImageMissing');
       });
       picture.replaceChildren(h('div', { class: 'ai-zoom-frame' }, [img, drawRows(crop)]));
+      repaintFromItems();
       status.textContent = '';
     } catch {
       if (signal.aborted) return;

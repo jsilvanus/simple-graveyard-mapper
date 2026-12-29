@@ -1873,7 +1873,8 @@ export function createAiMapping(deps) {
 function startSidesOf(it) {
   const corners = it.corners ?? [];
   if (corners.length !== 4) return ['left', 'top', 'right', 'bottom'];
-  const pair = alongPairOf(corners, it.angle ?? 0);
+  // The ends are the chosen edges: the long sides are the other parity (start edge 3 or 1: edge 0).
+  const pair = it.ends ? (it.ends.start + 1) % 2 : alongPairOf(corners, it.angle ?? 0);
   const a = corners[pair];
   const b = corners[(pair + 1) % 4];
   const flat = Math.abs(b.x - a.x) >= Math.abs(b.y - a.y);
