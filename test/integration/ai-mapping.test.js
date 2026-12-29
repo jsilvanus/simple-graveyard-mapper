@@ -297,6 +297,41 @@ describe('AI mapping API', () => {
       assert.equal(missing.status, 404);
     });
 
+    it('keeps decisions with the run: accepted and rejected survive a reload, null clears one', async () => {
+      const started = await call('POST', `${base()}/runs`, cookies.mapper, {
+        ...area(),
+        confirmed_usd: EXPECTED_ONE_CROP_USD,
+      });
+      assert.equal(started.status, 201);
+      const runId = started.body.run.id;
+      await waitForRun(runId);
+
+      const none = await call('GET', `${base()}/runs/${runId}/decisions`, cookies.mapper);
+      assert.equal(none.status, 200);
+      assert.deepEqual(none.body.decisions, {});
+
+      const put = await call('PUT', `${base()}/runs/${runId}/decisions`, cookies.mapper, {
+        decisions: { r1: 'accepted', r2: 'rejected' },
+      });
+      assert.equal(put.status, 200);
+      assert.deepEqual(put.body.decisions, { r1: 'accepted', r2: 'rejected' });
+
+      const cleared = await call('PUT', `${base()}/runs/${runId}/decisions`, cookies.mapper, {
+        decisions: { r2: null },
+      });
+      assert.equal(cleared.status, 200);
+      assert.deepEqual(cleared.body.decisions, { r1: 'accepted' });
+
+      const bad = await call('PUT', `${base()}/runs/${runId}/decisions`, cookies.mapper, {
+        decisions: { r1: 'maybe' },
+      });
+      assert.equal(bad.status, 400);
+      const unknownId = await call('PUT', `${base()}/runs/${runId}/decisions`, cookies.mapper, {
+        decisions: { 'x\u0000': 'accepted' },
+      });
+      assert.equal(unknownId.status, 400);
+    });
+
     it('keeps the working map byte-identical across a run', async () => {
       const mapPath = `${base().replace('/ai-mapping', '')}/map/working`;
       const before = await call('GET', mapPath, cookies.mapper);

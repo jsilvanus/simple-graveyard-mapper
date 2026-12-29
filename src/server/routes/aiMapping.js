@@ -441,6 +441,84 @@ export function createAiMappingRouter({ config, pool, storage, reader, logger })
   );
 
   /**
+   * Decisions on a run's suggestions: { [suggestionId]: 'accepted' | 'rejected' }. An id that is
+   * not in the map is undecided. Kept with the run, so a reload does not lose them.
+   */
+  router.get(
+    `${base}/runs/:id/decisions`,
+    mapRight,
+    handle(async (req, res) => {
+      const id = uuidParam(req.params.id);
+      const row = await withTenant(pool, req.tenant.id, async (client) => {
+        const { rows } = await client.query(
+          'SELECT decisions FROM ai_mapping_runs WHERE id = $1 AND graveyard_id = $2',
+          [id, req.graveyard.id],
+        );
+        return rows[0] ?? null;
+      });
+      if (!row) throw new HttpError(404, 'Run not found');
+      res.json({ decisions: row.decisions ?? {} });
+    }),
+  );
+
+  router.put(
+    `${base}/runs/:id/decisions`,
+    mapRight,
+    handle(async (req, res) => {
+      const id = uuidParam(req.params.id);
+      const body = req.body ?? {};
+      const changes = body.decisions;
+      if (!changes || typeof changes !== 'object' || Array.isArray(changes)) {
+        throw new HttpError(400, 'decisions must be an object');
+      }
+      const entries = Object.entries(changes);
+      for (const [key, value] of entries) {
+        // Suggestion ids are r1, r2, ... (merge.js); anything else is not a suggestion of a run.
+        if (!/^r\d{1,6}$/.test(key)) throw new HttpError(400, 'Unknown suggestion id');
+        if (value !== 'accepted' && value !== 'rejected' && value !== null) {
+          throw new HttpError(400, 'Decision must be accepted, rejected or null');
+        }
+      }
+      const decisions = await withTenant(pool, req.tenant.id, async (client) => {
+        const { rows } = await client.query(
+          `UPDATE ai_mapping_runs
+              SET decisions = (
+                SELECT coalesce(jsonb_object_agg(k, v), '{}'::jsonb) FROM (
+                  SELECT key AS k, value AS v FROM jsonb_each(decisions)
+                  WHERE NOT (key = ANY($3::text[]))
+                  UNION ALL
+                  SELECT key, to_jsonb(value) FROM jsonb_each($4::jsonb) WHERE value <> 'null'::jsonb
+                ) merged
+              )
+            WHERE id = $1 AND graveyard_id = $2 AND status <> 'running'
+            RETURNING decisions`,
+          [
+            id,
+            req.graveyard.id,
+            entries.map(([key]) => key),
+            JSON.stringify(Object.fromEntries(entries)),
+          ],
+        );
+        return rows[0] ?? null;
+      });
+      if (!decisions) {
+        // Suggestion ids are renumbered while a run runs, so no decision is kept then.
+        const state = await withTenant(pool, req.tenant.id, (client) =>
+          client.query('SELECT status FROM ai_mapping_runs WHERE id = $1 AND graveyard_id = $2', [
+            id,
+            req.graveyard.id,
+          ]),
+        );
+        if (state.rows[0]?.status === 'running') {
+          throw new HttpError(409, 'Decisions can be made when the run has ended');
+        }
+        throw new HttpError(404, 'Run not found');
+      }
+      res.json({ decisions: decisions.decisions });
+    }),
+  );
+
+  /**
    * The crop plan of a run. An agent run stores its crops; a server run does not (the schema
    * allows crops only for agent runs), so its plan is planned again from its rect and crop
    * settings, exactly as the runner planned it.
