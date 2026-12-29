@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.42.1
+
+- **Unfinished drawing survives leaving the editor**: the stored drawing was deleted by a redraw that ran while the map was still loading, before it was read back, so it was lost at random. Nothing is written or removed until the stored drawing has been read. No migration, no new settings.
+
 ## 0.42.0
 
 - **Zoomed review decides too**: accept and reject a row in the zoomed view, with the same functions as the list, so the list, the map and the saved decisions follow. Previous and next row move across crops, wrap round, and show how many rows still wait for a decision. Rows are ordered by the crop their centre lies in. No migration, no new settings.
