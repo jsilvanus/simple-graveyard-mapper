@@ -194,6 +194,9 @@ async function myGraveyards(ctx, onlyTenant) {
   return out;
 }
 
+/** Sharp's largest side is 32767 px; keep a margin. */
+const MAX_PICTURE_PX = 30000;
+
 const ADD_BACKGROUND =
   ` Add a background in the map editor: page "${label('navMap')}", "${label('background')}", ` +
   `"${label('uploadBackground')}". Importing a map does not bring one.`;
@@ -288,6 +291,12 @@ async function startRun(ctx, { tenant, graveyard, section }) {
       graveyardId: open.graveyard.id,
       source: found.source,
     });
+    // The overview draws the whole picture in one image; Sharp refuses anything past 32767 px.
+    if (loaded.width > MAX_PICTURE_PX || loaded.height > MAX_PICTURE_PX) {
+      throw new MappingError(
+        'This map picture is too large for an MCP run. Use "Give to Claude Code" in the map editor instead.',
+      );
+    }
     return { ...found, loaded };
   });
   let inkCells;
@@ -299,9 +308,12 @@ async function startRun(ctx, { tenant, graveyard, section }) {
       storage: ctx.storage,
     });
   } catch (err) {
-    // The run still starts; its images report the missing file as they always have.
-    if (!(err instanceof BackgroundMissingError)) throw err;
-    inkCells = [];
+    if (err instanceof BackgroundMissingError) {
+      throw new MappingError(
+        `The background image of this section is missing on the server, so no run can start. Ask the person to add the background again under Taustakuvat (upload the map image), then start the run.${ADD_BACKGROUND}`,
+      );
+    }
+    throw err;
   }
   let row;
   try {

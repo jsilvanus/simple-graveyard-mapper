@@ -112,7 +112,7 @@ describe('grave-row mapping over MCP', () => {
     // Two crops, both with content; one crop, blank; far too many crops; file not stored.
     await setMap('north', await addBackground('north', 1500, 600, 0));
     await setMap('south', await addBackground('south', 300, 300, 255));
-    await setMap('wide', await addBackground('wide', 60000, 1092, 0, { store: false }));
+    await setMap('wide', await addBackground('wide', 60000, 1092, 0));
     await setMap('lost', await addBackground('lost', 500, 500, 0, { store: false }));
     await setMap('bare', null);
   });
@@ -532,21 +532,20 @@ describe('grave-row mapping over MCP', () => {
 
     it('records nothing when the background file is missing', async () => {
       const client = await person('missing');
-      const run = await start(client, 'lost');
-      const args = { ...at('lost'), run_id: run.run_id };
-      const res = await call(client, 'mapping_get_image', { ...args, image: 0 });
-      assert.match(res.text, /missing on the server/);
-      assert.equal((await call(client, 'mapping_run_status', args)).json.crops_done, 0);
-      const outside = await call(client, 'mapping_get_image', { ...args, image: 7 });
-      assert.match(outside.text, /no image with that number/);
+      const res = await call(client, 'mapping_start_run', { ...at('lost'), section: 'A' });
+      assert.ok(res.isError);
+      assert.match(res.text, /background image of this section is missing on the server/);
+      assert.match(res.text, /Taustakuvat/);
+      assert.equal(
+        (await call(client, 'mapping_list_areas', at('lost'))).json.active_run ?? null,
+        null,
+      );
     });
 
     it('refuses a section that is too large, a map without a background and a bad section', async () => {
       const client = await person('limits');
-      // A staged run starts with its find images, so a section that fits in them starts here.
-      // A run whose images would pass the limit is marked when the limit is reached instead.
       const wide = await call(client, 'mapping_start_run', { ...at('wide'), section: 'A' });
-      assert.match(wide.text, /"stage":"find"/);
+      assert.match(wide.text, /too large for an MCP run/);
       const bare = await call(client, 'mapping_start_run', { ...at('bare'), section: 'A' });
       assert.match(bare.text, /^This map has no background image\..*"Taustakuvat"/);
       const none = await call(client, 'mapping_start_run', { ...at(), section: 'Z' });
