@@ -913,7 +913,7 @@ export const strings = {
   aiPrevItem: 'Edellinen ehdotus',
   aiNextItem: 'Seuraava ehdotus',
   aiZoomRowCut: 'Luettu osissa: rivi ulottuu kuvan reunaan',
-  aiZoomCornerHandle: 'Hörnan kahva: vedä hörnan kohtaan',
+  aiZoomCornerHandle: 'Kulman kahva: vedä kulma oikeaan kohtaan',
   aiZoomCornerNoItem:
     'Tätä riviä ei ole tässä kuvassa kartalla, joten kulmaa ei voi siirtää täällä',
   aiPartsNote: 'Luettu osissa: rivi katkesi kuvien välissä. Tarkista se suurennetussa näkymässä.',

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.44.7
+
+- Finnish wording of the zoomed review's corner handle: "Kulman kahva: vedä kulma oikeaan kohtaan".
+
 ## 0.44.6
 
 - The main editor's AI panel has next and previous suggestion buttons. Each selects the neighbouring suggestion and frames it on the map; the last is followed by the first.
