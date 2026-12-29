@@ -11,7 +11,7 @@ export const DEFAULT_CSP_DIRECTIVES = Object.freeze({
   // The editor uses dynamically generated inline styles for canvas controls.
   // Scripts remain restricted to same-origin files.
   styleSrc: ["'self'", "'unsafe-inline'"],
-  imgSrc: ["'self'", 'data:'],
+  imgSrc: ["'self'", 'data:', 'blob:'],
   connectSrc: ["'self'"],
   fontSrc: ["'self'"],
   objectSrc: ["'none'"],

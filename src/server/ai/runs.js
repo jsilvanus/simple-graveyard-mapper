@@ -319,6 +319,11 @@ export function createRunner({ pool, storage, reader, logger }) {
    */
   async function saveCrop(run, results, usage, prices) {
     const suggestions = mergeCropResults(results.filter(Boolean));
+    // Each answered crop's rows, by crop number, so the zoomed view can show them.
+    const answers = {};
+    results.forEach((result, i) => {
+      if (result) answers[String(i)] = result.rows;
+    });
     return withTenant(pool, run.tenantId, async (client) => {
       const { rows } = await client.query(
         `UPDATE ai_mapping_runs
@@ -327,6 +332,7 @@ export function createRunner({ pool, storage, reader, logger }) {
                 output_tokens = output_tokens + $4,
                 cost_usd = CEIL((cost_usd + $5::numeric) * 10000) / 10000,
                 suggestions = CASE WHEN status = 'running' THEN $6::jsonb ELSE suggestions END,
+                crop_results = CASE WHEN status = 'running' THEN $7::jsonb ELSE crop_results END,
                 updated_at = now()
           WHERE id = $1 AND tenant_id = $2 AND status IN ('running', 'cancelled')
           RETURNING status`,
@@ -337,6 +343,7 @@ export function createRunner({ pool, storage, reader, logger }) {
           usage?.output_tokens ?? 0,
           usage ? costOf(prices, usage) : 0,
           JSON.stringify(suggestions),
+          JSON.stringify(answers),
         ],
       );
       return rows[0]?.status ?? null;

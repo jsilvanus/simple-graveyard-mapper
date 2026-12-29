@@ -93,6 +93,28 @@ export async function requestText(url, { signal, accept = '*/*' } = {}) {
 }
 
 /**
+ * Fetches a binary answer (an image). A 204 answer is `null`. Errors are read as for requestJson.
+ *
+ * @param {string} url
+ * @param {{ signal?: AbortSignal }} [options]
+ * @returns {Promise<Blob | null>}
+ */
+export async function requestBlob(url, { signal } = {}) {
+  const response = await send(url, { method: 'GET', headers: {}, signal, accept: 'image/png' });
+  if (response.status === 204) return null;
+  if (!response.ok) {
+    let data = null;
+    try {
+      data = await response.json();
+    } catch {
+      data = null;
+    }
+    throw new ApiError(response.status, errorMessage(data, response.status), data?.details, data);
+  }
+  return response.blob();
+}
+
+/**
  * @param {string} url
  * @param {{ method: string, body?: unknown, headers: Record<string, string>, signal?: AbortSignal, accept: string }} options
  * @returns {Promise<Response>}

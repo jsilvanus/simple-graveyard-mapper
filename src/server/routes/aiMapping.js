@@ -26,6 +26,13 @@ import {
   runView,
 } from '../ai/runs.js';
 import { createAgentRun } from '../ai/agentRuns.js';
+import {
+  BACKGROUND_MISSING,
+  BackgroundMissingError,
+  loadSource,
+  planCrops,
+  renderCrop,
+} from '../ai/crops.js';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** Estimated cost may differ from the one the user saw by this much. */
@@ -430,6 +437,110 @@ export function createAiMappingRouter({ config, pool, storage, reader, logger })
       });
       if (!row) throw new HttpError(404, 'Run not found');
       res.json({ run: runView(row) });
+    }),
+  );
+
+  /**
+   * The crop plan of a run. An agent run stores its crops; a server run does not (the schema
+   * allows crops only for agent runs), so its plan is planned again from its rect and crop
+   * settings, exactly as the runner planned it.
+   */
+  function cropPlanOf(row) {
+    if (Array.isArray(row.crops)) return row.crops;
+    // The stored rect is already clamped to the background, as planRun stored it.
+    return planCrops(row.rect, { cropPx: row.crop_px, overlapPx: row.crop_overlap_px });
+  }
+
+  /**
+   * The crops of a run for the zoomed review: each crop's place in the background, whether the
+   * model answered it, and its rows in the crop's own pixels. `stored` is false for a server run
+   * made before per-crop rows were kept, so its crops have no rows to show.
+   */
+  router.get(
+    `${base}/runs/:id/crops`,
+    mapRight,
+    handle(async (req, res) => {
+      const id = uuidParam(req.params.id);
+      const row = await withTenant(pool, req.tenant.id, async (client) => {
+        const { rows } = await client.query(
+          `SELECT id, status, crops, crop_results, rect, source_kind, source_id,
+                  crop_px, crop_overlap_px
+             FROM ai_mapping_runs WHERE id = $1 AND graveyard_id = $2`,
+          [id, req.graveyard.id],
+        );
+        if (!rows[0]) return null;
+        return {
+          status: rows[0].status,
+          crop_results: rows[0].crop_results,
+          crops: cropPlanOf(rows[0]),
+        };
+      });
+      if (!row) throw new HttpError(404, 'Run not found');
+      const answers = row.crop_results ?? {};
+      res.json({
+        status: row.status,
+        stored: Object.keys(answers).length > 0,
+        crops: row.crops.map((crop, n) => {
+          const answered = Object.hasOwn(answers, String(n));
+          return {
+            n,
+            x: crop.x,
+            y: crop.y,
+            width: crop.width,
+            height: crop.height,
+            state: answered ? (answers[String(n)].length ? 'rows' : 'none') : 'open',
+            rows: answered ? answers[String(n)] : [],
+          };
+        }),
+      });
+    }),
+  );
+
+  /** One crop's image, as the model saw it (greyscale PNG). A blank crop is answered with 204. */
+  router.get(
+    `${base}/runs/:id/crops/:n/image`,
+    mapRight,
+    handle(async (req, res) => {
+      const id = uuidParam(req.params.id);
+      const n = Number(req.params.n);
+      const picked = await withTenant(pool, req.tenant.id, async (client) => {
+        const { rows } = await client.query(
+          `SELECT source_kind, source_id, crops, rect, crop_px, crop_overlap_px
+             FROM ai_mapping_runs WHERE id = $1 AND graveyard_id = $2`,
+          [id, req.graveyard.id],
+        );
+        const row = rows[0];
+        if (!row) throw new HttpError(404, 'Run not found');
+        const crops = cropPlanOf(row);
+        if (!Number.isSafeInteger(n) || !crops[n]) throw new HttpError(404, 'Crop not found');
+        const source = await loadSource(client, {
+          graveyardId: req.graveyard.id,
+          source: { kind: row.source_kind, id: row.source_id },
+        });
+        return { source, crop: crops[n], clip: row.rect?.clip };
+      });
+      let rendered;
+      try {
+        // An MCP run's image is whited outside its polygons, as the model saw it.
+        rendered = await renderCrop({
+          source: picked.source,
+          crop: picked.crop,
+          clip: picked.clip,
+          storage,
+        });
+      } catch (err) {
+        if (err instanceof BackgroundMissingError) {
+          throw new HttpError(409, 'The map image of this crop is missing from storage', {
+            details: { code: BACKGROUND_MISSING },
+          });
+        }
+        throw err;
+      }
+      if (rendered.blank) {
+        res.status(204).end();
+        return;
+      }
+      res.set('Cache-Control', 'private, no-store').type('png').send(rendered.png);
     }),
   );
 
