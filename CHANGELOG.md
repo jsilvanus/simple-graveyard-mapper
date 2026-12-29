@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.44.12
+
+- Zoomed AI review, second Opus review: a press on a corner starts the drag in the editor (as a map handle does), so a re-measure that finishes before the first move cannot move another corner. A dragged row is drawn only from its item, so its shape follows the item's order. Removed the unused nearest-corner helper.
+
 ## 0.44.11
 
 - Zoomed AI review fixes after review: a handle sits on, and drags, the item's corner with the same index (no nearest-corner guess, so a drag longer than the row's thickness no longer jumps to a neighbour corner). The zoomed view redraws the picked row from its item every time a crop is shown. A row is matched to its item in an overlapping crop too. The start offers the sides for the chosen ends.

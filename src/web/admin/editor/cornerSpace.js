@@ -77,24 +77,3 @@ export function graveLinesOf(item, geo) {
   }
   return lines;
 }
-
-/**
- * The index of the point nearest to `target`. A row's corners can come back in another order after
- * a measurement, so a handle must find its item corner by position, never by index.
- *
- * @param {{x:number,y:number}[]} points
- * @param {{x:number,y:number}} target
- * @returns {number}
- */
-export function nearestCorner(points, target) {
-  let best = 0;
-  let bestD = Infinity;
-  points.forEach((p, j) => {
-    const d = Math.hypot(p.x - target.x, p.y - target.y);
-    if (d < bestD) {
-      bestD = d;
-      best = j;
-    }
-  });
-  return best;
-}
