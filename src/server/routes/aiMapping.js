@@ -560,6 +560,20 @@ export function createAiMappingRouter({ config, pool, storage, reader, logger })
         stored: Object.keys(answers).length > 0,
         crops: row.crops.map((crop, n) => {
           const answered = Object.hasOwn(answers, String(n));
+          // A find image of a staged run only says where the rows are: its marks are rough,
+          // so they are counted, not drawn as rows.
+          if (crop.kind === 'find') {
+            return {
+              n,
+              x: crop.x,
+              y: crop.y,
+              width: crop.width,
+              height: crop.height,
+              state: answered ? 'find' : 'open',
+              found: answered ? answers[String(n)].length : 0,
+              rows: [],
+            };
+          }
           return {
             n,
             x: crop.x,

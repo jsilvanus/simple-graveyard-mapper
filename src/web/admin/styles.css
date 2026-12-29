@@ -3062,6 +3062,11 @@ input[type='color']:disabled {
   stroke: #c0392b;
   stroke-dasharray: 6 4;
 }
+.ai-zoom-row-cut {
+  stroke-dasharray: 1 3;
+  stroke-linecap: round;
+}
+
 .ai-zoom-row-maybe {
   stroke: #8e6d00;
   stroke-dasharray: 2 3;

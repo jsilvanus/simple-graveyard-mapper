@@ -17,7 +17,8 @@ const SVG_NS = 'http://www.w3.org/2000/svg';
  * @param {{
  *   list: () => Promise<{ status: string, stored: boolean, crops: null | {
  *     n: number, x: number, y: number, width: number, height: number,
- *     state: 'rows' | 'none' | 'open', rows: { corners: [number, number][] }[] }[] }>,
+ *     state: 'rows' | 'none' | 'open' | 'find', found?: number,
+ *     rows: { corners: [number, number][], cut_off?: boolean }[] }[] }>,
  *   image: (n: number, signal: AbortSignal) => Promise<Blob | null>,
  *   onClose: () => void,
  * }} deps
@@ -130,7 +131,7 @@ export function openCropView(deps) {
     if (!c) return -1;
     const inside = (k) => c.x >= k.x && c.x < k.x + k.width && c.y >= k.y && c.y < k.y + k.height;
     const hits = crops.map((k, i) => ({ k, i })).filter((x) => inside(x.k));
-    const best = hits.find((x) => x.k.state === 'rows') ?? hits[0];
+    const best = hits.find((x) => x.k.state === 'rows') ?? hits.find((x) => x.k.state !== 'find');
     return best ? best.i : -1;
   }
 
@@ -207,6 +208,7 @@ export function openCropView(deps) {
   }
 
   function stateText(crop) {
+    if (crop.state === 'find') return t('aiZoomFindState', { n: crop.found ?? 0 });
     if (crop.state === 'rows') return t('aiZoomRowsState', { n: crop.rows.length });
     if (crop.state === 'none') return t('aiZoomNone');
     return t('aiZoomOpen');
@@ -267,6 +269,10 @@ export function openCropView(deps) {
       };
       polygon.addEventListener('click', pick);
       polygon.dataset.dup = row.dup?.level ?? '';
+      // A row that reaches the image's edge was cut here; its other part is in a neighbouring image.
+      // The model said it was cut at this image's edge (cut_off), which is exact at any scale.
+      polygon.dataset.cut = row.cut_off ? '1' : '';
+      if (row.cut_off) polygon.setAttribute('aria-description', t('aiZoomRowCut'));
       polygon.addEventListener('keydown', (e) => {
         if (e.key === 'Enter' || e.key === ' ') {
           e.preventDefault();
@@ -285,6 +291,7 @@ export function openCropView(deps) {
     polygons.forEach((polygon, index) => {
       const dup = polygon.dataset.dup;
       const classes = ['ai-zoom-row'];
+      if (polygon.dataset.cut === '1') classes.push('ai-zoom-row-cut');
       if (dup === 'likely') classes.push('ai-zoom-row-dup');
       else if (dup === 'possible') classes.push('ai-zoom-row-maybe');
       if (index === picked) classes.push('ai-zoom-row-picked');
