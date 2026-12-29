@@ -58,10 +58,13 @@ export function graveLinesOf(item, geo) {
   const widths = (item.widths ?? []).map(Number).filter((w) => Number.isFinite(w) && w > 0);
   if (widths.length < 2 || item.corners?.length !== 4) return [];
   let [c0, c1, c2, c3] = item.corners.map((p) => mapToBg(geo, p));
-  // The divisions run along the long sides. Start-oriented corners have c0-c1 long; an unknown start
-  // may not, so the pair that is longer is used.
+  // The divisions run along the long sides. The item's chosen ends say which pair they are (pair 1 is
+  // edges 1 and 3); without ends, the pair that is longer is used.
   const len = (p, q) => Math.hypot(q.x - p.x, q.y - p.y);
-  if (len(c1, c2) + len(c3, c0) > len(c0, c1) + len(c2, c3)) {
+  const otherPair = item.ends
+    ? (item.ends.start + 1) % 2 === 1
+    : len(c1, c2) + len(c3, c0) > len(c0, c1) + len(c2, c3);
+  if (otherPair) {
     [c0, c1, c2, c3] = [c1, c2, c3, c0];
   }
   const total = widths.reduce((a, w) => a + w, 0);

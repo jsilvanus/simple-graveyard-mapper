@@ -1646,6 +1646,78 @@ test.describe.serial('editor: AI staged run, review at phone width', () => {
     await expectNoRawValues(page);
   });
 
+  test('a row in two overlapping crops: picked in the second crop, Accept acts on it there', async ({
+    page,
+  }) => {
+    await page.setViewportSize(PHONE);
+    await loginAs(page, 'dev-admin');
+    await publishFixture(page);
+    // The row lies at x 650..950 of the map, inside both crops (0..1000 and 600..1600).
+    const rowAt = [
+      [650, 60],
+      [950, 60],
+      [950, 220],
+      [650, 220],
+    ];
+    const joined = { ...GOOD, id: 's6', corners: rowAt, first_grave: 'left' };
+    const state = { enabled: true, running: false, run: runOf({ suggestions: [joined] }) };
+    await fakeAi(page, state);
+    const cropImage = await rowImage();
+    for (const n of [0, 1]) {
+      await page.route(`**${AI}/runs/${RUN_ID}/crops/${n}/image`, (route) =>
+        route.fulfill({ status: 200, contentType: 'image/png', body: cropImage }),
+      );
+    }
+    await page.goto(MAP);
+    await page.waitForSelector('[data-role="bg"]');
+    await runToResults(page);
+    state.crops = [
+      {
+        n: 0,
+        x: 0,
+        y: 0,
+        width: 1000,
+        height: 300,
+        state: 'rows',
+        rows: [
+          {
+            corners: [
+              [650, 60],
+              [950, 60],
+              [950, 220],
+              [650, 220],
+            ],
+          },
+        ],
+      },
+      {
+        n: 1,
+        x: 600,
+        y: 0,
+        width: 1000,
+        height: 300,
+        state: 'rows',
+        rows: [
+          {
+            corners: [
+              [50, 60],
+              [350, 60],
+              [350, 220],
+              [50, 220],
+            ],
+          },
+        ],
+      },
+    ];
+    await page.getByRole('button', { name: 'Tarkastele suurennettuna', exact: true }).click();
+    const dialog = page.getByRole('dialog');
+    // The queue's second button is the second crop: the row is drawn there too, and Accept acts on it.
+    await dialog.locator('.ai-zoom-queue button').nth(1).click();
+    await expect(dialog.locator('svg.ai-zoom-overlay polygon').first()).toBeVisible();
+    await expect(dialog.locator('.ai-zoom-accept')).toBeEnabled();
+    await expectNoRawValues(page);
+  });
+
   test('a corner dragged in the zoomed review moves the row, and the drag goes through the same path as the map handle', async ({
     page,
   }) => {

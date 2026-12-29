@@ -220,6 +220,8 @@ export function openCropView(deps) {
     if (disabled) {
       shown = null;
       rowPick = -1;
+      picked = null;
+      paintPicked();
       decideLabel.textContent = loaded ? t('aiZoomNoneLeft') : '';
       paintStart(true);
       // A button disabled while it had the focus would drop it: the focus moves to Close.
@@ -231,6 +233,7 @@ export function openCropView(deps) {
     rowPick = Math.min(Math.max(rowPick, 0), list.length - 1);
     shown = list[rowPick];
     paintStart(false);
+    paintPicked();
     const c = cropOfItem(shown);
     decideLabel.textContent = t('aiZoomDecideLeft', {
       n: list.length,
@@ -239,9 +242,27 @@ export function openCropView(deps) {
       crop: c === -1 ? '—' : c + 1,
     });
     // Accept and reject act only on a row in the crop on screen; Previous and Next still work.
-    const inCrop = c !== -1 && c === current;
+    // A row whose centre is in this crop, or which is drawn in it (an overlap can show it in two crops).
+    const inCrop = (c !== -1 && c === current) || itemInCrop(current, shown);
     acceptRow.disabled = !inCrop;
     rejectRow.disabled = !inCrop;
+  }
+
+  /** Whether the item is one of the rows drawn in crop i (an overlap can show a row in two crops). */
+  function itemInCrop(i, it) {
+    const crop = crops[i];
+    return Boolean(crop && crop.rows.some((row) => itemForRow(crop, row) === it));
+  }
+
+  /**
+   * Highlights the row the decision buttons act on, and draws its handles and grave lines; the other
+   * rows get no handles. Called whenever the shown row changes or a decision is made.
+   */
+  function paintPicked() {
+    const crop = crops[current];
+    const i = crop && shown ? crop.rows.findIndex((row) => itemForRow(crop, row) === shown) : -1;
+    picked = i === -1 ? null : i;
+    if (polygons.length) paintRows();
   }
 
   /** Moves to the row at position i (wrapping) and shows the crop it is in. */

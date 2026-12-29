@@ -58,3 +58,22 @@ describe('grave divisions with the long side in another place', () => {
     assert.ok(Math.abs(line.a.x - line.b.x) < 1e-9, `${line.a.x} vs ${line.b.x}`);
   });
 });
+
+it('the divisions run between the long sides of the chosen ends, even when another pair is longer', () => {
+  // Edges 1 and 3 are the long sides (300 px); edges 0 and 2 are short (60 px). Ends start 1: edge 0
+  // is not the long pair, so the divisions run across the short sides, at 1/3 and 2/3 of the 60 px.
+  const item = {
+    corners: [
+      { x: 0, y: 0 },
+      { x: 0, y: 60 },
+      { x: 300, y: 60 },
+      { x: 300, y: 0 },
+    ],
+    widths: [100, 50, 150],
+    ends: { start: 1, end: 3 },
+  };
+  const [first] = graveLinesOf(item, { dx: 0, dy: 0, scale: 1 });
+  assert.equal(first.a.x, 0);
+  assert.equal(first.b.x, 300);
+  assert.equal(first.a.y, 20);
+});
