@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.43.2
+
+- Staged MCP runs: an empty find or read batch moves on to the next stage, so a run no longer ends before the check stage. A retried final answer gets the stored answer back. Known rows are drawn at the image's scale. Instructions say an image takes one answer.
+
 ## 0.43.1
 
 - MCP runs refuse to start when the section's background file is missing on the server, and say how to add it. A map picture too large for one overview image is refused at start with a clear message.

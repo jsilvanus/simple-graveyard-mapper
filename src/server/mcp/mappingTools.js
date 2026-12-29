@@ -489,6 +489,7 @@ async function submitRows(ctx, { tenant, graveyard, run_id: runId, image, rows }
       runId,
       sub: ctx.mapper.sub,
       lock: true,
+      allowFinished: true,
     },
     async (client, agentCtx) => {
       requireReadableHere(agentCtx.run);
@@ -622,7 +623,7 @@ export function registerMappingTools(server, ctx) {
   tool(
     'mapping_submit_rows',
     'Submit the rows of an image',
-    "Sends the grave rows you see in one image of a run, in that image's pixels; an empty list when it has none. Sending an image again replaces its earlier answer. Returns what was kept and the next image.",
+    "Sends the grave rows you see in one image of a run, in that image's pixels; an empty list when it has none. A staged run keeps the first answer for an image: sending it again changes nothing. Returns what was kept and the next image.",
     { ...where, run_id: runId, image, rows: z.array(rowShape).max(MAX_ROWS_PER_CROP) },
     WRITE,
     submitRows,

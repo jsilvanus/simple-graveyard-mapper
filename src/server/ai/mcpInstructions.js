@@ -37,7 +37,7 @@ the image's own pixels.
 4. Send the rows with \`mapping_submit_rows\`, giving the same image number. An image
    with no rows gets an empty list. \`dropped\` in the reply lists the rows that were not
    kept, by index from 0, with a reason: outside_image, not_a_quad, not_convex,
-   too_thin, count_invalid or too_many. To fix them, send the whole image again.
+   too_thin, count_invalid or too_many. A dropped row is not kept, and an image takes only one answer, so go on with the next image.
 5. Take \`next\` from the reply and repeat until \`finished\` is true.
 
 To continue a run in a new chat, call \`mapping_run_status\`, and

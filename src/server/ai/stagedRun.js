@@ -93,17 +93,25 @@ export function advanceStaged({ plan, crops, answers }) {
   let targets = [];
   if (plan.stage === 'find') targets = findTargets(crops, answers, batch);
   if (plan.stage === 'check') targets = newTargets(before, interim);
-  const next = nextCrops({
-    section: plan.section,
-    picture: plan.picture,
-    stage: plan.stage,
-    crops,
-    targets,
-    rows: backgroundRows(interim),
-    inkCells: plan.inkCells,
-    roundsByRow: plan.roundsByRow,
-    maxCrops: plan.maxCrops,
-  });
+  // An empty batch moves on to the next stage; the run ends only after the check stage adds nothing.
+  let state = plan.stage;
+  let next;
+  for (;;) {
+    next = nextCrops({
+      section: plan.section,
+      picture: plan.picture,
+      stage: state,
+      crops,
+      targets,
+      rows: backgroundRows(interim),
+      inkCells: plan.inkCells,
+      roundsByRow: plan.roundsByRow,
+      maxCrops: plan.maxCrops,
+    });
+    if (next.add.length > 0 || state === 'check' || state === 'done') break;
+    state = next.stage;
+    targets = [];
+  }
   if (next.add.length === 0) {
     // Last pass: pieces that were kept apart may now join, as in the old path.
     const suggestions = keepInSection(mergeCropResults(results, { joinCut: true }), plan.section);

@@ -347,7 +347,17 @@ describe('grave-row mapping over MCP', () => {
         image: 0,
         rows: [],
       });
-      assert.equal(late.text, NOT_FOUND);
+      // A retried answer for an image already stored gets that answer back, unchanged.
+      assert.equal(late.json.unchanged, true);
+      assert.equal(late.json.finished, true);
+      // A new answer on a finished run is refused.
+      const fresh = await call(client, 'mapping_submit_rows', {
+        ...at(),
+        run_id: run.run_id,
+        image: 99,
+        rows: [],
+      });
+      assert.match(fresh.text, /finished|no image/);
     });
   });
 

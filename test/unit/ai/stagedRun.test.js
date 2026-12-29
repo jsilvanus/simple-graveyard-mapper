@@ -215,3 +215,24 @@ describe('storedRowsOf', () => {
 
 // Keep the merge import referenced: whole-row results are built with the same merge the run uses.
 void mergeCropResults;
+
+describe('an empty find batch with ink left', () => {
+  it('goes on to read and check instead of finishing', () => {
+    const crops = findCrops(SECTION, PICTURE);
+    const answers = Object.fromEntries(crops.map((_, i) => [String(i), []]));
+    // One dark cell inside the section that no read image covers.
+    const inkCells = [{ x: 2000, y: 2000, n: 200 }];
+    const plan = {
+      stage: 'find',
+      batchStart: 0,
+      picture: PICTURE,
+      section: SECTION,
+      inkCells,
+      maxCrops: 150,
+    };
+    const result = advanceStaged({ plan, crops, answers });
+    assert.equal(result.finished, false);
+    assert.notEqual(result.plan.stage, 'done');
+    assert.ok(result.crops.length > crops.length, 'a read or check image is added');
+  });
+});
