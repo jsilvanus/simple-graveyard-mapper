@@ -732,6 +732,12 @@ export function createAiMapping(deps) {
     });
   }
 
+  /** A row read in parts: its two pieces came from neighbouring images and were joined. */
+  function partsView(it) {
+    if (!it.parts) return null;
+    return h('p', { class: 'ai-parts', text: t('aiPartsNote') });
+  }
+
   function reasonsView(it) {
     if (it.reasons.length === 0) return null;
     return h(
@@ -808,6 +814,7 @@ export function createAiMapping(deps) {
         rereadingView(it),
         cornerNoteView(it),
         duplicateView(it),
+        partsView(it),
         reasonsView(it),
         h('div', { class: 'ai-actions' }, [
           h('button', {
@@ -904,11 +911,13 @@ export function createAiMapping(deps) {
     li.querySelector('.ai-rereading')?.remove();
     li.querySelector('.ai-corner-note')?.remove();
     li.querySelector('.ai-dup')?.remove();
+    li.querySelector('.ai-parts')?.remove();
     const before = li.querySelector('.ai-actions');
     const extra = [
       rereadingView(it),
       cornerNoteView(it),
       duplicateView(it),
+      partsView(it),
       reasonsView(it),
     ].filter(Boolean);
     if (before) before.before(...extra);
@@ -1334,6 +1343,8 @@ export function createAiMapping(deps) {
       count: null,
       widths: [],
       reasons: [],
+      // Set when the row was joined from two pieces read in different images.
+      parts: Boolean(s.parts),
     };
     await measure(candidate);
     return candidate;

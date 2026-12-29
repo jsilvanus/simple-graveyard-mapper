@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.44.0
+
+- AI review view for staged runs: find crops show how many marks they have, and their rough marks are not drawn as rows; a row the model cut at an image edge is dotted and says so; a row read in parts is marked in the suggestion list. Round limits are kept per row, which also fixes a NaN key that shared one counter in 0.43.3. A wider image is never requested twice.
+
 ## 0.43.4
 
 - Staged MCP runs: the wider-round limit is counted per row by its centre (nearest record within half the row's short side), not by a cell key. Fixes a key that was NaN for every row in 0.43.3, which let one row's rounds stop all rows.

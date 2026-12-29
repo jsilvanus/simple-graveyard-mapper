@@ -375,9 +375,14 @@ export function nextCrops(state) {
       if (whole) continue;
       const record = matchRecord(records, row);
       if (record.n >= WIDER_MAX_ROUNDS) continue;
-      const best = near.reduce((a, b) => (overlapArea(box, b) > overlapArea(box, a) ? b : a));
+      // The newest crop wins a tie, so a row is widened from its latest image.
+      const best = near.reduce((a, b) => (overlapArea(box, b) >= overlapArea(box, a) ? b : a));
       const wide = widerCrop(row, best, picture);
       if (!wide) continue;
+      // The same image is never requested twice, even when two rows ask for it.
+      const same = (c) =>
+        c.x === wide.x && c.y === wide.y && c.width === wide.width && c.height === wide.height;
+      if (state.crops.some(same) || add.some(same)) continue;
       add.push({ ...wide, kind: 'wider' });
       record.n += 1;
     }
@@ -390,37 +395,60 @@ export function nextCrops(state) {
 }
 
 /**
- * Round counts are kept per row, not per id (ids renumber at a merge). A record is a row's
- * centre and count. A row uses the nearest record whose centre is within half its short
- * side (at least 30 px), so two neighbouring rows, which are further apart than that, keep
- * their own counts, and a row that drifts a little after a wider read keeps its count.
- * Returns the record for this row, adding one when none is near.
+ * Round counts are kept per row, not per id (ids renumber at a merge). A record holds a row's
+ * centre, its box and its count. A row uses the record it overlaps most, or the nearest
+ * centre within half its thickness (at least 15 px). Overlap keeps a row that grew after a
+ * wider read on its record; the thickness, not the box side, keeps a tilted row from
+ * matching a neighbour. Returns the record for this row, adding one when none is near.
  */
 function matchRecord(records, row) {
   const xs = row.corners.map((p) => p.x);
   const ys = row.corners.map((p) => p.y);
-  const cx = (Math.min(...xs) + Math.max(...xs)) / 2;
-  const cy = (Math.min(...ys) + Math.max(...ys)) / 2;
-  const short = Math.min(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys));
-  const tolerance = Math.max(30, short / 2);
+  const box = {
+    minX: Math.min(...xs),
+    maxX: Math.max(...xs),
+    minY: Math.min(...ys),
+    maxY: Math.max(...ys),
+  };
+  const cx = (box.minX + box.maxX) / 2;
+  const cy = (box.minY + box.maxY) / 2;
+  const thickness = quadThickness(row.corners);
+  const tolerance = Math.max(15, thickness / 2);
   let best = null;
-  let bestD = Infinity;
+  let bestScore = 0;
   for (const r of records) {
-    const d = Math.hypot(r.x - cx, r.y - cy);
-    if (d <= tolerance && d < bestD) {
+    const overlap =
+      Math.max(0, Math.min(r.maxX, box.maxX) - Math.max(r.minX, box.minX)) *
+      Math.max(0, Math.min(r.maxY, box.maxY) - Math.max(r.minY, box.minY));
+    const smaller = Math.min(
+      (r.maxX - r.minX) * (r.maxY - r.minY),
+      (box.maxX - box.minX) * (box.maxY - box.minY),
+    );
+    const near = Math.hypot(r.cx - cx, r.cy - cy) <= tolerance;
+    const score = smaller > 0 && overlap / smaller > 0.5 ? overlap / smaller : near ? 0.01 : 0;
+    if (score > bestScore) {
       best = r;
-      bestD = d;
+      bestScore = score;
     }
   }
-  if (best) {
-    // Follow the row: the record moves to its latest centre.
-    best.x = cx;
-    best.y = cy;
-    return best;
+  const record = best ?? { cx, cy, n: 0, ...box };
+  if (!best) records.push(record);
+  // Follow the row: the record takes its latest box.
+  Object.assign(record, { cx, cy, ...box });
+  return record;
+}
+
+/** The thickness of a quadrilateral: its area over its longest side. */
+function quadThickness(corners) {
+  let twice = 0;
+  let longest = 0;
+  for (let i = 0; i < corners.length; i++) {
+    const a = corners[i];
+    const b = corners[(i + 1) % corners.length];
+    twice += a.x * b.y - b.x * a.y;
+    longest = Math.max(longest, Math.hypot(b.x - a.x, b.y - a.y));
   }
-  const fresh = { x: cx, y: cy, n: 0 };
-  records.push(fresh);
-  return fresh;
+  return longest > 0 ? Math.abs(twice) / 2 / longest : 0;
 }
 
 function boxInside(box, crop) {

@@ -3,6 +3,7 @@ import { describe, it } from 'node:test';
 import { advanceStaged, storedRowsOf } from '../../../src/server/ai/stagedRun.js';
 import { findCrops, INK_CELL_PX } from '../../../src/server/ai/rowPlan.js';
 import { mergeCropResults } from '../../../src/server/ai/merge.js';
+import { checkRows } from '../../../src/server/ai/prompt.js';
 
 const PICTURE = { width: 6000, height: 4000 };
 const SECTION = { x: 1000, y: 1000, width: 3000, height: 2000 };
@@ -116,7 +117,18 @@ function runScripted({ pauseAfterFind }) {
     if (pending.length === 0) throw new Error('a batch has no pending image');
     const newAnswers = { ...answers };
     for (const i of pending) {
-      newAnswers[String(i)] = storedRowsOf(crops[i], answerImage(crops[i], plan.stage));
+      // The answer goes through the server's own parser and limits, at the size it was sent.
+      const crop = crops[i];
+      const scale = crop.scale ?? 1;
+      const sent = {
+        width: Math.max(1, Math.round(crop.width * scale)),
+        height: Math.max(1, Math.round(crop.height * scale)),
+      };
+      const parsed = checkRows(
+        { rows: answerImage(crop, plan.stage).map((r) => ({ ...r, corners: r.corners })) },
+        sent,
+      );
+      newAnswers[String(i)] = storedRowsOf(crop, parsed.rows);
     }
     const result = advanceStaged({ plan, crops, answers: newAnswers });
     state = { plan: result.plan, crops: result.crops, answers: result.answers };
@@ -167,6 +179,15 @@ describe('staged run, scripted client', () => {
     assert.ok(
       out.crops.some((c) => c.kind === 'find'),
       'the run began with find images',
+    );
+    // The 2400 px row cannot fit in one read image, so it needs a wider read or a join.
+    assert.ok(
+      out.crops.some((c) => c.kind === 'read' || c.kind === 'wider' || c.kind === 'check'),
+      'a long row is read in the later stages',
+    );
+    assert.ok(
+      out.suggestions.every((r) => r.parts !== true || r.corners.length === 4),
+      'a row read in parts keeps its four corners',
     );
   });
 
