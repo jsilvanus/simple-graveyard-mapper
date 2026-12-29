@@ -14,7 +14,7 @@ import { findRowCorners } from '../core/cornerFinder.js';
 import { knownRowsIn } from '../core/aiKnownRows.js';
 import { agentPanelNodes, copyText, h } from './aiAgentView.js';
 import { openCropView } from './aiCropView.js';
-import { bgToMap } from './cornerSpace.js';
+import { bgToMap, graveLinesOf } from './cornerSpace.js';
 import { getPoints } from '../core/editOps.js';
 import { sectionAt } from '../core/lineOps.js';
 import {
@@ -1401,6 +1401,9 @@ export function createAiMapping(deps) {
         moveCorner: (it, index, bg, phase) => moveCornerFromZoom(it, index, bg, phase),
         // The side the first grave is on, and changing it: the row is measured again on that side.
         firstGrave: (it) => it.firstGrave ?? null,
+        // The grave divisions of a row, as segments in background px: one per grave edge, cut at the
+        // cumulative share of the widths. Only ratios of the widths are used, so their unit does not matter.
+        graveLines: (it) => graveLinesOf(it, it.geo ?? geoOf(it)),
         setFirstGrave: (it, side) => setFirstGrave(it, side),
       },
       list: () => api(`${base}/crops`),

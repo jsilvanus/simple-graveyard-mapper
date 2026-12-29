@@ -10,7 +10,7 @@
 import { h } from './aiAgentView.js';
 import { t } from '../../shared/i18n/index.js';
 import { markCropDuplicates } from '../core/aiSuggestions.js';
-import { cropToBg } from './cornerSpace.js';
+import { bgToCrop, cropToBg } from './cornerSpace.js';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
@@ -36,6 +36,8 @@ export function openCropView(deps) {
   let polygons = [];
   /** The handle groups of the crop on screen, by row index. */
   let handleGroups = [];
+  /** The grave divisions of the crop on screen. */
+  let graveGroup = null;
   /** A corner being dragged in this view: its row, corner and the item it moves. */
   let cornerDrag = null;
 
@@ -338,8 +340,33 @@ export function openCropView(deps) {
       svg.append(group);
       return group;
     });
+    graveGroup = document.createElementNS(SVG_NS, 'g');
+    graveGroup.setAttribute('class', 'ai-zoom-graves');
+    svg.append(graveGroup);
     paintRows();
+    paintGraves(crop);
     return svg;
+  }
+
+  /** The grave divisions of the picked row, drawn in crop pixels. Nothing is drawn without an item. */
+  function paintGraves(crop) {
+    if (!graveGroup) return;
+    graveGroup.replaceChildren();
+    const row = crop?.rows?.[picked];
+    if (!row || !review?.graveLines) return;
+    const item = itemForRow(crop, row);
+    if (!item) return;
+    for (const { a, b } of review.graveLines(item)) {
+      const p = bgToCrop(crop, a);
+      const q = bgToCrop(crop, b);
+      const line = document.createElementNS(SVG_NS, 'line');
+      line.setAttribute('x1', String(p.x));
+      line.setAttribute('y1', String(p.y));
+      line.setAttribute('x2', String(q.x));
+      line.setAttribute('y2', String(q.y));
+      line.setAttribute('class', 'ai-zoom-grave-line');
+      graveGroup.append(line);
+    }
   }
 
   /** A handle is big enough to touch: about 14 screen pixels, whatever the crop's size. */
@@ -430,6 +457,7 @@ export function openCropView(deps) {
       if (index === picked) classes.push('ai-zoom-row-picked');
       polygon.setAttribute('class', classes.join(' '));
     });
+    if (graveGroup && crops[current]) paintGraves(crops[current]);
     handleGroups.forEach((group, index) => {
       if (index === picked) group.removeAttribute('hidden');
       else group.setAttribute('hidden', '');

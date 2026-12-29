@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.44.5
+
+- The zoomed AI review draws the grave divisions of the picked row: one line per grave edge, placed by the widths of its graves. The divisions use only the ratios of the widths, and the row is read from its start-oriented corners.
+
 ## 0.44.4
 
 - The zoomed AI review shows and changes a row's starting end: a button cycles the side the first grave is on (left, top, right, bottom), and the row is measured again on that side, as after a corner drag. Unsaved until accepted, like the other decisions.
