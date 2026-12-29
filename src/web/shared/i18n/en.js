@@ -912,6 +912,7 @@ export const strings = {
   aiResultsUnique: '{n} detections, {u} probable unique rows',
   aiDupLikely: 'Probably the same row as {list}. Keep one or both.',
   aiDupPossible: 'Possibly the same row as {list}.',
+  aiDupAccepted: 'Overlaps a suggestion you accepted.',
   aiAcceptClear: 'I have checked the corners: accept rows without remarks ({n})',
   aiCornersCheck: 'Check the corners on the map.',
   aiCornersFromLines: 'The corners were fitted to the lines in the image. Check them on the map.',

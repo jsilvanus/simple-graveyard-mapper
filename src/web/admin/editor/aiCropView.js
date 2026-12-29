@@ -139,7 +139,12 @@ export function openCropView(deps) {
         picked = index;
         paintRows();
         const dup = crop.rows[index].dup;
-        const others = dup ? dup.with.map((o) => o.crop).join(', ') : '';
+        const others = dup
+          ? dup.with
+              .filter((o) => o.level === dup.level)
+              .map((o) => o.crop)
+              .join(', ')
+          : '';
         info.textContent = [
           t('aiZoomRowPicked', { n: index + 1 }),
           dup

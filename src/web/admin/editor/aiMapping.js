@@ -157,6 +157,10 @@ export function createAiMapping(deps) {
   let onMapCount = 0;
   /** Probable unique rows among the results: groups of likely duplicates. */
   let uniqueRows = 0;
+  /** Suggestions accepted in this review, kept for the duplicate marks of the ones left. */
+  let acceptedItems = [];
+  /** The corners each accepted suggestion became, by item. */
+  const acceptedOwn = new Map();
   let processing = { done: 0, total: 0 };
   /** The agent text and its expiry: in memory only, never in storage. */
   let agentText = null;
@@ -602,10 +606,23 @@ export function createAiMapping(deps) {
   }
 
   /** Suggestions that may be the same row as another one are never in "accept clear". */
+  function isClear(it) {
+    return it.reasons.length === 0 && !it.dup?.level && it.section && canAccept(it);
+  }
+
   function clearCount() {
-    return items.filter(
-      (it) => it.reasons.length === 0 && !it.dup?.level && it.section && canAccept(it),
-    ).length;
+    return items.filter(isClear).length;
+  }
+
+  /** Marks the duplicates again over the items left and the ones accepted, and counts the rows. */
+  function refreshDuplicates() {
+    markDuplicates(items.concat(acceptedItems));
+    uniqueRows = new Set(items.map((it) => it.dup?.group)).size;
+  }
+
+  /** How a suggestion is named on its card and in the notes: its label, or its place in the list. */
+  function rowName(it) {
+    return it.label || String(items.indexOf(it) + 1);
   }
 
   function summaryText() {
@@ -670,7 +687,6 @@ export function createAiMapping(deps) {
   }
 
   function titleView(it) {
-    const index = items.indexOf(it);
     const check = it.reasons.length > 0;
     return h(
       'button',
@@ -682,7 +698,7 @@ export function createAiMapping(deps) {
         on: { click: () => select(it.id) },
       },
       [
-        h('strong', { text: t('aiRowTitle', { n: it.label || String(index + 1) }) }),
+        h('strong', { text: t('aiRowTitle', { n: rowName(it) }) }),
         check ? h('span', { class: 'ai-check-mark', text: `! ${t('aiCheckBadge')}` }) : null,
       ],
     );
@@ -698,11 +714,18 @@ export function createAiMapping(deps) {
 
   /** Names the suggestions this one may be the same row as. Nothing is dropped: the person decides. */
   function duplicateView(it) {
-    if (!it.dup?.level) return null;
-    const list = it.dup.with.map((other) => items.indexOf(other) + 1).join(', ');
+    const level = it.dup?.level;
+    if (!level) return null;
+    const partners = level === 'likely' ? it.dup.likely : it.dup.possible;
+    const pending = partners.filter((o) => items.includes(o));
+    if (pending.length === 0) {
+      if (!partners.some((o) => acceptedItems.includes(o))) return null;
+      return h('p', { class: 'ai-dup', text: t('aiDupAccepted') });
+    }
+    const list = pending.map((o) => rowName(o)).join(', ');
     return h('p', {
       class: 'ai-dup',
-      text: t(it.dup.level === 'likely' ? 'aiDupLikely' : 'aiDupPossible', { list }),
+      text: t(level === 'likely' ? 'aiDupLikely' : 'aiDupPossible', { list }),
     });
   }
 
@@ -822,6 +845,7 @@ export function createAiMapping(deps) {
                 if (handleDrag?.id === it.id) handleDrag = null;
                 items = items.filter((x) => x !== it);
                 if (selectedId === it.id) selectedId = null;
+                refreshDuplicates();
                 refreshReasons();
                 renderPanel();
               },
@@ -882,6 +906,7 @@ export function createAiMapping(deps) {
     li.querySelector('.ai-reasons')?.remove();
     li.querySelector('.ai-rereading')?.remove();
     li.querySelector('.ai-corner-note')?.remove();
+    li.querySelector('.ai-dup')?.remove();
     const before = li.querySelector('.ai-actions');
     const extra = [
       rereadingView(it),
@@ -1210,7 +1235,9 @@ export function createAiMapping(deps) {
       await new Promise((resolve) => setTimeout(resolve, 0));
     }
     items = out;
-    uniqueRows = markDuplicates(items).unique;
+    acceptedItems = [];
+    acceptedOwn.clear();
+    refreshDuplicates();
     for (const it of items) recount(it);
     selectedId = null;
     view = 'results';
@@ -1373,7 +1400,11 @@ export function createAiMapping(deps) {
 
   /** Removes the item from the list when its row is already on the map, and says so. */
   function stillFree(it) {
-    if (!overlapsExistingRow(deps.doc(), it.corners)) return true;
+    // A row accepted from this one's duplicate group is not a clash: keeping both is allowed.
+    const own = [...(it.dup?.likely ?? []), ...(it.dup?.possible ?? [])]
+      .filter((o) => acceptedOwn.has(o))
+      .map((o) => acceptedOwn.get(o));
+    if (!overlapsExistingRow(deps.doc(), it.corners, own)) return true;
     items = items.filter((x) => x !== it);
     onMapCount += 1;
     return false;
@@ -1412,8 +1443,11 @@ export function createAiMapping(deps) {
       return setMessage(t('aiOnMapSkipped'));
     }
     deps.commit(createSuggestedRowsCommand(deps.doc(), [rowOf(it)]));
+    acceptedOwn.set(it, it.corners);
+    acceptedItems.push(it);
     items = items.filter((x) => x !== it);
     if (selectedId === it.id) selectedId = null;
+    refreshDuplicates();
     for (const other of items) recount(other);
     message = t('aiAccepted', { n: 1 });
     renderPanel();
@@ -1421,7 +1455,7 @@ export function createAiMapping(deps) {
 
   function acceptClear() {
     if (!deps.canWrite) return;
-    const clear = items.filter((it) => it.reasons.length === 0 && it.section && canAccept(it));
+    const clear = items.filter(isClear);
     if (!stillSameBackground(clear)) return;
     const free = clear.filter((it) => stillFree(it));
     const skipped = clear.length - free.length;
@@ -1430,7 +1464,12 @@ export function createAiMapping(deps) {
       return setMessage(skipped ? t('aiOnMapSkipped') : t('aiNothingToAccept'));
     }
     deps.commit(createSuggestedRowsCommand(deps.doc(), free.map(rowOf)));
+    for (const it of free) {
+      acceptedOwn.set(it, it.corners);
+      acceptedItems.push(it);
+    }
     items = items.filter((it) => !free.includes(it));
+    refreshDuplicates();
     for (const it of items) recount(it);
     message = t('aiAcceptedMany', { n: free.length, skipped });
     renderPanel();
@@ -1627,6 +1666,7 @@ export function createAiMapping(deps) {
 
   /** Pointer up on a handle: the dragged corners are measured; accept waits for that. */
   async function finishAdjust(it) {
+    refreshDuplicates();
     renderPanel();
     await settle(endDrag(it));
   }

@@ -912,6 +912,7 @@ export const strings = {
   aiResultsUnique: '{n} tunnistusta, {u} todennäköisesti eri riviä',
   aiDupLikely: 'Todennäköisesti sama rivi kuin {list}. Säilytä yksi tai molemmat.',
   aiDupPossible: 'Mahdollisesti sama rivi kuin {list}.',
+  aiDupAccepted: 'Osuu tekoälyehdotukseen, jonka hyväksyit.',
   aiAcceptClear: 'Olen tarkistanut kulmat: hyväksy rivit, joissa ei ole huomautuksia ({n})',
   aiCornersCheck: 'Tarkista kulmat kartalta.',
   aiCornersFromLines: 'Kulmat on tarkennettu kuvan viivoista. Tarkista ne kartalta.',

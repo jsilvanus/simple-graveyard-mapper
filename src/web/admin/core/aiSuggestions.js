@@ -211,13 +211,16 @@ function overlapShare(a, b) {
  *
  * @param {any} doc parsed SVG document
  * @param {{ x: number, y: number }[]} corners
+ * @param {{ x: number, y: number }[][]} [own] corners of rows accepted from the same group
  * @returns {boolean}
  */
-export function overlapsExistingRow(doc, corners) {
+export function overlapsExistingRow(doc, corners, own = []) {
   for (const node of walkElements(doc.documentElement)) {
     if (node.getAttribute('data-kind') !== 'line') continue;
     const points = getPoints(node);
     if (points.length < 3) continue;
+    // A row this person accepted from the same duplicate group is not a clash.
+    if (own.some((mine) => overlapShare(points, mine) > 0.9)) continue;
     if (overlapShare(points, corners) > ROW_OVERLAP_SHARE) return true;
   }
   return false;
@@ -280,9 +283,10 @@ export function duplicateLevel(corners, other) {
 
 /**
  * Marks the suggestions that may be the same physical row. Nothing is dropped: every item stays,
- * and gets `dup`: `{ level, with, group }`, where `level` is the strongest relation to another
- * item (`likely`, `possible`, or null), `with` lists those items, and `group` numbers the
- * likely-duplicate group it is in. The groups are the probable unique rows.
+ * and gets `dup`: `{ level, likely, possible, group }`, where `level` is the strongest relation to
+ * another item (`likely`, `possible`, or null), `likely` and `possible` list the items at each
+ * level, and `group` numbers the likely-duplicate group it is in. The groups are the probable
+ * unique rows.
  *
  * @template {{ corners: { x: number, y: number }[] }} T
  * @param {T[]} items
@@ -316,7 +320,8 @@ export function markDuplicates(items) {
         : null;
     item.dup = {
       level,
-      with: relations[i].map((r) => r.item),
+      likely: relations[i].filter((r) => r.level === 'likely').map((r) => r.item),
+      possible: relations[i].filter((r) => r.level === 'possible').map((r) => r.item),
       group: groups.get(root),
     };
   });

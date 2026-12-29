@@ -324,10 +324,11 @@ test('markDuplicates keeps every item, marks a likely pair and counts one probab
   );
   assert.equal(unique, 2);
   assert.equal(a.dup.level, 'likely');
-  assert.deepEqual(a.dup.with, [b]);
+  assert.deepEqual(a.dup.likely, [b]);
+  assert.deepEqual(a.dup.possible, []);
   assert.equal(a.dup.group, b.dup.group);
   assert.equal(c.dup.level, null);
-  assert.deepEqual(c.dup.with, []);
+  assert.deepEqual(c.dup.likely, []);
 });
 
 test('duplicateLevel: a partial overlap with a similar tilt is possible, a different tilt is not', () => {
