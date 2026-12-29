@@ -275,7 +275,7 @@ export async function createAgentRun(client, input) {
     ? {
         stage: 'find',
         batchStart: 0,
-        roundsByRow: {},
+        roundsByRow: [],
         picture: staged.picture,
         section: { x: rect.x, y: rect.y, width: rect.width, height: rect.height },
         inkCells: staged.inkCells,

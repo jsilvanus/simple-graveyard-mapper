@@ -10,7 +10,6 @@ import {
   WIDER_MAX_ROUNDS,
   boxOf,
   checkCrops,
-  rowKey,
   findCrops,
   isCut,
   nextCrops,
@@ -232,7 +231,7 @@ describe('nextCrops', () => {
       rows: [row],
       targets: [],
       ink: [],
-      roundsByRow: { [rowKey(row)]: WIDER_MAX_ROUNDS },
+      roundsByRow: [{ x: 4250, y: 4030, n: WIDER_MAX_ROUNDS }],
     };
     const next = nextCrops(state);
     assert.equal(next.done, true);
@@ -251,5 +250,33 @@ describe('nextCrops', () => {
     assert.equal(next.add.length, 0);
     assert.equal(next.budgetHit, true);
     assert.equal(next.done, true);
+  });
+});
+
+describe('round counts per row', () => {
+  const stuckAt = (dy, dx = 0) => {
+    const row = strip('r', 4000 + dx, 4000 + dy, 500, 60, 0);
+    return row;
+  };
+  const read = { x: 3900, y: 3900, width: 560, height: 200, scale: 1, kind: 'read' };
+  const base = (rows, roundsByRow) => ({
+    section: { x: 0, y: 0, width: 1, height: 1 },
+    picture: PICTURE,
+    stage: 'check',
+    crops: [read],
+    rows,
+    targets: [],
+    ink: [],
+    roundsByRow,
+  });
+
+  it('keeps a count for a row that drifts a little', () => {
+    const next = nextCrops(base([stuckAt(20)], [{ x: 4250, y: 4030, n: WIDER_MAX_ROUNDS }]));
+    assert.equal(next.add.length, 0);
+  });
+
+  it('does not share the count of a neighbouring row 80 px away', () => {
+    const next = nextCrops(base([stuckAt(80)], [{ x: 4250, y: 4030, n: WIDER_MAX_ROUNDS }]));
+    assert.ok(next.add.length > 0, 'the neighbour still gets its wider round');
   });
 });

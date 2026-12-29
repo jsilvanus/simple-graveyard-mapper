@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.43.4
+
+- Staged MCP runs: the wider-round limit is counted per row by its centre (nearest record within half the row's short side), not by a cell key. Fixes a key that was NaN for every row in 0.43.3, which let one row's rounds stop all rows.
+
 ## 0.43.3
 
 - Staged MCP runs: wider-round counters are keyed by row position, so renumbering at a merge no longer moves them. The check stage tiles only where ink is left, so it no longer takes seconds under the run's row lock. A run that finishes on blank images returns its stage, next step and editor link.
