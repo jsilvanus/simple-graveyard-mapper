@@ -1470,6 +1470,11 @@ export function createAiMapping(deps) {
    */
   function moveCornerFromZoom(it, index, bg, phase) {
     if (!deps.canWrite || !items.includes(it)) return;
+    if (phase === 'start') {
+      // A press: the drag begins before any measurement can rotate the corners.
+      if (!it.drag) beginDrag(it);
+      return;
+    }
     if (phase === 'cancel') {
       void settle(cancelDrag(it));
       return;

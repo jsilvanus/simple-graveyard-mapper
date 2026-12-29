@@ -464,6 +464,7 @@ export function openCropView(deps) {
     e.currentTarget.setPointerCapture?.(e.pointerId);
     // Handle k is drawn on the item's corner k (repaintFromItems), so the item corner is the handle's index.
     const itemCorner = corner;
+    review.moveCorner(item, itemCorner, null, 'start');
     cornerDrag = {
       id: e.pointerId,
       index,
@@ -479,13 +480,7 @@ export function openCropView(deps) {
     const p = pointIn(svg, e);
     if (!p) return;
     cornerDrag.points[cornerDrag.corner] = [p.x, p.y];
-    polygons[cornerDrag.index].setAttribute(
-      'points',
-      cornerDrag.points.map(([x, y]) => `${x},${y}`).join(' '),
-    );
-    const dot = handleGroups[cornerDrag.index].children[cornerDrag.corner];
-    dot.setAttribute('cx', p.x);
-    dot.setAttribute('cy', p.y);
+    // The row is drawn again from the item by the change notice, so the shape follows the item's order.
     review.moveCorner(cornerDrag.item, cornerDrag.itemCorner, cropToBg(crop, p), 'move');
   }
 
