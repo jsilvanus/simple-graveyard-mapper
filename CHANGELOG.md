@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.42.2
+
+- **Planner for whole rows (internal, not used yet)**: the planning rules for MCP runs in which every grave row is read whole in one image. Nothing changes for users yet. No migration, no new settings.
+
 ## 0.42.1
 
 - **Unfinished drawing survives leaving the editor**: the stored drawing was deleted by a redraw that ran while the map was still loading, before it was read back, so it was lost at random. Nothing is written or removed until the stored drawing has been read. No migration, no new settings.
