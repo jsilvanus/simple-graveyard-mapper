@@ -56,7 +56,13 @@ export function mapToCrop(item, crop, m) {
 export function graveLinesOf(item, geo) {
   const widths = (item.widths ?? []).map(Number).filter((w) => Number.isFinite(w) && w > 0);
   if (widths.length < 2 || item.corners?.length !== 4) return [];
-  const [c0, c1, c2, c3] = item.corners.map((p) => mapToBg(geo, p));
+  let [c0, c1, c2, c3] = item.corners.map((p) => mapToBg(geo, p));
+  // The divisions run along the long sides. Start-oriented corners have c0-c1 long; an unknown start
+  // may not, so the pair that is longer is used.
+  const len = (p, q) => Math.hypot(q.x - p.x, q.y - p.y);
+  if (len(c1, c2) + len(c3, c0) > len(c0, c1) + len(c2, c3)) {
+    [c0, c1, c2, c3] = [c1, c2, c3, c0];
+  }
   const total = widths.reduce((a, w) => a + w, 0);
   const lines = [];
   let acc = 0;
@@ -69,4 +75,25 @@ export function graveLinesOf(item, geo) {
     });
   }
   return lines;
+}
+
+/**
+ * The index of the point nearest to `target`. A row's corners can come back in another order after
+ * a measurement, so a handle must find its item corner by position, never by index.
+ *
+ * @param {{x:number,y:number}[]} points
+ * @param {{x:number,y:number}} target
+ * @returns {number}
+ */
+export function nearestCorner(points, target) {
+  let best = 0;
+  let bestD = Infinity;
+  points.forEach((p, j) => {
+    const d = Math.hypot(p.x - target.x, p.y - target.y);
+    if (d < bestD) {
+      bestD = d;
+      best = j;
+    }
+  });
+  return best;
 }

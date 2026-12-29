@@ -40,3 +40,21 @@ describe('grave divisions', () => {
     assert.deepEqual(a, b);
   });
 });
+
+describe('grave divisions with the long side in another place', () => {
+  it('an unknown start with the long sides across the corners: the lines still run across the row', () => {
+    // The review's example: long sides are c0-c3 and c1-c2 (x = 40 and 960 in map units).
+    const item = {
+      corners: [
+        { x: 40, y: 60 },
+        { x: 40, y: 220 },
+        { x: 960, y: 220 },
+        { x: 960, y: 60 },
+      ],
+      widths: ['1', '1'],
+    };
+    const [line] = graveLinesOf(item, { dx: 0, dy: 0, scale: 1 });
+    // A division across the row is vertical here: its two ends share x.
+    assert.ok(Math.abs(line.a.x - line.b.x) < 1e-9, `${line.a.x} vs ${line.b.x}`);
+  });
+});

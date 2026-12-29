@@ -367,7 +367,7 @@ export function nextCrops(state) {
   if (state.stage === 'read') {
     const readImages = state.crops.filter((c) => c.kind === 'read');
     const check = state.inkCells
-      ? checkCropsFromCells(state.inkCells, readImages, picture, room)
+      ? checkCropsFromCells(state.inkCells, readImages, picture)
       : checkCrops(state.ink ?? [], readImages, picture);
     return finish('check', check);
   }
