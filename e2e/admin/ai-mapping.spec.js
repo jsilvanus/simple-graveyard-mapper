@@ -216,6 +216,18 @@ async function fakeAi(page, state) {
     if (req.method() === 'GET' && path === `${AI}/runs/${RUN_ID}`) {
       return json({ run: runOf(state.run) });
     }
+    if (req.method() === 'GET' && path === `${AI}/runs/${RUN_ID}/decisions`) {
+      return json({ decisions: state.decisions ?? {} });
+    }
+    if (req.method() === 'PUT' && path === `${AI}/runs/${RUN_ID}/decisions`) {
+      const { decisions } = req.postDataJSON();
+      state.decisions = { ...(state.decisions ?? {}) };
+      for (const [id, value] of Object.entries(decisions)) {
+        if (value === null) delete state.decisions[id];
+        else state.decisions[id] = value;
+      }
+      return json({ decisions: state.decisions });
+    }
     if (req.method() === 'POST' && path === `${AI}/runs/${RUN_ID}/cancel`) {
       seen.cancels += 1;
       return json({ run: runOf({ status: 'cancelled' }) });
@@ -1286,13 +1298,13 @@ test.describe.serial('editor: AI grave mapping by Claude Code (agent)', () => {
  * Duplicates: one clean row (GOOD) and a second, nearly the same row (a likely duplicate of it),
  * as two crops of the same row can give. Both must stay in the list, marked; none is dropped.
  */
-const DUP_A = { ...GOOD, id: 'd1' };
+const DUP_A = { ...GOOD, id: 'r11' };
 // A few px off GOOD: with a larger shift the row is no longer read cleanly from rowImage(), gets a
 // check reason, and is never "clear" in the reject test. Its own label, so label_taken does not
 // keep it out of "accept clear" by itself.
 const DUP_B = {
   ...GOOD,
-  id: 'd2',
+  id: 'r12',
   corners: rectCorners(44, 62, 956, 222),
   label: '91',
 };
@@ -1314,11 +1326,13 @@ test.describe.serial('editor: AI duplicate suggestions, phone width', () => {
     await page.setViewportSize(PHONE);
     await loginAs(page, 'dev-admin');
     await publishFixture(page);
-    await fakeAi(page, { enabled: true, running: false, run: runOf({ suggestions }) });
+    const state = { enabled: true, running: false, run: runOf({ suggestions }) };
+    await fakeAi(page, state);
     await page.goto(MAP);
     await expect(page.locator('svg.canvas')).toBeVisible();
     await page.waitForSelector('[data-role="bg"]');
     await runToResults(page);
+    return state;
   }
 
   test('both duplicates stay in the list and are marked; accept clear skips them', async ({
@@ -1348,6 +1362,20 @@ test.describe.serial('editor: AI duplicate suggestions, phone width', () => {
     await expect(rowsOnMap(page)).toHaveCount(2);
     await expect(page.getByText('Rivi on jo kartalla, ehdotusta ei lisätty.')).toHaveCount(0);
     await shot(page, 'dup-phone-keep-both');
+  });
+
+  test('a rejected row stays out after a reload, because the decision is kept with the run', async ({
+    page,
+  }) => {
+    const state = await openDuplicates(page, [DUP_A, DUP_B]);
+    await items(page).nth(1).getByRole('button', { name: 'Hylkää', exact: true }).click();
+    await expect(items(page)).toHaveCount(1);
+    state.running = false;
+    await page.reload();
+    await runToResults(page);
+    await expect(items(page)).toHaveCount(1);
+    await expect(items(page).nth(0).locator('.ai-dup')).toHaveCount(0);
+    await shot(page, 'decision-kept-phone');
   });
 
   test('reject one: the other loses its mark and can be accepted by accept clear', async ({

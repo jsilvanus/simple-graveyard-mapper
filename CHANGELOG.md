@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.41.0
+
+- **Decisions survive a reload**: accepting, rejecting or accepting clear in the AI suggestions is saved with the run. After a reload a rejected row stays out. A row accepted earlier that is not on the map now (its draft was not saved) comes back as waiting. If a decision cannot be saved, the editor says so. Uses the run decisions API of 0.40.0. No migration beyond 025, no new settings.
+
 ## 0.40.0
 
 - **Decisions are kept with the AI run**: a suggestion accepted, rejected or undecided is stored with its run (new `decisions` column, migration 025), so a reload or another device does not turn decided rows back into waiting ones. API: `GET` and `PUT` `.../ai-mapping/runs/:id/decisions`. The editor uses it in the next release. Undecided is `null`; a key not sent is unchanged.

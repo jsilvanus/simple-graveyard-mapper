@@ -842,6 +842,7 @@ export function createAiMapping(deps) {
               click: (e) => {
                 e.stopPropagation();
                 discardItem(it);
+                saveDecisions({ [it.id]: 'rejected' });
                 if (handleDrag?.id === it.id) handleDrag = null;
                 items = items.filter((x) => x !== it);
                 if (selectedId === it.id) selectedId = null;
@@ -1234,7 +1235,16 @@ export function createAiMapping(deps) {
       renderPanel();
       await new Promise((resolve) => setTimeout(resolve, 0));
     }
-    items = out;
+    // A row rejected earlier stays out. A row accepted earlier that is not on the map now (its
+    // draft was not saved) comes back as waiting, since analyse() already left out rows on the map.
+    const decided = await api(`${apiBase}/runs/${encodeURIComponent(finished.id)}/decisions`).catch(
+      () => ({ decisions: {} }),
+    );
+    // Another run was opened while this one was read: its list must not replace this one.
+    if (run && run.id !== finished.id) return;
+    const local = localDecisions.runId === finished.id ? localDecisions.decisions : {};
+    const known = { ...(decided.decisions ?? {}), ...local };
+    items = out.filter((it) => known[it.id] !== 'rejected');
     acceptedItems = [];
     acceptedOwn.clear();
     refreshDuplicates();
@@ -1334,6 +1344,28 @@ export function createAiMapping(deps) {
   }
 
   /** Opens the zoomed review of the current run, over the page, apart from the map. */
+  /**
+   * Decisions made in this page, per run: they hold for this page even when a save fails, and
+   * they are merged over what the server says when the results are read again.
+   */
+  let localDecisions = { runId: null, decisions: {} };
+
+  /**
+   * Keeps decisions of the run (accepted or rejected) with the run, so that a reload does not turn
+   * them back into waiting rows. A failed save says so; the decisions still hold in the page.
+   * @param {Record<string, 'accepted' | 'rejected'>} changes
+   */
+  function saveDecisions(changes) {
+    if (!run?.id) return;
+    if (localDecisions.runId !== run.id) localDecisions = { runId: run.id, decisions: {} };
+    Object.assign(localDecisions.decisions, changes);
+    api(`${apiBase}/runs/${encodeURIComponent(run.id)}/decisions`, {
+      method: 'PUT',
+      body: { decisions: changes },
+    }).catch(() => setMessage(t('aiDecisionNotSaved')));
+  }
+
+  /** The "Olen tarkistanut" comment sits above openZoom, which opens the zoomed review. */
   function openZoom() {
     const id = run?.id;
     if (!id) return;
@@ -1444,6 +1476,7 @@ export function createAiMapping(deps) {
       return setMessage(t('aiOnMapSkipped'));
     }
     deps.commit(createSuggestedRowsCommand(deps.doc(), [rowOf(it)]));
+    saveDecisions({ [it.id]: 'accepted' });
     acceptedOwn.set(it, it.corners);
     acceptedItems.push(it);
     items = items.filter((x) => x !== it);
@@ -1466,6 +1499,7 @@ export function createAiMapping(deps) {
       return setMessage(skipped ? t('aiOnMapSkipped') : t('aiNothingToAccept'));
     }
     deps.commit(createSuggestedRowsCommand(deps.doc(), free.map(rowOf)));
+    saveDecisions(Object.fromEntries(free.map((it) => [it.id, 'accepted'])));
     for (const it of free) {
       acceptedOwn.set(it, it.corners);
       acceptedItems.push(it);
