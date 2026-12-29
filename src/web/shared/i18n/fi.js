@@ -904,6 +904,12 @@ export const strings = {
   aiZoomCropName: 'Ruutu {n}',
   aiZoomRowsState: '{n} riviä',
   aiZoomFindState: 'karkea haku, {n} merkintää',
+  aiZoomStartSide: 'Alkupää: {side}',
+  aiSide_left: 'vasen',
+  aiSide_top: 'ylä',
+  aiSide_right: 'oikea',
+  aiSide_bottom: 'ala',
+  aiSide_unknown: 'ei tiedossa',
   aiZoomRowCut: 'Luettu osissa: rivi ulottuu kuvan reunaan',
   aiZoomCornerHandle: 'Hörnan kahva: vedä hörnan kohtaan',
   aiZoomCornerNoItem:
