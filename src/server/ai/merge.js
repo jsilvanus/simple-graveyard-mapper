@@ -314,6 +314,7 @@ function join(a, b) {
       first_grave: a.row.first_grave === b.row.first_grave ? a.row.first_grave : 'unknown',
       certainty,
       cut_off: true,
+      parts: true,
     },
   };
 }
@@ -342,17 +343,22 @@ function toBackground(row, crop, index) {
  * @param {{ crop: { x: number, y: number }, rows: CropRow[] }[]} results one entry per crop, in crop order
  * @returns {Suggestion[]}
  */
-export function mergeCropResults(results) {
+export function mergeCropResults(results, { joinCut = true } = {}) {
   /** @type {Item[]} */
   const kept = [];
   results.forEach((result, index) => {
+    // A find image only shows where the rows are; its rows are never suggestions.
+    if (result.kind === 'find') return;
     for (const row of result.rows) {
       let item = toBackground(row, result.crop, index);
       // A piece can bridge two that did not touch each other, so go on until nothing fits.
       for (;;) {
         const at = kept.findIndex((other) => sameRow(other, item));
         if (at === -1) break;
-        const [other] = kept.splice(at, 1);
+        const other = kept[at];
+        // Two cut pieces are joined only once the run has no more images to make (joinCut).
+        if (!joinCut && other.row.cut_off && item.row.cut_off) break;
+        kept.splice(at, 1);
         item = other.row.cut_off && item.row.cut_off ? join(other, item) : better(other, item);
       }
       kept.push(item);
@@ -378,7 +384,28 @@ export function mergeCropResults(results) {
     first_grave: row.first_grave,
     certainty: row.certainty,
     cut_off: row.cut_off,
+    ...(row.parts ? { parts: true } : {}),
   }));
+}
+
+/**
+ * Keeps the suggestions whose centre lies inside a section's box, widened by a margin.
+ * A row centred further out than the margin is dropped.
+ *
+ * @param {Suggestion[]} suggestions
+ * @param {{ x: number, y: number, width: number, height: number }} rect background pixels
+ * @param {number} [margin]
+ */
+export function keepInSection(suggestions, rect, margin = 60) {
+  return suggestions.filter(({ corners }) => {
+    const [cx, cy] = centreOf(corners);
+    return (
+      cx >= rect.x - margin &&
+      cx <= rect.x + rect.width + margin &&
+      cy >= rect.y - margin &&
+      cy <= rect.y + rect.height + margin
+    );
+  });
 }
 
 const round1 = (value) => Math.round(value * 10) / 10;

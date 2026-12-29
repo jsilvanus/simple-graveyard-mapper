@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.42.5
+
+- **Merge rules for whole rows (internal, not used yet)**: find rows never become suggestions; a row joined from pieces is marked as read in parts; cut pieces can wait for the last pass; rows centred outside the section are dropped. Old runs merge as before. No migration, no new settings.
+
 ## 0.42.4
 
 - **Scaled crops and planned images (internal, not used yet)**: a crop can be sent at a scale, and a planned image is rendered within the MCP byte limit or reported as too large, so its rows can be split. Nothing changes for users yet. No migration, no new settings.
