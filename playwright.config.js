@@ -18,12 +18,12 @@ export default defineConfig({
   reporter: process.env.CI ? [['github'], ['list']] : [['list']],
   timeout: 60_000,
   expect: { timeout: 10_000 },
-  // Traces are off unless asked for: PW_TRACE=on npm run test:e2e
+  // Traces are off locally unless asked for (PW_TRACE=on npm run test:e2e); in CI they are kept for failed tests.
   use: {
     baseURL: BASE_URL,
     // Finnish is the default language (P12e): the browser locale is pinned so tests see it.
     locale: 'fi-FI',
-    trace: process.env.PW_TRACE === 'on' ? 'on' : 'off',
+    trace: process.env.PW_TRACE === 'on' ? 'on' : process.env.CI ? 'retain-on-failure' : 'off',
     screenshot: 'only-on-failure',
   },
   projects: [

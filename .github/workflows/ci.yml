@@ -91,6 +91,15 @@ jobs:
       - name: End-to-end tests
         run: npm run test:e2e
 
+      - name: Keep traces and screenshots of failed tests
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-failure-artifacts
+          path: test-results/
+          if-no-files-found: ignore
+          retention-days: 14
+
   image:
     runs-on: ubuntu-latest
     timeout-minutes: 20
