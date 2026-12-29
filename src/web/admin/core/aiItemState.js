@@ -68,7 +68,12 @@ function withMeasurementFreeReasons(current, fresh) {
 /** The fields and reasons of an item as the current measurement and count give them, or null when there is nothing yet. */
 function reviewOf(it, isLabelTaken) {
   const labelTaken = isLabelTaken(it);
-  const suggestion = { ...it.suggestion, corners: it.aiCorners };
+  // The side the person picked for the first grave counts as known; the AI's value is used otherwise.
+  const suggestion = {
+    ...it.suggestion,
+    corners: it.aiCorners,
+    first_grave: it.firstGrave ?? it.suggestion.first_grave,
+  };
   const hasSection = Boolean(it.section);
   const typedCount = (it.userCount ?? null) !== null;
   const reasonsFor = (reasons) =>
@@ -218,6 +223,14 @@ export function createItemActions({ rowCandidates, isLabelTaken }) {
       it.drag = null;
       it.baseCorners = copyPoints(it.corners);
       it.adjusted = true;
+      return measureItem(it, measureWith(it), recount);
+    },
+    /**
+     * A change of the first grave's side: the base corners are measured again. The row is not
+     * marked as adjusted, because no corner was moved by hand.
+     */
+    remeasure(it) {
+      it.drag = null;
       return measureItem(it, measureWith(it), recount);
     },
     /** Pointer cancel, tool change, closing the panel: the corners from before the drag come back and are measured again. */

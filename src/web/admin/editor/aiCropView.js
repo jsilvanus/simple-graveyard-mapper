@@ -13,6 +13,8 @@ import { markCropDuplicates } from '../core/aiSuggestions.js';
 import { bgToCrop, cropToBg, nearestCorner } from './cornerSpace.js';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
+/** How far, in crop pixels, a row's corner may be from its item's original corner. */
+const ROW_MATCH_PX = 6;
 
 /**
  * @param {{
@@ -36,6 +38,30 @@ export function openCropView(deps) {
   let polygons = [];
   /** The handle groups of the crop on screen, by row index. */
   let handleGroups = [];
+  /** The unsubscribe of the review's change listener, once the view is open. */
+
+  /**
+   * Draws the shown crop's rows from their items' current corners, so a drag, a re-measure or a
+   * start change is seen here. A row without an item keeps the corners the server gave.
+   */
+  function repaintFromItems() {
+    const crop = crops[current];
+    if (!crop || polygons.length !== crop.rows.length || !review?.cornersBg) return;
+    crop.rows.forEach((row, i) => {
+      const item = itemForRow(crop, row);
+      if (!item) return;
+      const pts = review.cornersBg(item).map((b) => bgToCrop(crop, b));
+      polygons[i].setAttribute('points', pts.map((p) => `${p.x},${p.y}`).join(' '));
+      row.corners.forEach(([x, y], k) => {
+        const j = nearestCorner(pts, { x, y });
+        const dot = handleGroups[i].children[k];
+        dot.setAttribute('cx', pts[j].x);
+        dot.setAttribute('cy', pts[j].y);
+      });
+    });
+    paintGraves(crop);
+  }
+
   /** The grave divisions of the crop on screen. */
   let graveGroup = null;
   /** A corner being dragged in this view: its row, corner and the item it moves. */
@@ -59,6 +85,8 @@ export function openCropView(deps) {
   });
   // Decisions on the run's rows (the same as the list's), across all crops.
   const review = deps.review ?? null;
+  // Redraw from the items when a drag, a re-measure or a start change moves them.
+  const unsubscribe = review?.subscribe ? review.subscribe(() => repaintFromItems()) : null;
   let rowPick = -1;
   /** The row the decision buttons act on: the one the label names. Set only by paintDecide. */
   let shown = null;
@@ -138,6 +166,7 @@ export function openCropView(deps) {
 
   function close() {
     cancelCornerDrag();
+    unsubscribe?.();
     deps.onClose();
   }
 
@@ -169,8 +198,9 @@ export function openCropView(deps) {
   function cycleStart() {
     if (!review?.setFirstGrave || !shown) return;
     const cur = review.firstGrave?.(shown) ?? null;
-    const idx = START_SIDES.indexOf(cur);
-    review.setFirstGrave(shown, idx < 0 ? 'left' : START_SIDES[(idx + 1) % START_SIDES.length]);
+    const sides = review.startSides?.(shown) ?? START_SIDES;
+    const idx = sides.indexOf(cur);
+    review.setFirstGrave(shown, idx < 0 ? sides[0] : sides[(idx + 1) % sides.length]);
     paintDecide();
   }
 
@@ -179,7 +209,7 @@ export function openCropView(deps) {
     const cur = !disabled && shown && review.firstGrave ? review.firstGrave(shown) : null;
     const side = START_SIDES.includes(cur) ? cur : 'unknown';
     startButton.textContent = t('aiZoomStartSide', { side: t(`aiSide_${side}`) });
-    startButton.disabled = disabled || !review.setFirstGrave;
+    startButton.disabled = disabled || !review.setFirstGrave || !review.canEdit?.();
   }
 
   function paintDecide() {
@@ -383,25 +413,35 @@ export function openCropView(deps) {
     return Math.max(12, Math.round(Math.max(crop.width, crop.height) / 40));
   }
 
-  /** The item whose centre is nearest to the row's centre, within its own crop. */
+  /**
+   * The item this row is. A row belongs to an item only when the item's original corners (before
+   * any drag) are its corners in this crop, each within ROW_MATCH_PX of a row corner. A neighbour
+   * row, or a row whose item is gone, never matches.
+   */
   function itemForRow(crop, row) {
-    if (!review?.moveCorner || !review.pending) return null;
-    const cx = row.corners.reduce((a, [x]) => a + x, 0) / row.corners.length;
-    const cy = row.corners.reduce((a, [, y]) => a + y, 0) / row.corners.length;
-    const want = cropToBg(crop, { x: cx, y: cy });
+    if (!review?.moveCorner || !review.pending || !review.originBg) return null;
     let best = null;
     let bestD = Infinity;
     for (const it of review.pending()) {
       if (cropOfItem(it) !== current) continue;
-      const c = review.centre(it);
-      if (!c) continue;
-      const d = Math.hypot(c.x - want.x, c.y - want.y);
-      if (d < bestD) {
-        bestD = d;
+      const origin = review.originBg(it).map((p) => bgToCrop(crop, p));
+      if (origin.length !== row.corners.length) continue;
+      let sum = 0;
+      let ok = true;
+      for (const [x, y] of row.corners) {
+        const d = Math.min(...origin.map((p) => Math.hypot(p.x - x, p.y - y)));
+        if (d > ROW_MATCH_PX) {
+          ok = false;
+          break;
+        }
+        sum += d;
+      }
+      if (ok && sum < bestD) {
+        bestD = sum;
         best = it;
       }
     }
-    return bestD <= 60 ? best : null;
+    return best;
   }
 
   /** The crop-pixel position of a pointer over the svg, through its screen transform. */
@@ -416,6 +456,7 @@ export function openCropView(deps) {
   }
 
   function startCornerDrag(e, svg, crop, index, corner) {
+    if (!review?.canEdit?.()) return;
     const item = itemForRow(crop, crops[current].rows[index]);
     if (!item) {
       say(t('aiZoomCornerNoItem'));
@@ -565,6 +606,7 @@ export function openCropView(deps) {
   }
 
   function destroy() {
+    unsubscribe?.();
     controller.abort();
     imageAbort?.abort();
     if (imageUrl) URL.revokeObjectURL(imageUrl);
