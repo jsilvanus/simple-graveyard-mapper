@@ -145,7 +145,11 @@ export function knownRowsForCrop(knownRows, crop) {
     rows.push({
       section,
       label,
-      outline: outline.map(([x, y]) => [x - crop.x, y - crop.y]),
+      // The image is drawn at crop.scale, so its pixels are the picture's times that scale.
+      outline: outline.map(([x, y]) => [
+        Math.round((x - crop.x) * (crop.scale ?? 1)),
+        Math.round((y - crop.y) * (crop.scale ?? 1)),
+      ]),
     });
   }
   return rows;

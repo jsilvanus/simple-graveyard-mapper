@@ -161,6 +161,7 @@ export async function storeStagedAnswer(
       unchanged: true,
     });
   }
+  if (run.status === 'done') throw new HttpError(409, 'The run is finished');
   if (n >= crops.length) throw new HttpError(400, 'There is no image with that number.');
   const answers = { ...answered, [key]: storedRowsOf(crops[n], rows) };
   const step = advanceStaged({ plan, crops, answers });
