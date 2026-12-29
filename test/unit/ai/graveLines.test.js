@@ -59,21 +59,30 @@ describe('grave divisions with the long side in another place', () => {
   });
 });
 
-it('the divisions run between the long sides of the chosen ends, even when another pair is longer', () => {
-  // Edges 1 and 3 are the long sides (300 px); edges 0 and 2 are short (60 px). Ends start 1: edge 0
-  // is not the long pair, so the divisions run across the short sides, at 1/3 and 2/3 of the 60 px.
-  const item = {
-    corners: [
-      { x: 0, y: 0 },
-      { x: 0, y: 60 },
-      { x: 300, y: 60 },
-      { x: 300, y: 0 },
-    ],
-    widths: [100, 50, 150],
-    ends: { start: 1, end: 3 },
-  };
-  const [first] = graveLinesOf(item, { dx: 0, dy: 0, scale: 1 });
-  assert.equal(first.a.x, 0);
-  assert.equal(first.b.x, 300);
-  assert.equal(first.a.y, 20);
+it('the divisions start at the chosen start edge, for each start', () => {
+  // Long sides (300 px) are edges 0 and 2; the short ones (60 px) edges 1 and 3. Widths 100/50/150
+  // run from the start edge, so the first division is 1/3 of the way from the start side.
+  const base = [
+    { x: 0, y: 0 },
+    { x: 300, y: 0 },
+    { x: 300, y: 60 },
+    { x: 0, y: 60 },
+  ];
+  const widths = [100, 50, 150];
+  // Start on edge 3 (the left end, corners 3 and 0): the first division is at x 100.
+  const [left] = graveLinesOf(
+    { corners: base, widths, ends: { start: 3, end: 1 } },
+    { dx: 0, dy: 0, scale: 1 },
+  );
+  assert.equal(left.a.x, 100);
+  assert.equal(left.a.y, 0);
+  // Start on edge 1 (the right end, corners 1 and 2): the first division is at x 200, from the right.
+  const [right] = graveLinesOf(
+    { corners: base, widths, ends: { start: 1, end: 3 } },
+    { dx: 0, dy: 0, scale: 1 },
+  );
+  assert.equal(right.a.x, 200);
+  assert.equal(right.a.y, 60);
+  assert.equal(right.b.x, 200);
+  assert.equal(right.b.y, 0);
 });

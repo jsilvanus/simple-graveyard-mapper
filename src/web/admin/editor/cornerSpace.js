@@ -57,16 +57,14 @@ export function mapToCrop(item, crop, m) {
 export function graveLinesOf(item, geo) {
   const widths = (item.widths ?? []).map(Number).filter((w) => Number.isFinite(w) && w > 0);
   if (widths.length < 2 || item.corners?.length !== 4) return [];
-  let [c0, c1, c2, c3] = item.corners.map((p) => mapToBg(geo, p));
-  // The divisions run along the long sides. The item's chosen ends say which pair they are (pair 1 is
-  // edges 1 and 3); without ends, the pair that is longer is used.
+  const bg = item.corners.map((p) => mapToBg(geo, p));
+  // The divisions run along the long sides, from the start edge. With the item's chosen ends, the start
+  // edge is `ends.start` (edge k joins corners k and k+1): rotating by start+1 puts the long sides on
+  // edges 0 and 2, and the first corner next to the start. Without ends, the longer pair is used.
   const len = (p, q) => Math.hypot(q.x - p.x, q.y - p.y);
-  const otherPair = item.ends
-    ? (item.ends.start + 1) % 2 === 1
-    : len(c1, c2) + len(c3, c0) > len(c0, c1) + len(c2, c3);
-  if (otherPair) {
-    [c0, c1, c2, c3] = [c1, c2, c3, c0];
-  }
+  const longerOther = len(bg[1], bg[2]) + len(bg[3], bg[0]) > len(bg[0], bg[1]) + len(bg[2], bg[3]);
+  const r = item.ends ? (item.ends.start + 1) % 4 : longerOther ? 1 : 0;
+  let [c0, c1, c2, c3] = [0, 1, 2, 3].map((k) => bg[(k + r) % 4]);
   const total = widths.reduce((a, w) => a + w, 0);
   const lines = [];
   let acc = 0;

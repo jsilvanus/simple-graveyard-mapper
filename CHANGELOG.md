@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.44.14
+
+- Zoomed review, review fixes of 0.44.13: grave divisions start at the chosen start edge for every start (a start on edge 1 was drawn mirrored). A crop opened by its queue picks a row that is drawn there by overlap. Tapping a decided row keeps the highlight on the row the label names.
+
 ## 0.44.13
 
 - Zoomed AI review, last items: Accept and Reject act on the row picked in an overlapping crop (a row in two crops is drawn in both). After a decision the highlighted row, its handles and its grave lines are those of the row shown next. Grave divisions follow the chosen ends of the row, not only the longer sides. e2e: a row in two overlapping crops.

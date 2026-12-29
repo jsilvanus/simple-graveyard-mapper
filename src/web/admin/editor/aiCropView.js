@@ -345,6 +345,9 @@ export function openCropView(deps) {
         if (at >= 0) {
           rowPick = at;
           paintDecide();
+        } else {
+          // A decided or unmatched row: the highlight and handles stay on the row the label names.
+          paintPicked();
         }
         const dup = crop.rows[index].dup;
         const others = dup
@@ -548,7 +551,9 @@ export function openCropView(deps) {
     paintQueue();
     if (review && !keepPick) {
       // Browsing to a crop picks its first waiting row, so a decision acts on what is shown.
-      const first = waiting().findIndex((it) => cropOfItem(it) === i);
+      // A row whose centre is elsewhere but which is drawn here (an overlap) counts too.
+      let first = waiting().findIndex((it) => cropOfItem(it) === i);
+      if (first === -1) first = waiting().findIndex((it) => itemInCrop(i, it));
       if (first !== -1) rowPick = first;
     }
     if (review) paintDecide();
