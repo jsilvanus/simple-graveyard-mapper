@@ -182,6 +182,15 @@ connector. The admin gets one text and gives it to the agent.
 The agent's text is made by `src/server/ai/agentInstructions.js`; its rules are the
 same as the API prompt's (`SHARED_RULES` in `src/server/ai/prompt.js`).
 
+### Duplicates
+
+Nothing is dropped for overlap. In the suggestions list, a suggestion that covers more than half
+of another one is marked as likely the same row ("Probably the same row as ..."). A partial overlap
+of 15 to 50 % with a similar tilt (within 10 degrees) is marked as possible. The summary counts the
+detections and the probable unique rows (groups of likely duplicates). Marked suggestions are
+never accepted by "accept clear". In the zoomed review, a row that another crop also sees is marked
+the same way, in background pixels. The reviewer keeps one or both.
+
 ### Zoomed review
 
 "Tarkastele suurennettuna" (Zoomed review) in the suggestions panel opens the run crop by

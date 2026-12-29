@@ -12,7 +12,10 @@ import {
 } from '../../../../src/web/admin/editor/collaborationSync.js';
 import {
   createSuggestedRowsCommand,
-  keepFewerReasons,
+  markDuplicates,
+  markCropDuplicates,
+  duplicateLevel,
+  tiltOf,
   measureSuggestedRow,
   overlapsExistingRow,
   overlapsSuggestion,
@@ -309,16 +312,51 @@ test('overlapsSuggestion needs more than half of the smaller area', () => {
   assert.equal(overlapsSuggestion(flatRow(100, 100, 100, 100), flatRow(160, 100, 100, 100)), false);
 });
 
-test('keepFewerReasons keeps the suggestion with fewer reasons of an overlapping pair', () => {
-  const items = [
-    { id: 'a', corners: flatRow(100, 100), reasons: ['count_unread', 'ai_uncertain'] },
-    { id: 'b', corners: flatRow(102, 101), reasons: [] },
-    { id: 'c', corners: flatRow(100, 400), reasons: ['cut_off'] },
-  ];
+test('markDuplicates keeps every item, marks a likely pair and counts one probable row', () => {
+  const a = { id: 'a', corners: flatRow(100, 100), reasons: ['count_unread'] };
+  const b = { id: 'b', corners: flatRow(102, 101), reasons: [] };
+  const c = { id: 'c', corners: flatRow(100, 400), reasons: ['cut_off'] };
+  const items = [a, b, c];
+  const { unique } = markDuplicates(items);
   assert.deepEqual(
-    keepFewerReasons(items).map((i) => i.id),
-    ['b', 'c'],
+    items.map((i) => i.id),
+    ['a', 'b', 'c'],
   );
+  assert.equal(unique, 2);
+  assert.equal(a.dup.level, 'likely');
+  assert.deepEqual(a.dup.with, [b]);
+  assert.equal(a.dup.group, b.dup.group);
+  assert.equal(c.dup.level, null);
+  assert.deepEqual(c.dup.with, []);
+});
+
+test('duplicateLevel: a partial overlap with a similar tilt is possible, a different tilt is not', () => {
+  // Shares about a quarter of the smaller one, with the same tilt.
+  assert.equal(
+    duplicateLevel(flatRow(100, 100, 100, 100), flatRow(175, 100, 100, 100)),
+    'possible',
+  );
+  // The same overlap with a steep tilt difference: not the same row.
+  const steep = [
+    { x: 175, y: 100 },
+    { x: 275, y: 100 },
+    { x: 275, y: 140 },
+    { x: 175, y: 140 },
+  ];
+  const tilted = [
+    { x: 100, y: 100 },
+    { x: 200, y: 160 },
+    { x: 200, y: 200 },
+    { x: 100, y: 140 },
+  ];
+  assert.equal(duplicateLevel(tilted, steep), null);
+  assert.equal(duplicateLevel(flatRow(100, 100, 100, 100), flatRow(100, 300, 100, 100)), null);
+});
+
+test('tiltOf reads the longest side, whatever corner it starts at', () => {
+  const flat = flatRow(100, 100);
+  assert.equal(Math.round(tiltOf(flat)), 0);
+  assert.equal(Math.round(tiltOf([...flat].reverse())), 0);
 });
 
 test('reviewSuggestion: an agreeing suggestion has no reasons, whatever its corners', () => {
@@ -684,4 +722,92 @@ test('a known start is stored as 3 and 1, and its axis runs from edge 3 to edge 
   const { ends, axis } = suggestedRowDirection(corners, true);
   assert.deepEqual(ends, { start: 3, end: 1 });
   assert.ok(axis.x < 0 && Math.abs(axis.y) < 1e-9, `axis ${JSON.stringify(axis)}`);
+});
+
+test('markCropDuplicates marks a row that another crop also sees, and keeps both', () => {
+  // Two crops overlap by 100 px in background pixels; the same row is seen in both.
+  const crops = [
+    {
+      n: 0,
+      x: 0,
+      y: 0,
+      rows: [
+        {
+          corners: [
+            [500, 100],
+            [700, 100],
+            [700, 140],
+            [500, 140],
+          ],
+        },
+      ],
+    },
+    {
+      n: 1,
+      x: 400,
+      y: 0,
+      rows: [
+        {
+          corners: [
+            [0, 100],
+            [220, 100],
+            [220, 140],
+            [0, 140],
+          ],
+        },
+      ],
+    },
+  ];
+  markCropDuplicates(crops);
+  const [a] = crops[0].rows;
+  const [b] = crops[1].rows;
+  assert.equal(a.dup.level, 'likely');
+  assert.deepEqual(a.dup.with, [{ crop: 2, index: 0, level: 'likely' }]);
+  assert.equal(b.dup.level, 'likely');
+  assert.deepEqual(b.dup.with, [{ crop: 1, index: 0, level: 'likely' }]);
+});
+
+test('markCropDuplicates leaves rows of one crop alone and marks nothing far apart', () => {
+  const crops = [
+    {
+      n: 0,
+      x: 0,
+      y: 0,
+      rows: [
+        {
+          corners: [
+            [10, 10],
+            [200, 10],
+            [200, 50],
+            [10, 50],
+          ],
+        },
+        {
+          corners: [
+            [10, 10],
+            [200, 10],
+            [200, 50],
+            [10, 50],
+          ],
+        },
+      ],
+    },
+    {
+      n: 1,
+      x: 1000,
+      y: 0,
+      rows: [
+        {
+          corners: [
+            [10, 10],
+            [200, 10],
+            [200, 50],
+            [10, 50],
+          ],
+        },
+      ],
+    },
+  ];
+  markCropDuplicates(crops);
+  for (const row of [...crops[0].rows, ...crops[1].rows]) assert.equal(row.dup, undefined);
 });

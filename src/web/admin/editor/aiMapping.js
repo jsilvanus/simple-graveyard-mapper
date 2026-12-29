@@ -20,7 +20,7 @@ import {
   chooseOutline,
   cornerNoteKey,
   createSuggestedRowsCommand,
-  keepFewerReasons,
+  markDuplicates,
   overlapsExistingRow,
   pointsOf,
   boundsOf,
@@ -155,6 +155,8 @@ export function createAiMapping(deps) {
   let areaGesture = null;
   let handleDrag = null;
   let onMapCount = 0;
+  /** Probable unique rows among the results: groups of likely duplicates. */
+  let uniqueRows = 0;
   let processing = { done: 0, total: 0 };
   /** The agent text and its expiry: in memory only, never in storage. */
   let agentText = null;
@@ -599,13 +601,19 @@ export function createAiMapping(deps) {
     ];
   }
 
+  /** Suggestions that may be the same row as another one are never in "accept clear". */
   function clearCount() {
-    return items.filter((it) => it.reasons.length === 0 && it.section && canAccept(it)).length;
+    return items.filter(
+      (it) => it.reasons.length === 0 && !it.dup?.level && it.section && canAccept(it),
+    ).length;
   }
 
   function summaryText() {
     const checkCount = items.filter((it) => it.reasons.length > 0).length;
-    return t('aiResultsSummary', { n: items.length, check: checkCount, onMap: onMapCount });
+    return [
+      t('aiResultsSummary', { n: items.length, check: checkCount, onMap: onMapCount }),
+      t('aiResultsUnique', { n: items.length, u: uniqueRows }),
+    ].join(' · ');
   }
 
   function resultsView() {
@@ -688,6 +696,16 @@ export function createAiMapping(deps) {
     });
   }
 
+  /** Names the suggestions this one may be the same row as. Nothing is dropped: the person decides. */
+  function duplicateView(it) {
+    if (!it.dup?.level) return null;
+    const list = it.dup.with.map((other) => items.indexOf(other) + 1).join(', ');
+    return h('p', {
+      class: 'ai-dup',
+      text: t(it.dup.level === 'likely' ? 'aiDupLikely' : 'aiDupPossible', { list }),
+    });
+  }
+
   function reasonsView(it) {
     if (it.reasons.length === 0) return null;
     return h(
@@ -763,6 +781,7 @@ export function createAiMapping(deps) {
         ]),
         rereadingView(it),
         cornerNoteView(it),
+        duplicateView(it),
         reasonsView(it),
         h('div', { class: 'ai-actions' }, [
           h('button', {
@@ -864,7 +883,12 @@ export function createAiMapping(deps) {
     li.querySelector('.ai-rereading')?.remove();
     li.querySelector('.ai-corner-note')?.remove();
     const before = li.querySelector('.ai-actions');
-    const extra = [rereadingView(it), cornerNoteView(it), reasonsView(it)].filter(Boolean);
+    const extra = [
+      rereadingView(it),
+      cornerNoteView(it),
+      duplicateView(it),
+      reasonsView(it),
+    ].filter(Boolean);
     if (before) before.before(...extra);
     const accept = li.querySelector(`[data-focus-key="accept:${CSS.escape(String(it.id))}"]`);
     if (accept) accept.disabled = !deps.canWrite || !canAccept(it) || undefined;
@@ -1185,7 +1209,8 @@ export function createAiMapping(deps) {
       renderPanel();
       await new Promise((resolve) => setTimeout(resolve, 0));
     }
-    items = keepFewerReasons(out);
+    items = out;
+    uniqueRows = markDuplicates(items).unique;
     for (const it of items) recount(it);
     selectedId = null;
     view = 'results';
