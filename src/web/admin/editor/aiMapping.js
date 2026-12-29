@@ -1399,6 +1399,9 @@ export function createAiMapping(deps) {
         reject: (it) => rejectItem(it),
         // A corner dragged in the zoomed review: the same drag as a map handle, from background px.
         moveCorner: (it, index, bg, phase) => moveCornerFromZoom(it, index, bg, phase),
+        // The side the first grave is on, and changing it: the row is measured again on that side.
+        firstGrave: (it) => it.firstGrave ?? null,
+        setFirstGrave: (it, side) => setFirstGrave(it, side),
       },
       list: () => api(`${base}/crops`),
       image: (n, signal) => apiBlob(`${base}/crops/${n}/image`, { signal }),
@@ -1430,6 +1433,14 @@ export function createAiMapping(deps) {
     if (!it.drag) beginDrag(it);
     it.corners[index] = bgToMap(it.geo ?? geoOf(it), bg);
     deps.requestRender();
+  }
+
+  /** Changes the side the first grave is on: the row is measured again, as after a corner drag. */
+  function setFirstGrave(it, side) {
+    if (!deps.canWrite || !items.includes(it)) return;
+    if (!it.drag) beginDrag(it);
+    it.firstGrave = side;
+    void finishAdjust(it);
   }
 
   function closeZoom() {

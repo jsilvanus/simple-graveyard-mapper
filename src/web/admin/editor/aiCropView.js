@@ -82,13 +82,21 @@ export function openCropView(deps) {
     text: t('aiReject'),
     on: { click: () => decide('reject') },
   });
+  // The side the first grave is on: the start of the row. It cycles, and the row is measured again.
+  const startButton = h('button', {
+    type: 'button',
+    class: 'ai-zoom-start',
+    text: t('aiZoomStartSide', { side: t('aiSide_unknown') }),
+    on: { click: () => cycleStart() },
+  });
   const decideBox = h('div', { class: 'ai-zoom-decide', hidden: !review }, [
     decideLabel,
     h('div', { class: 'ai-zoom-nav' }, [prevRow, nextRow]),
     h('div', { class: 'ai-zoom-nav' }, [acceptRow, rejectRow]),
+    startButton,
   ]);
   // Nothing can be decided until the crops have loaded.
-  for (const b of [prevRow, nextRow, acceptRow, rejectRow]) b.disabled = true;
+  for (const b of [prevRow, nextRow, acceptRow, rejectRow, startButton]) b.disabled = true;
   const closeButton = h('button', {
     type: 'button',
     class: 'ai-zoom-close',
@@ -151,6 +159,26 @@ export function openCropView(deps) {
       .map((x) => x.it);
   }
 
+  /** The start sides in the order the button cycles through them. */
+  const START_SIDES = ['left', 'top', 'right', 'bottom'];
+
+  /** Moves the first grave to the next side of the shown row, then measures it again. */
+  function cycleStart() {
+    if (!review?.setFirstGrave || !shown) return;
+    const cur = review.firstGrave?.(shown) ?? null;
+    const idx = START_SIDES.indexOf(cur);
+    review.setFirstGrave(shown, idx < 0 ? 'left' : START_SIDES[(idx + 1) % START_SIDES.length]);
+    paintDecide();
+  }
+
+  function paintStart(disabled) {
+    if (!review) return;
+    const cur = !disabled && shown && review.firstGrave ? review.firstGrave(shown) : null;
+    const side = START_SIDES.includes(cur) ? cur : 'unknown';
+    startButton.textContent = t('aiZoomStartSide', { side: t(`aiSide_${side}`) });
+    startButton.disabled = disabled || !review.setFirstGrave;
+  }
+
   function paintDecide() {
     if (!review) return;
     const list = waiting();
@@ -161,6 +189,7 @@ export function openCropView(deps) {
       shown = null;
       rowPick = -1;
       decideLabel.textContent = loaded ? t('aiZoomNoneLeft') : '';
+      paintStart(true);
       // A button disabled while it had the focus would drop it: the focus moves to Close.
       if (loaded && [prevRow, nextRow, acceptRow, rejectRow].includes(document.activeElement)) {
         closeButton.focus();
@@ -169,6 +198,7 @@ export function openCropView(deps) {
     }
     rowPick = Math.min(Math.max(rowPick, 0), list.length - 1);
     shown = list[rowPick];
+    paintStart(false);
     const c = cropOfItem(shown);
     decideLabel.textContent = t('aiZoomDecideLeft', {
       n: list.length,

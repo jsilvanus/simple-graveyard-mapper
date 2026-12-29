@@ -1613,4 +1613,53 @@ test.describe.serial('editor: AI staged run, review at phone width', () => {
     await expectNoRawValues(page);
     await shot(page, 'corner-drag-zoomed-phone');
   });
+
+  test('the starting end cycles through the sides and the row is measured again', async ({
+    page,
+  }) => {
+    await page.setViewportSize(PHONE);
+    await loginAs(page, 'dev-admin');
+    await publishFixture(page);
+    const joined = { ...GOOD, id: 's3', corners: rectCorners(40, 60, 960, 220) };
+    const state = { enabled: true, running: false, run: runOf({ suggestions: [joined] }) };
+    await fakeAi(page, state);
+    const cropImage = await rowImage();
+    await page.route(`**${AI}/runs/${RUN_ID}/crops/0/image`, (route) =>
+      route.fulfill({ status: 200, contentType: 'image/png', body: cropImage }),
+    );
+    await page.goto(MAP);
+    await page.waitForSelector('[data-role="bg"]');
+    await runToResults(page);
+    state.crops = [
+      {
+        n: 0,
+        x: 0,
+        y: 0,
+        width: 1000,
+        height: 300,
+        state: 'rows',
+        rows: [
+          {
+            corners: [
+              [40, 60],
+              [960, 60],
+              [960, 220],
+              [40, 220],
+            ],
+          },
+        ],
+      },
+    ];
+    await page.getByRole('button', { name: 'Tarkastele suurennettuna', exact: true }).click();
+    const dialog = page.getByRole('dialog');
+    await dialog.locator('.ai-zoom-queue button').nth(0).click();
+    const start = dialog.locator('.ai-zoom-start');
+    // The suggestion says its first grave is on the left.
+    await expect(start).toContainText('Alkupää: vasen');
+    await start.click();
+    await expect(start).toContainText('Alkupää: ylä');
+    await start.click();
+    await expect(start).toContainText('Alkupää: oikea');
+    await expectNoRawValues(page);
+  });
 });

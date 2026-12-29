@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.44.4
+
+- The zoomed AI review shows and changes a row's starting end: a button cycles the side the first grave is on (left, top, right, bottom), and the row is measured again on that side, as after a corner drag. Unsaved until accepted, like the other decisions.
+
 ## 0.44.3
 
 - The zoomed AI review moves a row's corners: drag a corner handle of the picked row with a mouse or a finger. The drag goes through the same path as the map's handles (measured again on release, cancelled and restored if cancelled), so the corners land in the unsaved draft the same way. Coordinates are converted between crop pixels, background pixels and map units, with round-trip tests. A row without a map item in its crop says so instead.
