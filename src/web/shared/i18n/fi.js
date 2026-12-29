@@ -894,7 +894,7 @@ export const strings = {
   aiZoomQueueLabel: 'Tämän ajon ruudut',
   aiZoomClose: 'Sulje',
   aiZoomPrev: 'Edellinen ruutu',
-  aiZoomDecideLeft: '{n} odottaa päätöstä. Rivi {i}: {label}',
+  aiZoomDecideLeft: '{n} odottaa päätöstä. Rivi {i}: {label}, ruutu {crop}',
   aiZoomNoneLeft: 'Ei rivejä, jotka odottavat päätöstä.',
   aiZoomPrevRow: 'Edellinen rivi',
   aiZoomNextRow: 'Seuraava rivi',

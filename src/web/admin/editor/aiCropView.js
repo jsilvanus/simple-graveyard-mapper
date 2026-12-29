@@ -170,6 +170,10 @@ export function openCropView(deps) {
       label: String(shown.label ?? '').trim() || '—',
       crop: c === -1 ? '—' : c + 1,
     });
+    // Accept and reject act only on a row in the crop on screen; Previous and Next still work.
+    const inCrop = c !== -1 && c === current;
+    acceptRow.disabled = !inCrop;
+    rejectRow.disabled = !inCrop;
   }
 
   /** Moves to the row at position i (wrapping) and shows the crop it is in. */
@@ -178,7 +182,7 @@ export function openCropView(deps) {
     if (list.length === 0) return paintDecide();
     rowPick = ((i % list.length) + list.length) % list.length;
     const c = cropOfItem(list[rowPick]);
-    if (c !== -1 && c !== current) select(c);
+    if (c !== -1 && c !== current) select(c, true);
     paintDecide();
   }
 
@@ -186,6 +190,7 @@ export function openCropView(deps) {
   function decide(kind) {
     const it = shown;
     if (!it) return;
+    info.textContent = '';
     if (kind === 'accept') {
       if (!review.canAccept(it)) return say(t('aiZoomCannotAccept'));
       review.accept(it);
@@ -287,18 +292,18 @@ export function openCropView(deps) {
     });
   }
 
-  async function select(i) {
+  async function select(i, keepPick = false) {
     if (i < 0 || i >= crops.length) return;
     current = i;
     picked = null;
-    info.textContent = '';
+    if (!keepPick) info.textContent = '';
     paintQueue();
-    if (review) {
+    if (review && !keepPick) {
       // Browsing to a crop picks its first waiting row, so a decision acts on what is shown.
       const first = waiting().findIndex((it) => cropOfItem(it) === i);
       if (first !== -1) rowPick = first;
-      paintDecide();
     }
+    if (review) paintDecide();
     // The row that had focus is about to be removed: focus moves to this crop's queue button.
     if (picture.contains(document.activeElement)) {
       queue.querySelectorAll('button')[i]?.focus();
@@ -351,8 +356,10 @@ export function openCropView(deps) {
       const first = crops.findIndex((c) => c.state === 'rows');
       await select(first === -1 ? 0 : first);
       if (controller.signal.aborted) return;
-      if (review && rowPick === -1) pickRow(0);
-      else paintDecide();
+      if (review) {
+        const k = waiting().findIndex((it) => cropOfItem(it) !== -1);
+        pickRow(Math.max(k, 0));
+      }
     } catch {
       if (!controller.signal.aborted) status.textContent = t('aiZoomLoadFailed');
     }

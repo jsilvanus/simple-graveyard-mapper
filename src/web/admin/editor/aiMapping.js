@@ -1368,10 +1368,11 @@ export function createAiMapping(deps) {
     closeZoom();
     const base = `${apiBase}/runs/${encodeURIComponent(id)}`;
     const opener = document.activeElement;
-    const view = openCropView({
+    const cropView = openCropView({
       // The zoomed view decides on the same rows as the list, through the same functions.
       review: {
-        pending: () => items,
+        // While the results are read again, nothing can be decided: the list is not shown then.
+        pending: () => (view === 'results' ? items : []),
         // The row's centre in background pixels, where the crops are placed.
         centre: (it) => {
           const g = it.geo ?? geoOf(it);
@@ -1393,9 +1394,9 @@ export function createAiMapping(deps) {
         if (opener instanceof HTMLElement && opener.isConnected) opener.focus();
       },
     });
-    zoom = view;
-    document.body.append(view.node);
-    view.node.querySelector('button')?.focus();
+    zoom = cropView;
+    document.body.append(cropView.node);
+    cropView.node.querySelector('button')?.focus();
   }
 
   function closeZoom() {

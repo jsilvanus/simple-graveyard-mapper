@@ -894,7 +894,7 @@ export const strings = {
   aiZoomQueueLabel: 'Rutor i denna körning',
   aiZoomClose: 'Stäng',
   aiZoomPrev: 'Föregående ruta',
-  aiZoomDecideLeft: '{n} väntar på beslut. Rad {i}: {label}',
+  aiZoomDecideLeft: '{n} väntar på beslut. Rad {i}: {label}, ruta {crop}',
   aiZoomNoneLeft: 'Inga rader väntar på beslut.',
   aiZoomPrevRow: 'Föregående rad',
   aiZoomNextRow: 'Nästa rad',
