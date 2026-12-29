@@ -11,7 +11,7 @@ import { getPoints, listBackgroundItems } from '../../web/admin/core/editOps.js'
 import { knownRowsIn, SECTION_PATTERN } from '../../web/admin/core/aiKnownRows.js';
 import { bgRectOf } from '../../web/shared/aiRect.js';
 import { outlineMeets } from './agent.js';
-import { CLIP_MARGIN_PX, loadSource } from './crops.js';
+import { CLIP_MARGIN_PX, loadSource, renderCrop } from './crops.js';
 
 /**
  * Side of an image of a run over MCP. Small enough that no known model shrinks it (some
@@ -144,4 +144,20 @@ export async function encodeCropImage(
     if (data.length <= maxBytes) return { data, mimeType: 'image/webp' };
   }
   return null;
+}
+
+/**
+ * One planned image (a crop from rowPlan.js, possibly scaled), rendered and encoded
+ * within MCP_MAX_IMAGE_BYTES. Null when the image is still too large, so the caller can
+ * split its rows into smaller images. A single row is scaled down by the planner, never
+ * cut here.
+ *
+ * @param {{ source: object, crop: { x:number, y:number, width:number, height:number, scale?:number }, clip?: object[], storage: object, tiles?: object }} input
+ * @returns {Promise<{ crop: object, image: { data: Buffer, mimeType: string }, blank: boolean } | null>}
+ */
+export async function renderPlannedImage({ source, crop, clip, storage, tiles }) {
+  const rendered = await renderCrop({ source, crop, clip, storage, tiles });
+  const image = await encodeCropImage(rendered);
+  if (!image) return null;
+  return { crop, image, blank: rendered.blank };
 }

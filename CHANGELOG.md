@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.42.4
+
+- **Scaled crops and planned images (internal, not used yet)**: a crop can be sent at a scale, and a planned image is rendered within the MCP byte limit or reported as too large, so its rows can be split. Nothing changes for users yet. No migration, no new settings.
+
 ## 0.42.3
 
 - **CI keeps failure evidence (no app change)**: a failed e2e test in CI now keeps its trace and screenshot as a workflow artifact, so a failure can be read afterwards. No migration, no new settings.

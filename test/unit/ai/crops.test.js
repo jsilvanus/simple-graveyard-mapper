@@ -101,6 +101,26 @@ describe('isBlank', () => {
 });
 
 describe('renderCrop', () => {
+  it('sends a scaled crop at width * scale and height * scale', async () => {
+    const tile = await grayPng(100, 50, (x, y) => (x < 50 && y < 25 ? 0 : 255));
+    const source = {
+      width: 100,
+      height: 50,
+      tiles: [{ x: 0, y: 0, width: 100, height: 50, storageKey: 't' }],
+    };
+    const storage = storageOf(new Map([['t', tile]]));
+    const result = await renderCrop({
+      source,
+      crop: { x: 0, y: 0, width: 100, height: 50, scale: 0.5 },
+      storage,
+    });
+    assert.equal(result.width, 50);
+    assert.equal(result.height, 25);
+    assert.equal(result.scale, 0.5);
+    assert.equal(result.gray.length, 50 * 25);
+    assert.equal(result.blank, false);
+  });
+
   it('draws a mark on the right pixel across a tile border', async () => {
     const left = await grayPng(100, 50, () => 255);
     const right = await grayPng(100, 50, (x, y) =>
