@@ -286,6 +286,8 @@ export function mountEditor(container, ctx) {
   const base = mapPath(ctx.tenant, ctx.graveyard);
   /** Key for this map's unfinished drawing in localStorage. */
   const draftStorageKey = `sigma-draft:${base}`;
+  /** False until restoreStoredDraft has run for this editor. */
+  let draftRestored = false;
   const canRight = (r) => ctx.rights.includes(r) || ctx.rights.includes('admin');
   const canWrite = canRight('map');
 
@@ -866,7 +868,9 @@ export function mountEditor(container, ctx) {
    * drawing is finished or dropped.
    */
   function syncStoredDraft() {
-    if (!doc) return;
+    // Until the stored drawing has been read back, an empty draft is not the
+    // user's decision: a render during loading would otherwise delete it.
+    if (!doc || !draftRestored) return;
     try {
       if (canWrite && state.draft && state.draft.length > 0) {
         localStorage.setItem(
@@ -889,6 +893,7 @@ export function mountEditor(container, ctx) {
 
   /** Brings back an unfinished drawing saved by syncStoredDraft. */
   function restoreStoredDraft() {
+    draftRestored = true;
     if (!canWrite) return;
     let stored = null;
     try {
