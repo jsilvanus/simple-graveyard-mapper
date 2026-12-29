@@ -910,6 +910,8 @@ export const strings = {
   aiSide_right: 'right',
   aiSide_bottom: 'bottom',
   aiSide_unknown: 'unknown',
+  aiPrevItem: 'Previous suggestion',
+  aiNextItem: 'Next suggestion',
   aiZoomRowCut: 'Read in parts: this row reaches the edge of the image',
   aiZoomCornerHandle: 'Corner handle: drag the corner',
   aiZoomCornerNoItem: 'This row has no map item in this image, so its corner cannot be moved here',

@@ -124,7 +124,7 @@ import {
   FEATURE_TOOL_KINDS,
   MAX_GRAVES_PER_ROW,
 } from './rowFeaturePanels.js';
-import { toScreen } from '../core/viewport.js';
+import { fitBox, toScreen } from '../core/viewport.js';
 import { initializeDrawers, markPanelsAsDrawers } from './drawer.js';
 import './rowModes.css';
 import {
@@ -475,6 +475,8 @@ export function mountEditor(container, ctx) {
     commit: (command) => commit(command),
     requestRender: () => scheduleOverlayRender(),
     zoom: () => canvas.viewport.zoom,
+    // Frames a box of map units on the canvas (the next or previous suggestion).
+    frame: (box) => canvas.setViewport(fitBox(canvas.viewport, box)),
   });
   const floatingRowForm = el('div', {
     class: 'floating-row-form',
