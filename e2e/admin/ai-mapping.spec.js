@@ -1476,3 +1476,76 @@ test.describe.serial('editor: AI duplicate suggestions, phone width', () => {
     await shot(page, 'dup-phone-reject');
   });
 });
+
+test.describe.serial('editor: AI staged run, review at phone width', () => {
+  test.beforeAll(async () => {
+    await resetDatabase();
+    await seedTenant();
+    await seedGraveyard();
+  });
+
+  test.afterAll(async () => {
+    await closeOwnerPool();
+  });
+
+  test('a staged run: find crops draw no rows, a cut row is marked, a row read in parts says so', async ({
+    page,
+  }) => {
+    await page.setViewportSize(PHONE);
+    await loginAs(page, 'dev-admin');
+    await publishFixture(page);
+    // A row read in parts: the list must say so, and it stays a suggestion.
+    const joined = { ...GOOD, id: 's1', parts: true, corners: rectCorners(40, 60, 960, 220) };
+    const state = { enabled: true, running: false, run: runOf({ suggestions: [joined] }) };
+    await fakeAi(page, state);
+    // The read crop's image (the fake answers crop 0 only by default).
+    const readImage = await rowImage();
+    await page.route(`**${AI}/runs/${RUN_ID}/crops/1/image`, (route) =>
+      route.fulfill({ status: 200, contentType: 'image/png', body: readImage }),
+    );
+    await page.goto(MAP);
+    await expect(page.locator('svg.canvas')).toBeVisible();
+    await page.waitForSelector('[data-role="bg"]');
+    await runToResults(page);
+    // The shape the route returns for a staged run: one find crop with its count, and a read
+    // crop whose row reaches the image's edge (cut_off).
+    state.crops = [
+      { n: 0, x: 0, y: 0, width: 1500, height: 900, state: 'find', found: 3, rows: [] },
+      {
+        n: 1,
+        x: 0,
+        y: 0,
+        width: 640,
+        height: 300,
+        state: 'rows',
+        // The route returns stored rows: corners as [x, y] pairs, as the view reads them.
+        rows: [
+          {
+            corners: [
+              [0, 60],
+              [340, 60],
+              [340, 100],
+              [0, 100],
+            ],
+            cut_off: true,
+          },
+        ],
+      },
+    ];
+    await expect(items(page).nth(0).locator('.ai-parts')).toContainText('Luettu osissa');
+    await page.getByRole('button', { name: 'Tarkastele suurennettuna', exact: true }).click();
+    const dialog = page.getByRole('dialog');
+    await expect(dialog.locator('.ai-zoom-queue button').nth(0)).toContainText(
+      'karkea haku, 3 merkintää',
+    );
+    // A find crop draws no rows and is not a decision.
+    await dialog.locator('.ai-zoom-queue button').nth(0).click();
+    await expect(dialog.locator('svg.ai-zoom-overlay polygon')).toHaveCount(0);
+    // The read crop draws its row, marked as cut.
+    await dialog.locator('.ai-zoom-queue button').nth(1).click();
+    await expect(dialog.locator('svg.ai-zoom-overlay polygon.ai-zoom-row-cut')).toHaveCount(1);
+    await expect(dialog.locator('.ai-zoom-decide-label')).toContainText('1 odottaa päätöstä');
+    await expectNoRawValues(page);
+    await shot(page, 'staged-review-phone');
+  });
+});

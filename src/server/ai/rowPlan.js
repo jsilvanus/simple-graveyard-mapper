@@ -194,10 +194,16 @@ export function widerCrop(row, crop, picture) {
   let y0 = crop.y;
   let x1 = crop.x + crop.width;
   let y1 = crop.y + crop.height;
-  if (box.minX - crop.x < READ_MARGIN_PX) x0 = Math.max(0, crop.x - grow);
-  if (crop.x + crop.width - box.maxX < READ_MARGIN_PX) x1 = Math.min(picture.width, x1 + grow);
-  if (box.minY - crop.y < READ_MARGIN_PX) y0 = Math.max(0, crop.y - grow);
-  if (crop.y + crop.height - box.maxY < READ_MARGIN_PX) y1 = Math.min(picture.height, y1 + grow);
+  // Grow only a side the row actually reaches (the same test as isCut). A margin test here
+  // flipped on rounding and grew a crop by a whole side, which shrank its scale.
+  if (box.minX - crop.x <= CUT_EDGE_PX && crop.x > 0) x0 = Math.max(0, crop.x - grow);
+  if (crop.x + crop.width - box.maxX <= CUT_EDGE_PX && crop.x + crop.width < picture.width) {
+    x1 = Math.min(picture.width, x1 + grow);
+  }
+  if (box.minY - crop.y <= CUT_EDGE_PX && crop.y > 0) y0 = Math.max(0, crop.y - grow);
+  if (crop.y + crop.height - box.maxY <= CUT_EDGE_PX && crop.y + crop.height < picture.height) {
+    y1 = Math.min(picture.height, y1 + grow);
+  }
   if (x0 === crop.x && y0 === crop.y && x1 === crop.x + crop.width && y1 === crop.y + crop.height) {
     return null;
   }
@@ -268,7 +274,7 @@ export function inkCellsOf(gray, width, height, x0, y0) {
 }
 
 /** The same as checkCrops, from ink already counted in cells: [{x, y, n}] in background px. */
-export function checkCropsFromCells(cells, covered, picture) {
+export function checkCropsFromCells(cells, covered, picture, limit = Infinity) {
   let uncovered = [];
   for (const c of cells) {
     if (c.n < INK_MIN_DARK) continue;
@@ -302,7 +308,7 @@ export function checkCropsFromCells(cells, covered, picture) {
   }
   const tiles = [...candidates.values()];
   const out = [];
-  while (uncovered.length > 0) {
+  while (uncovered.length > 0 && out.length < limit) {
     let best = null;
     let bestN = 0;
     for (const t of tiles) {
@@ -357,7 +363,7 @@ export function nextCrops(state) {
   if (state.stage === 'read') {
     const readImages = state.crops.filter((c) => c.kind === 'read');
     const check = state.inkCells
-      ? checkCropsFromCells(state.inkCells, readImages, picture)
+      ? checkCropsFromCells(state.inkCells, readImages, picture, room)
       : checkCrops(state.ink ?? [], readImages, picture);
     return finish('check', check);
   }
@@ -414,6 +420,16 @@ function matchRecord(records, row) {
   const cy = (box.minY + box.maxY) / 2;
   const thickness = quadThickness(row.corners);
   const tolerance = Math.max(15, thickness / 2);
+  // The row's normal: perpendicular to its longest side.
+  let longestEdge = { len: -1, dx: 1, dy: 0 };
+  for (let i = 0; i < row.corners.length; i++) {
+    const a = row.corners[i];
+    const b = row.corners[(i + 1) % row.corners.length];
+    const len = Math.hypot(b.x - a.x, b.y - a.y);
+    if (len > longestEdge.len)
+      longestEdge = { len, dx: (b.x - a.x) / (len || 1), dy: (b.y - a.y) / (len || 1) };
+  }
+  const normal = { x: -longestEdge.dy, y: longestEdge.dx };
   let best = null;
   let bestScore = 0;
   for (const r of records) {
@@ -424,8 +440,11 @@ function matchRecord(records, row) {
       (r.maxX - r.minX) * (r.maxY - r.minY),
       (box.maxX - box.minX) * (box.maxY - box.minY),
     );
-    const near = Math.hypot(r.cx - cx, r.cy - cy) <= tolerance;
-    const score = smaller > 0 && overlap / smaller > 0.5 ? overlap / smaller : near ? 0.01 : 0;
+    // The distance across the row (along its normal), so a neighbour on the same tilt, one
+    // row-width away, is not taken for this row. Growth along the row is allowed.
+    const across = Math.abs((r.cx - cx) * normal.x + (r.cy - cy) * normal.y);
+    const sameBand = across <= tolerance && overlap > 0;
+    const score = sameBand ? (smaller > 0 ? overlap / smaller : 0) + 0.01 : 0;
     if (score > bestScore) {
       best = r;
       bestScore = score;
