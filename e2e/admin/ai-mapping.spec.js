@@ -1298,13 +1298,13 @@ test.describe.serial('editor: AI grave mapping by Claude Code (agent)', () => {
  * Duplicates: one clean row (GOOD) and a second, nearly the same row (a likely duplicate of it),
  * as two crops of the same row can give. Both must stay in the list, marked; none is dropped.
  */
-const DUP_A = { ...GOOD, id: 'd1' };
+const DUP_A = { ...GOOD, id: 'r11' };
 // A few px off GOOD: with a larger shift the row is no longer read cleanly from rowImage(), gets a
 // check reason, and is never "clear" in the reject test. Its own label, so label_taken does not
 // keep it out of "accept clear" by itself.
 const DUP_B = {
   ...GOOD,
-  id: 'd2',
+  id: 'r12',
   corners: rectCorners(44, 62, 956, 222),
   label: '91',
 };
@@ -1326,11 +1326,13 @@ test.describe.serial('editor: AI duplicate suggestions, phone width', () => {
     await page.setViewportSize(PHONE);
     await loginAs(page, 'dev-admin');
     await publishFixture(page);
-    await fakeAi(page, { enabled: true, running: false, run: runOf({ suggestions }) });
+    const state = { enabled: true, running: false, run: runOf({ suggestions }) };
+    await fakeAi(page, state);
     await page.goto(MAP);
     await expect(page.locator('svg.canvas')).toBeVisible();
     await page.waitForSelector('[data-role="bg"]');
     await runToResults(page);
+    return state;
   }
 
   test('both duplicates stay in the list and are marked; accept clear skips them', async ({
@@ -1365,9 +1367,10 @@ test.describe.serial('editor: AI duplicate suggestions, phone width', () => {
   test('a rejected row stays out after a reload, because the decision is kept with the run', async ({
     page,
   }) => {
-    await openDuplicates(page, [DUP_A, DUP_B]);
+    const state = await openDuplicates(page, [DUP_A, DUP_B]);
     await items(page).nth(1).getByRole('button', { name: 'Hylkää', exact: true }).click();
     await expect(items(page)).toHaveCount(1);
+    state.running = false;
     await page.reload();
     await runToResults(page);
     await expect(items(page)).toHaveCount(1);
