@@ -18,7 +18,6 @@ import { bgToMap, graveLinesOf, mapToBg } from './cornerSpace.js';
 import { getPoints } from '../core/editOps.js';
 import { sectionAt } from '../core/lineOps.js';
 import {
-  chooseOutline,
   cornerNoteKey,
   createSuggestedRowsCommand,
   markDuplicates,
@@ -111,6 +110,7 @@ function sameGeo(a, b) {
  *   commit: (command: any) => void,
  *   requestRender: () => void,
  *   zoom: () => number,
+ *   fitBox?: (box: { minX: number, minY: number, maxX: number, maxY: number }, avoidRect?: DOMRect | null) => void,
  * }} deps
  */
 export function createAiMapping(deps) {
@@ -732,7 +732,7 @@ export function createAiMapping(deps) {
         class: 'ai-item-title',
         'data-focus-key': `title:${it.id}`,
         'aria-pressed': String(it.id === selectedId),
-        on: { click: () => select(it.id) },
+        on: { click: () => select(it.id, { fit: true }) },
       },
       [
         h('strong', { text: t('aiRowTitle', { n: rowName(it) }) }),
@@ -798,7 +798,7 @@ export function createAiMapping(deps) {
           // Clicks on the fields and buttons do their own work; only the rest selects the row.
           click: (e) => {
             if (e.target.closest?.('input, select, button, label')) return;
-            select(it.id);
+            select(it.id, { fit: true });
           },
         },
       },
@@ -875,6 +875,7 @@ export function createAiMapping(deps) {
                 it.adjusting = !it.adjusting;
                 selectedId = it.id;
                 renderPanel();
+                if (it.adjusting) fitPoints(it.corners);
               },
             },
           }),
@@ -894,15 +895,26 @@ export function createAiMapping(deps) {
     );
   }
 
+  function fitPoints(points) {
+    if (!points?.length || !deps.fitBox) return;
+    const box = boundsOf(points);
+    const avoid = open && !panel.hidden ? panel.getBoundingClientRect() : null;
+    deps.fitBox({ minX: box.x0, minY: box.y0, maxX: box.x1, maxY: box.y1 }, avoid);
+  }
+
   /**
    * Updates the selected row in place: classes only, so the list is not rebuilt and the focus
    * in it stays where it is.
    */
-  function select(id) {
+  function select(id, { fit = false } = {}) {
     selectedId = id;
     markSelected();
     const node = panel.querySelector(`[data-ai-item="${CSS.escape(String(id))}"]`);
     node?.scrollIntoView?.({ block: 'nearest' });
+    if (fit) {
+      const it = items.find((x) => x.id === id);
+      if (it) fitPoints(it.corners);
+    }
     deps.requestRender();
   }
 
@@ -1295,6 +1307,7 @@ export function createAiMapping(deps) {
     else if (finished.status === 'stopped') message = t('aiRunStoppedNote');
     else message = '';
     renderPanel();
+    if (items.length > 0) fitPoints(items.flatMap((it) => it.corners));
   }
 
   /**
@@ -1339,14 +1352,10 @@ export function createAiMapping(deps) {
           // The AI's corners are meant as exact, and its count tells where the row ends.
           { loose: 0, graveCount: s.graves ?? null },
         );
-        // The rough quad stays unless the finder is confident and agrees with it.
-        const outline = chooseOutline({
-          rough,
-          found: { corners: found.corners.map(toMap), confident: Boolean(found.confident) },
-          scale,
-        });
-        corners = outline.corners;
-        cornerSource = outline.source;
+        if (found?.corners?.length === 4) {
+          corners = found.corners.map(toMap);
+          cornerSource = 'finder';
+        }
       }
     }
     // Overlap is a property of the polygon, not of which corner starts it, so the corners as found do.
@@ -1870,6 +1879,7 @@ export function createAiMapping(deps) {
     onPointerUp,
     onPointerCancel,
     onToolChange,
+    isReviewing: () => open && view === 'results',
     destroy,
   };
 }

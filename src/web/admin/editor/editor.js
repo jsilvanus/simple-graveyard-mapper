@@ -19,6 +19,7 @@ import { attributeNames, walkElements } from '../../../shared/svg/xml.js';
 import { api, ApiError, mapPath } from '../api.js';
 import { t } from '../../shared/i18n/index.js';
 import { createHistory } from '../core/commands.js';
+import { clampZoom } from '../core/viewport.js';
 import { createAutosave } from '../core/autosave.js';
 import { nearestPointWithin, snapPoint } from '../core/snap.js';
 import {
@@ -455,6 +456,26 @@ export function mountEditor(container, ctx) {
     onPointerUp: onUp,
     onPointerCancel: onCancel,
     shouldCapture: (e) => (state.tool === 'wand' || state.tool === 'aiarea') && e.button === 0,
+    shouldPan: (e, _v, target) => {
+      if (aiMapping.isReviewing() && state.tool !== 'aiarea') {
+        return !target?.closest?.('[data-ai-handle], [data-handle]');
+      }
+      if (e.pointerType === 'touch' || state.tool !== 'select') return false;
+      if (target?.closest?.('[data-handle], [data-role="bg-scale"]')) return false;
+      if (target?.closest?.('[data-role="bg"]') && !state.locked.has('background')) return false;
+      const hit = target?.closest?.('[id]');
+      const layer = hit?.closest?.('g[data-layer]')?.getAttribute('data-layer');
+      if (
+        hit &&
+        layer &&
+        GEOMETRY_TAGS.has(hit.nodeName) &&
+        !state.locked.has(layer) &&
+        isElementVisible(hit)
+      ) {
+        return false;
+      }
+      return true;
+    },
     onViewChange: () => {
       updateStatus();
       positionFloatingRowForm();
@@ -477,6 +498,34 @@ export function mountEditor(container, ctx) {
     zoom: () => canvas.viewport.zoom,
     // Frames a box of map units on the canvas (the next or previous suggestion).
     frame: (box) => canvas.setViewport(fitBox(canvas.viewport, box)),
+    fitBox: (box, avoidRect) => {
+      const vp = canvas.viewport;
+      const sr = stage.getBoundingClientRect();
+      let area = { left: 0, top: 0, width: vp.width, height: vp.height };
+      if (avoidRect && sr.width > 0 && sr.height > 0) {
+        const relLeft = avoidRect.left - sr.left;
+        const relTop = avoidRect.top - sr.top;
+        const leftW = relLeft > 120 ? Math.min(vp.width, relLeft) : 0;
+        const topH = relTop > 120 ? Math.min(vp.height, relTop) : 0;
+        if (leftW * vp.height >= vp.width * topH && leftW > 0) {
+          area = { left: 0, top: 0, width: leftW, height: vp.height };
+        } else if (topH > 0) {
+          area = { left: 0, top: 0, width: vp.width, height: topH };
+        }
+      }
+      const w = Math.max(1, box.maxX - box.minX);
+      const h = Math.max(1, box.maxY - box.minY);
+      const availW = Math.max(40, area.width - 64);
+      const availH = Math.max(40, area.height - 64);
+      const zoom = clampZoom(Math.min(availW / w, availH / h));
+      const cx = (box.minX + box.maxX) / 2;
+      const cy = (box.minY + box.maxY) / 2;
+      canvas.setViewport({
+        zoom,
+        panX: area.left + area.width / 2 - cx * zoom,
+        panY: area.top + area.height / 2 - cy * zoom,
+      });
+    },
   });
   const floatingRowForm = el('div', {
     class: 'floating-row-form',

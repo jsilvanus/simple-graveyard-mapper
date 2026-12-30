@@ -89,14 +89,20 @@ button.linkish {
   margin: 0.5em 0;
   color: var(--accent);
 }
+.admin-shell:has(.editor) {
+  display: flex;
+  flex-direction: column;
+  height: 100dvh;
+  overflow: hidden;
+}
 .editor {
   display: flex;
   flex-direction: column;
-  height: calc(100vh - 110px);
-  min-height: 480px;
+  flex: 1;
+  min-height: 0;
 }
 .admin-shell.ui-hidden .editor {
-  height: 100vh;
+  height: 100dvh;
 }
 .toolbar {
   display: flex;

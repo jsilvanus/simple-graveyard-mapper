@@ -19,6 +19,7 @@ const SVG_NS = 'http://www.w3.org/2000/svg';
  *   onPointerUp?: (e: PointerEvent, v: Point) => void,
  *   onPointerCancel?: (e: PointerEvent) => void,
  *   shouldCapture?: (e: PointerEvent) => boolean,
+ *   shouldPan?: (e: PointerEvent, v: Point, target: Element | null) => boolean,
  *   onViewChange?: (vp: ReturnType<typeof createViewport>) => void,
  * }} CanvasHandlers
  */
@@ -49,7 +50,7 @@ export function createCanvas(host, handlers = {}) {
 
   let vp = createViewport({ width: 800, height: 600 });
   let spacePan = false;
-  /** @type {null | { x: number, y: number, panX: number, panY: number, pointerId: number }} */
+  /** @type {null | { x: number, y: number, panX: number, panY: number, pointerId: number, moved: boolean, startEvent?: PointerEvent, startV?: Point, startTarget?: Element | null }} */
   let panning = null;
 
   const rect = () => svg.getBoundingClientRect();
@@ -120,16 +121,31 @@ export function createCanvas(host, handlers = {}) {
       }
     }
     const v = toVector(vp, sx, sy);
+    const target = /** @type {Element | null} */ (e.target);
     if (e.button === 1 || spacePan) {
-      panning = { x: sx, y: sy, panX: vp.panX, panY: vp.panY, pointerId: e.pointerId };
+      panning = { x: sx, y: sy, panX: vp.panX, panY: vp.panY, pointerId: e.pointerId, moved: true };
       svg.setPointerCapture(e.pointerId);
       e.preventDefault();
       return;
     }
     if (e.button !== 0) return;
+    if (handlers.shouldPan?.(e, v, target)) {
+      panning = {
+        x: sx,
+        y: sy,
+        panX: vp.panX,
+        panY: vp.panY,
+        pointerId: e.pointerId,
+        moved: false,
+        startEvent: e,
+        startV: v,
+        startTarget: target,
+      };
+      return;
+    }
     // Some tools need the drag to end wherever the pointer is lifted, even over another panel.
     if (handlers.shouldCapture?.(e)) svg.setPointerCapture(e.pointerId);
-    handlers.onPointerDown?.(e, v, /** @type {Element | null} */ (e.target));
+    handlers.onPointerDown?.(e, v, target);
   });
 
   // Middle-button drag pans the map. Browsers start autoscroll on a middle
@@ -158,6 +174,11 @@ export function createCanvas(host, handlers = {}) {
       }
     }
     if (panning && panning.pointerId === e.pointerId) {
+      if (!panning.moved) {
+        if (Math.hypot(sx - panning.x, sy - panning.y) < 4) return;
+        panning.moved = true;
+        svg.setPointerCapture(e.pointerId);
+      }
       vp = panBy({ ...vp, panX: panning.panX, panY: panning.panY }, sx - panning.x, sy - panning.y);
       applyTransform();
       return;
@@ -175,7 +196,12 @@ export function createCanvas(host, handlers = {}) {
       }
     }
     if (panning && panning.pointerId === e.pointerId) {
+      const p = panning;
       panning = null;
+      if (!p.moved && p.startEvent && p.startV) {
+        handlers.onPointerDown?.(p.startEvent, p.startV, p.startTarget ?? null);
+        handlers.onPointerUp?.(e, toVector(vp, local(e).sx, local(e).sy));
+      }
       return;
     }
     handlers.onPointerUp?.(e, toVector(vp, local(e).sx, local(e).sy));
